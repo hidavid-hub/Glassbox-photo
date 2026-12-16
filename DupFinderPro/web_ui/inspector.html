@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GlassBox Photo v9.12.1 — Library Inspector</title>
+  <link rel="icon" type="image/png" href="/static/glassbox_icon.png" />
+  <link rel="stylesheet" href="/static/styles_tokens.css" />
+  <link rel="stylesheet" href="/static/styles.css" />
+  <link rel="stylesheet" href="/static/styles_library.css" />
+</head>
+<body class="insp-popout-body">
+  <div class="insp-popout-shell" id="insp-popout-root">
+    <header class="insp-popout-header">
+      <div class="insp-popout-title-wrap">
+        <span class="lib-insp-title">INSPECTOR</span>
+        <span class="insp-popout-filename" id="pop-insp-filename">Waiting for photo selection&hellip;</span>
+      </div>
+      <div class="insp-popout-actions">
+        <button type="button" class="btn btn-ghost btn-xs" id="btn-pop-insp-hist" aria-pressed="false" title="Toggle Live RGB &amp; Luminance Histogram">Histogram</button>
+        <button type="button" class="btn btn-ghost btn-xs" id="btn-pop-insp-peaking" aria-pressed="false" title="Toggle Focus Peaking Overlay">Peaking</button>
+        <button type="button" class="btn btn-ghost btn-xs" id="btn-pop-insp-xmp" aria-pressed="false" title="Toggle Inline XMP Metadata &amp; Tags Editor (T)">Edit Tags / XMP</button>
+        <span class="toolbar-divider" aria-hidden="true"></span>
+        <button type="button" class="btn btn-ghost btn-xs" id="btn-pop-insp-prev" disabled title="Previous Photo (Left Arrow)">&larr; Prev</button>
+        <span class="selection-pill" id="pop-insp-counter">0 / 0</span>
+        <button type="button" class="btn btn-ghost btn-xs" id="btn-pop-insp-next" disabled title="Next Photo (Right Arrow)">Next &rarr;</button>
+        <button type="button" class="btn btn-secondary btn-xs" id="btn-pop-insp-open" disabled>Open File</button>
+      </div>
+    </header>
+
+    <div class="insp-popout-stage" id="pop-insp-stage">
+      <div class="insp-popout-media-wrap hidden" id="pop-insp-media-wrap">
+        <img class="insp-popout-img" id="pop-insp-img" alt="Inspected photo preview" />
+        <canvas class="insp-popout-peaking-canvas hidden" id="pop-insp-peaking-canvas" aria-hidden="true"></canvas>
+      </div>
+      <div class="empty-state compact" id="pop-insp-empty">
+        <h3>Live Library Inspector</h3>
+        <p>Click or arrow-key through photos in the main GlassBox Photo Library window — this window updates automatically.</p>
+      </div>
+    </div>
+
+    <div class="insp-popout-controls" id="pop-insp-controls">
+      <div class="insp-popout-controls-row">
+        <div class="insp-popout-controls-left">
+          <div class="rev-quick-xmp-bar" id="pop-insp-xmp-bar">
+            <span class="rev-q-stars" id="pop-insp-stars"></span>
+            <span class="rev-q-dots" id="pop-insp-dots"></span>
+          </div>
+          <div class="insp-popout-meta" id="pop-insp-meta"></div>
+        </div>
+        <div class="insp-popout-hist-card hidden" id="pop-insp-hist-card">
+          <div class="insp-popout-hist-head">
+            <span>RGB / Luma</span>
+            <span class="insp-popout-hist-badge" id="pop-insp-hist-badge"></span>
+          </div>
+          <canvas class="insp-popout-hist-canvas" id="pop-insp-hist-canvas" width="260" height="72"></canvas>
+        </div>
+      </div>
+
+      <div class="insp-popout-xmp-editor hidden" id="pop-insp-xmp-editor" aria-label="Inline XMP Metadata Editor">
+        <div class="insp-popout-xmp-grid">
+          <label class="insp-popout-xmp-field">
+            <span class="field-label">Title</span>
+            <input type="text" class="input-text input-compact" id="pop-insp-xmp-title" placeholder="Photo title&hellip;" autocomplete="off" />
+          </label>
+          <label class="insp-popout-xmp-field">
+            <span class="field-label">Caption</span>
+            <input type="text" class="input-text input-compact" id="pop-insp-xmp-caption" placeholder="Description / caption&hellip;" autocomplete="off" />
+          </label>
+          <label class="insp-popout-xmp-field insp-popout-xmp-field-tags">
+            <span class="field-label">Tags (comma-separated)</span>
+            <input type="text" class="input-text input-compact" id="pop-insp-xmp-tags" placeholder="e.g. portrait, sunset, wedding" autocomplete="off" />
+          </label>
+          <div class="insp-popout-xmp-actions">
+            <button type="button" class="btn btn-primary btn-xs" id="btn-pop-insp-xmp-save" disabled>Save to .xmp</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="toast-container" id="pop-insp-toast-container" aria-live="polite"></div>
+  <script type="module" src="/static/inspector_page.js"></script>
+</body>
+</html>

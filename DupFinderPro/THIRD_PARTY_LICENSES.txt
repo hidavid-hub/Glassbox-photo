@@ -1,0 +1,83 @@
+================================================================================
+GLASSBOX PHOTO — THIRD-PARTY LICENSES
+================================================================================
+
+GlassBox Photo (licensed under the MIT License — see root `LICENSE`) bundles or
+optionally downloads the following open-source models, libraries, and media
+engines. All models run 100% locally via ONNX Runtime.
+
+AI MODELS
+---------
+1. YuNet Face Detection (`face_detection_yunet_2023mar.onnx`)
+   - Source:   OpenCV Zoo (https://huggingface.co/opencv/face_detection_yunet)
+   - License:  MIT License
+
+2. MediaPipe Face Landmarker ONNX (`face_landmark_256.onnx`)
+   - Source:   Google MediaPipe / senty-au ONNX export
+               (https://huggingface.co/senty-au/face_landmarks_detector-ONNX)
+   - License:  Apache License 2.0
+
+3. OpenAI CLIP ViT-B/32 Vision & Text (`clip-vit-b32-vision-int8.onnx`,
+   `clip-vit-b32-text-int8.onnx`, vocab/merges)
+   - Source:   OpenAI / Xenova ONNX export
+   - License:  MIT License
+
+4. Meta DINOv2 ViT-S/14 (`dinov2-small-int8.onnx`)
+   - Source:   Meta AI / Xenova ONNX export
+   - License:  Apache License 2.0
+
+5. MobileNetV2 (`mobilenetv2-12.onnx`)
+   - Source:   ONNX Model Zoo
+   - License:  Apache License 2.0
+
+6. OpenCV SFace Face Recognition (`face_recognition_sface_2021dec.onnx`)
+   - Source:   OpenCV Zoo (https://huggingface.co/opencv/face_recognition_sface)
+   - License:  Apache License 2.0
+
+MEDIA & RUNTIME ENGINES
+-----------------------
+7. ONNX Runtime / DirectML
+   - License:  MIT License
+
+8. FFmpeg (via PyAV)
+   - License:  LGPL-2.1+
+
+9. LibRaw (via rawpy)
+   - License:  LGPL-2.1 / CDDL
+
+10. libheif (via pillow-heif)
+    - License:  LGPL-3.0
+
+CORE PYTHON STACK
+-----------------
+11. FastAPI, Uvicorn, Pydantic, PyWebView, NumPy, SciPy, Pillow, imagehash, xxhash, send2trash
+    - License:  MIT / BSD-2-Clause / BSD-3-Clause / HPND
+
+OFFLINE DATA ASSETS & OPTIONAL INTEGRATIONS
+-------------------------------------------
+12. GeoNames (`cities15000`, bundled as `data/cities_offline.json.gz`)
+    - Source:   GeoNames (https://www.geonames.org/)
+    - License:  Creative Commons Attribution 4.0 International (CC-BY-4.0)
+
+13. RapidOCR ONNX Runtime (`rapidocr-onnxruntime`, optional OCR plugin)
+    - Source:   https://github.com/RapidAI/RapidOCR
+    - License:  Apache License 2.0 (not bundled by default; auto-detected when user-installed)
+    - Note:     On Windows 10/11, GlassBox Photo uses the OS built-in `Windows.Media.Ocr` API offline (not redistributed).
+
+14. Natural Earth 110m Vector Map (`world_countries_110m.geojson`, optional offline map pack)
+    - Source:   Natural Earth (https://github.com/nvkelso/natural-earth-vector)
+    - License:  Public Domain (Natural Earth)
+
+15. Google SigLIP 2 (`onnx-community/siglip2-base-patch16-224-ONNX`, optional multilingual pack)
+    - Source:   Google / HuggingFace ONNX Community (https://huggingface.co/onnx-community/siglip2-base-patch16-224-ONNX)
+    - License:  Apache License 2.0
+
+16. OpenStreetMap Map Tiles (opt-in Street Map layers only; never fetched in default Offline Vector mode)
+    - Source:   https://www.openstreetmap.org/copyright (© OpenStreetMap contributors)
+    - License:  Open Database License (ODbL 1.0)
+
+17. Local Vision-LLMs via Ollama / llama.cpp (optional user opt-in, strictly 127.0.0.1, NOT bundled)
+    - Runtime:  Ollama (MIT License, https://ollama.com/) / llama.cpp (MIT License)
+    - Models:   Qwen 3.5 / Qwen 3 VL / Qwen 2.5 VL (Apache-2.0), Liquid LFM3-VL (LFM Open License),
+                Moondream (Apache-2.0), IBM Granite 3.2 Vision (Apache-2.0), Google Gemma 3 (Gemma Terms),
+                MiniCPM-V (Apache-2.0), LLaVA (Apache-2.0) — pulled locally by user on demand only.

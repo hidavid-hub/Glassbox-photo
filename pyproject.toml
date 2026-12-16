@@ -1,0 +1,12 @@
+[tool.pyright]
+venvPath = "DupFinderPro"
+venv = ".venv"
+extraPaths = ["DupFinderPro"]
+
+[tool.pyrefly]
+python-interpreter-path = "DupFinderPro/.venv/Scripts/python.exe"
+search-path = ["DupFinderPro"]
+
+[tool.pyrefly.errors]
+untyped-import = false
+unnecessary-type-conversion = false

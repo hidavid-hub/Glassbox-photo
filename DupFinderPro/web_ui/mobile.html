@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="theme-color" content="#0b1120" />
+  <title>GlassBox Photo Mobile v9.12.1</title>
+  <link rel="icon" type="image/png" href="/mobile/static/glassbox_icon.png" />
+  <link rel="apple-touch-icon" href="/mobile/static/glassbox_icon.png" />
+  <link rel="manifest" href="/mobile/manifest.json" />
+  <link rel="stylesheet" href="/mobile/static/mobile.css?v=9.12.1" />
+</head>
+<body>
+  <div class="m-shell" id="m-shell">
+    <header class="m-header">
+      <div class="m-brand">
+        <span class="m-brand-title">GlassBox Photo</span>
+        <span class="m-pill" id="m-count-pill">Loading&hellip;</span>
+      </div>
+      <div class="m-header-actions">
+        <button type="button" class="m-btn m-btn-ghost" id="btn-m-upload" title="Send photos/videos from this phone to your PC">&#8679; Upload</button>
+        <input type="file" id="input-m-upload" class="hidden" multiple accept="image/*,video/*" />
+        <button type="button" class="m-btn m-btn-ghost" id="btn-m-select-mode">Select</button>
+        <button type="button" class="m-btn m-btn-primary" id="btn-m-download-zip" title="Download selected photos or all Winners as ZIP">&#8681; ZIP</button>
+      </div>
+    </header>
+
+    <div class="m-upload-bar hidden" id="m-upload-bar" aria-live="polite">
+      <div class="m-upload-bar-text" id="m-upload-bar-text">Uploading&hellip;</div>
+      <div class="m-upload-progress-track">
+        <div class="m-upload-progress-fill" id="m-upload-progress-fill"></div>
+      </div>
+    </div>
+
+    <div class="m-filters" id="m-filters">
+      <button type="button" class="m-chip active" data-scope="all">All</button>
+      <button type="button" class="m-chip hidden" id="chip-m-session" data-scope="session">Session</button>
+      <button type="button" class="m-chip" data-scope="winners">&#9733; Winners</button>
+      <button type="button" class="m-chip" data-scope="unmarked">Unmarked</button>
+      <select class="m-select hidden" id="select-m-album" aria-label="Filter by Album">
+        <option value="">Albums&hellip;</option>
+      </select>
+    </div>
+
+    <div class="m-select-bar hidden" id="m-select-bar">
+      <span id="m-select-count">0 selected</span>
+      <div class="m-select-bar-actions">
+        <button type="button" class="m-btn m-btn-primary" id="btn-m-zip-selected">&#8681; Download Selected</button>
+        <button type="button" class="m-btn m-btn-ghost" id="btn-m-select-cancel">Cancel</button>
+      </div>
+    </div>
+
+    <main class="m-main" id="m-main">
+      <div class="m-unpaired hidden" id="m-unpaired">
+        <h2>Not Paired</h2>
+        <p id="m-unpaired-msg">Scan the offline QR code in <strong>GlassBox Photo</strong> on your PC to connect this device.</p>
+      </div>
+
+      <div class="m-empty hidden" id="m-empty">
+        <p>No photos match this filter yet.</p>
+      </div>
+
+      <div class="m-grid" id="m-grid"></div>
+
+      <div class="m-load-more-wrap hidden" id="m-load-more-wrap">
+        <button type="button" class="m-btn m-btn-ghost" id="btn-m-load-more">Load More Photos</button>
+      </div>
+    </main>
+  </div>
+
+  <!-- Fullscreen Couch-Culling Swipe Loupe -->
+  <div class="m-loupe hidden" id="m-loupe" role="dialog" aria-modal="true" aria-label="Photo Culling Loupe">
+    <div class="m-loupe-top">
+      <button type="button" class="m-btn m-btn-ghost" id="btn-m-loupe-close">&larr; Grid</button>
+      <div class="m-loupe-meta" id="m-loupe-meta"></div>
+      <a class="m-btn m-btn-ghost" id="btn-m-loupe-download" download>&#8681; Save</a>
+    </div>
+
+    <div class="m-loupe-stage" id="m-loupe-stage">
+      <img class="m-loupe-img" id="m-loupe-img" alt="Photo Preview" />
+      <div class="m-swipe-badge m-swipe-win hidden" id="m-swipe-win">&#9733; WINNER</div>
+      <div class="m-swipe-badge m-swipe-rej hidden" id="m-swipe-rej">&#10005; REJECT</div>
+    </div>
+
+    <div class="m-loupe-dock">
+      <div class="m-stars-row" id="m-stars-row" role="group" aria-label="XMP Star Rating">
+        <button type="button" class="m-star-btn" data-rating="1">1&#9733;</button>
+        <button type="button" class="m-star-btn" data-rating="2">2&#9733;</button>
+        <button type="button" class="m-star-btn" data-rating="3">3&#9733;</button>
+        <button type="button" class="m-star-btn" data-rating="4">4&#9733;</button>
+        <button type="button" class="m-star-btn" data-rating="5">5&#9733;</button>
+      </div>
+      <div class="m-cull-row">
+        <button type="button" class="m-cull-btn m-cull-nav" id="btn-m-prev" aria-label="Previous">&lsaquo;</button>
+        <button type="button" class="m-cull-btn m-cull-reject" id="btn-m-reject">&#10005; Reject</button>
+        <button type="button" class="m-cull-btn m-cull-winner" id="btn-m-winner">&#9733; Winner</button>
+        <button type="button" class="m-cull-btn m-cull-nav" id="btn-m-next" aria-label="Next">&rsaquo;</button>
+      </div>
+      <div class="m-swipe-hint">Swipe Right = &#9733; Winner &middot; Swipe Left = &#10005; Reject</div>
+    </div>
+  </div>
+
+  <div class="m-toast hidden" id="m-toast" aria-live="polite"></div>
+
+  <script src="/mobile/static/mobile.js?v=9.12.1"></script>
+</body>
+</html>

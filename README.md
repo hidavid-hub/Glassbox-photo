@@ -1,0 +1,52 @@
+# GlassBox Photo v9.12.1
+
+**100% Local, Privacy-First Photo Archive, Glass-Box AI Culling & Archive Integrity Suite for Windows.**
+
+Built on multi-core Python engines (`ONNX Runtime`, `PyAV`, `LibRaw`, `SQLite WAL`) and a zero-build desktop Web-UI (`FastAPI` + `PyWebView`).
+
+- **Index, Never Own:** Your original photos, RAWs, Adobe Lightroom Classic `.lrcat`, and darktable `library.db` remain **100% read-only**. Non-destructive edits live strictly in `.xmp` sidecars or catalog bridge actions.
+- **Glass-Box AI:** Every quality, sharpness, aesthetic, face, and personal-taste score is displayed separately and explained transparently — never hidden behind a black-box number.
+- **Zero Cloud, Zero Telemetry, Zero Subscriptions:** Runs completely offline on your PC (with an optional, off-by-default LAN QR Mobile Companion for couch-culling & Wi-Fi photo transfer).
+
+---
+
+## Documentation
+
+- **[Full Feature Overview (`DupFinderPro/README.md`)](DupFinderPro/README.md)**
+- **[Complete User Manual (`DupFinderPro/USER_MANUAL.md`)](DupFinderPro/USER_MANUAL.md)**
+- **[Release Notes (`DupFinderPro/RELEASE_NOTES.txt`)](DupFinderPro/RELEASE_NOTES.txt)**
+- **[License (`LICENSE`, MIT)](LICENSE)** & **[Third-Party Licenses (`DupFinderPro/THIRD_PARTY_LICENSES.txt`)](DupFinderPro/THIRD_PARTY_LICENSES.txt)**
+
+---
+
+## Quick Start (From Source)
+
+```powershell
+cd DupFinderPro
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+python main.py
+```
+
+Or run the standalone Windows build from the [GitHub Releases](../../releases) page (verify with the included `SHA256SUMS.txt`).
+
+---
+
+## Running Tests & Audits
+
+```powershell
+cd DupFinderPro
+pip install -r requirements-dev.txt
+python tools/audit_contracts.py
+pytest tests -q
+```
+
+---
+
+## Support GlassBox Photo
+
+GlassBox Photo is **100% free and open-source** (MIT License). If it saved you hours of culling or rescued space in your photo archive:
+
+- **Ko-fi (one-time coffee, no GitHub account required):** https://ko-fi.com/hi_david
+- **GitHub Sponsors:** https://github.com/sponsors/hidavid-hub

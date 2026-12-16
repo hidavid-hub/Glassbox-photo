@@ -1,0 +1,106 @@
+# ==============================================================================
+# GlassBox Photo — Strict Privacy-First .gitignore
+# Denies all personal photos, videos, audio, RAWs, sidecars, catalogs, caches,
+# local settings, build artifacts, and virtual environments by default.
+# ==============================================================================
+
+# Python virtual environments & bytecode
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Build, distribution & backups
+backups/
+DupFinderPro/dist/
+DupFinderPro/build/
+*.spec
+*.exe
+*.zip
+
+# Large local ONNX AI models & tokenizers (downloaded on demand via Model Manager)
+DupFinderPro/models/*.onnx
+DupFinderPro/models/siglip2-tokenizer.json
+
+# Private runtime directories, caches, exports & user config
+DupFinderPro/Test_Images/
+DupFinderPro/exports/
+DupFinderPro/sessions/
+DupFinderPro/profiles/
+DupFinderPro/data/*.db
+DupFinderPro/data/*.json
+DupFinderPro/vault/
+DupFinderPro/quarantine/
+settings.json
+catalog_actions.json
+lightroom_rejects.json
+darktable_rejects.json
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.lrcat
+*.lrcat-wal
+*.lrcat-shm
+*.lrdata/
+*.npz
+*.npy
+*.log
+hs_err_pid*.log
+replay_pid*.log
+
+# Deny ALL photos, RAWs, videos, audio & sidecars by default (case-insensitive)
+*.[Jj][Pp][Gg]
+*.[Jj][Pp][Ee][Gg]
+*.[Pp][Nn][Gg]
+*.[Ww][Ee][Bb][Pp]
+*.[Gg][Ii][Ff]
+*.[Bb][Mm][Pp]
+*.[Tt][Ii][Ff]
+*.[Tt][Ii][Ff][Ff]
+*.[Hh][Ee][Ii][Cc]
+*.[Hh][Ee][Ii][Ff]
+*.[Aa][Vv][Ii][Ff]
+*.[Cc][Rr]2
+*.[Cc][Rr]3
+*.[Nn][Ee][Ff]
+*.[Aa][Rr][Ww]
+*.[Dd][Nn][Gg]
+*.[Rr][Aa][Ff]
+*.[Oo][Rr][Ff]
+*.[Rr][Ww]2
+*.[Pp][Ee][Ff]
+*.[Ss][Rr][Ww]
+*.[Mm][Pp]4
+*.[Mm][Oo][Vv]
+*.[Aa][Vv][Ii]
+*.[Mm][Kk][Vv]
+*.[Ww][Ee][Bb][Mm]
+*.[Mm]4[Vv]
+*.[Mm][Pp]3
+*.[Ff][Ll][Aa][Cc]
+*.[Ww][Aa][Vv]
+*.[Mm]4[Aa]
+*.[Oo][Gg][Gg]
+*.[Xx][Mm][Pp]
+*.[Dd][Oo][Pp]
+*.[Pp][Pp]3
+*.[Cc][Oo][Ss]
+
+# Explicit allowlist ONLY for official GlassBox Photo app icons
+!DupFinderPro/web_ui/glassbox_icon.png
+!DupFinderPro/glassbox_photo.ico
+!DupFinderPro/Pic.ico
+
+# IDE & OS artifacts
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini

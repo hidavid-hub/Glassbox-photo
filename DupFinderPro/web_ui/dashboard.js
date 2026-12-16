@@ -1,0 +1,1685 @@
+/**
+ * Dashboard Analytics Renderer (KPI Cards + Cloned Folders + Interactive Bar Charts)
+ */
+import { escapeHtml, formatBytes } from "./compare.js";
+
+function shortFolderLabel(folderPath) {
+  const parts = String(folderPath || "").split(/[/\\]/).filter(Boolean);
+  if (parts.length <= 2) return folderPath || "—";
+  return `…/${parts.slice(-2).join("/")}`;
+}
+
+function splitPathNameDir(filePath) {
+  const raw = String(filePath || "");
+  const lastSep = Math.max(raw.lastIndexOf("/"), raw.lastIndexOf("\\"));
+  if (lastSep < 0) return { name: raw || "—", dir: "" };
+  return {
+    name: raw.slice(lastSep + 1) || raw,
+    dir: raw.slice(0, lastSep),
+  };
+}
+
+function classifyHealthReason(reason) {
+  const raw = String(reason || "").trim();
+  const norm = raw.toLowerCase().replace(/[\s_-]+/g, "_");
+  if (norm === "0_byte" || norm === "zero_byte" || norm === "empty" || norm === "empty_file") {
+    return { label: "0-Byte", cls: "health-badge-zero" };
+  }
+  if (norm === "corrupt_image" || norm === "invalid_image") {
+    return { label: "Corrupt Image", cls: "health-badge-corrupt" };
+  }
+  if (norm === "corrupt_video" || norm === "invalid_video") {
+    return { label: "Corrupt Video", cls: "health-badge-corrupt" };
+  }
+  if (norm === "corrupt_audio" || norm === "invalid_audio") {
+    return { label: "Corrupt Audio", cls: "health-badge-corrupt" };
+  }
+  if (norm === "unreadable" || norm === "permission_denied" || norm === "io_error") {
+    return { label: "Unreadable", cls: "health-badge-unreadable" };
+  }
+  return { label: raw || "Unreadable", cls: "health-badge-unreadable" };
+}
+
+function normalizeAuditItems(rawList) {
+  if (!Array.isArray(rawList)) return [];
+  return rawList
+    .map((item) => {
+      if (typeof item === "string") {
+        const p = item.trim();
+        return p ? { path: p } : null;
+      }
+      if (item && typeof item === "object") {
+        const p = String(item.path || item.file_path || item.filepath || "").trim();
+        if (!p) return null;
+        return {
+          path: p,
+          size: item.size,
+        };
+      }
+      return null;
+    })
+    .filter(Boolean);
+}
+
+function buildCatalogAuditCardHtml(catalogAudit) {
+  if (!catalogAudit || catalogAudit.connected !== true) {
+    return { html: "", openPaths: [] };
+  }
+  const providerRaw = String(catalogAudit.provider || "").trim().toLowerCase();
+  const providerLabel = providerRaw === "darktable"
+    ? "darktable"
+    : providerRaw === "lightroom"
+      ? "Lightroom Classic"
+      : "";
+
+  const rawUntracked =
+    catalogAudit.untracked ??
+    catalogAudit.untracked_files ??
+    catalogAudit.untracked_on_disk ??
+    [];
+  const rawMissing =
+    catalogAudit.missing ??
+    catalogAudit.missing_files ??
+    catalogAudit.missing_on_disk ??
+    [];
+
+  const untrackedAll = normalizeAuditItems(rawUntracked);
+  const missingAll = normalizeAuditItems(rawMissing);
+  const untrackedCount = Number.isFinite(Number(catalogAudit.untracked_count))
+    ? Number(catalogAudit.untracked_count)
+    : untrackedAll.length;
+  const missingCount = Number.isFinite(Number(catalogAudit.missing_count))
+    ? Number(catalogAudit.missing_count)
+    : missingAll.length;
+
+  const visibleUntracked = untrackedAll.slice(0, 30);
+  const visibleMissing = missingAll.slice(0, 30);
+  const combined = [
+    ...visibleUntracked.map((it) => ({ ...it, kind: "untracked" })),
+    ...visibleMissing.map((it) => ({ ...it, kind: "missing" })),
+  ];
+  const openPaths = combined.map((it) => it.path);
+
+  const isLoading = Boolean(catalogAudit.loading);
+  const bodyHtml =
+    untrackedCount === 0 && missingCount === 0
+      ? `
+        <div class="health-ok-banner catalog-audit-ok" role="status">
+          <span class="health-ok-dot" aria-hidden="true"></span>
+          <span>Scanned folders are 100% in sync with your catalog.</span>
+        </div>
+      `
+      : `
+        <div class="catalog-audit-list">
+          ${combined
+            .map((item, idx) => {
+              const { name, dir } = splitPathNameDir(item.path);
+              const isUntracked = item.kind === "untracked";
+              const badgeCls = isUntracked ? "audit-badge-untracked" : "audit-badge-missing";
+              const badgeLabel = isUntracked ? "Untracked" : "Missing";
+              return `
+                <div class="catalog-audit-row" title="${escapeHtml(item.path)}">
+                  <span class="audit-badge ${badgeCls}">${badgeLabel}</span>
+                  <div class="catalog-audit-row-main">
+                    <div class="catalog-audit-file-name">${escapeHtml(name)}</div>
+                    <div class="catalog-audit-file-path">${escapeHtml(dir || item.path)}</div>
+                  </div>
+                  <button type="button" class="btn btn-secondary btn-xs catalog-audit-open-btn"
+                          data-audit-open-folder="${idx}" ${item.path ? "" : "disabled"}
+                          title="Open containing folder">
+                    Open Folder
+                  </button>
+                </div>
+              `;
+            })
+            .join("")}
+        </div>
+      `;
+
+  const html = `
+    <details class="chart-card catalog-audit-card dash-collapsible" id="catalog-audit-card" open>
+      <summary class="dash-collapsible-summary">
+        <div class="dash-collapsible-summary-main">
+          <div class="catalog-audit-title-group">
+            <h3 data-help-title="Catalog vs. Disk Audit" data-help-body="Compares your Lightroom or darktable catalog against your real folders on disk to find photos that are missing from your catalog or no longer on your drive.">Catalog vs. Disk Audit${providerLabel ? ` <span class="set-card-subtitle">(${escapeHtml(providerLabel)})</span>` : ""}</h3>
+            <div class="catalog-audit-counters">
+              <span class="audit-counter-badge is-untracked" title="Files on disk inside scanned folders not yet imported into your catalog">Untracked on Disk (${untrackedCount.toLocaleString()})</span>
+              <span class="audit-counter-badge is-missing" title="Catalog entries whose files are missing on disk">Missing on Disk (${missingCount.toLocaleString()})</span>
+            </div>
+          </div>
+        </div>
+        <span class="dash-collapse-chevron" aria-hidden="true">▾</span>
+      </summary>
+      <div class="dash-collapsible-body">
+        <div class="dash-collapsible-toolbar">
+          <button type="button" class="btn btn-secondary btn-xs" data-refresh-catalog-audit="1" ${isLoading ? "disabled" : ""} title="Re-run Catalog vs. Disk sync audit">
+            ${isLoading ? "Refreshing…" : "Refresh Audit"}
+          </button>
+        </div>
+        ${bodyHtml}
+      </div>
+    </details>
+  `;
+  return { html, openPaths };
+}
+
+function buildArchiveIntegrityCardHtml(integrityState) {
+  if (!integrityState || typeof integrityState !== "object") {
+    return { html: "", issues: [] };
+  }
+  const running = Boolean(integrityState.running);
+  const processed = Number(integrityState.processed || 0);
+  const total = Number(integrityState.total || 0);
+  const totalOnline = Number(integrityState.total_online || 0);
+  const scrubbed = Number(integrityState.scrubbed || 0);
+  const unscrubbed = Number(integrityState.unscrubbed || 0);
+  const okCnt = Number(integrityState.ok || 0);
+  const bitrotCnt = Number(integrityState.suspected_bitrot || 0);
+  const unreadableCnt = Number(integrityState.unreadable || 0);
+  const zeroCnt = Number(integrityState.zero_byte || 0);
+  const issues = Array.isArray(integrityState.issues) ? integrityState.issues.slice(0, 40) : [];
+  const lastTs = Number(integrityState.last_scrubbed_at || 0);
+  const lastStr = lastTs > 0
+    ? new Date(lastTs * 1000).toLocaleString(undefined, {
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+      })
+    : "Never";
+
+  const statusLine = running
+    ? `Scrubbing online Library files… ${processed.toLocaleString()}${total > 0 ? ` / ${total.toLocaleString()}` : ""}`
+    : `Last scrub: ${lastStr} · ${totalOnline.toLocaleString()} online Library file${totalOnline === 1 ? "" : "s"}`;
+
+  const issueStatusBadge = (st) => {
+    const s = String(st || "").toLowerCase();
+    if (s === "suspected_bitrot") return { label: "Suspected Bit-Rot", cls: "health-badge-corrupt" };
+    if (s === "zero_byte") return { label: "0-Byte", cls: "health-badge-zero" };
+    return { label: "Unreadable", cls: "health-badge-unreadable" };
+  };
+
+  const issuesBodyHtml =
+    issues.length > 0
+      ? `
+        <div class="catalog-audit-list">
+          ${issues
+            .map((it, idx) => {
+              const { name, dir } = splitPathNameDir(it.path);
+              const badge = issueStatusBadge(it.status);
+              return `
+                <div class="health-issue-row">
+                  <span class="health-badge ${badge.cls}">${escapeHtml(badge.label)}</span>
+                  <div class="health-issue-info">
+                    <div class="health-issue-name" title="${escapeHtml(it.path)}">${escapeHtml(name)}</div>
+                    <div class="health-issue-dir" title="${escapeHtml(dir)}">${escapeHtml(shortFolderLabel(dir))}</div>
+                  </div>
+                  <button type="button" class="btn btn-secondary btn-xs" data-integrity-open-folder="${idx}" title="Open containing folder">Open Folder</button>
+                </div>
+              `;
+            })
+            .join("")}
+        </div>
+      `
+      : scrubbed > 0
+        ? `
+          <div class="health-ok-banner" role="status">
+            <span class="health-ok-dot" aria-hidden="true"></span>
+            <span>No silent bit-rot or unreadable files detected across ${scrubbed.toLocaleString()} verified file${scrubbed === 1 ? "" : "s"}.</span>
+          </div>
+        `
+        : `<div class="lib-facet-empty">Index folders in <strong>Library Mode</strong> and click <strong>Run Integrity Scrub</strong> to build xxHash64 baselines and guard against silent bit-rot.</div>`;
+
+  const html = `
+    <details class="chart-card integrity-watch-card dash-collapsible" open>
+      <summary class="dash-collapsible-summary">
+        <div class="dash-collapsible-summary-main">
+          <h3 data-help-title="Archive Integrity &amp; Bit-Rot Watch" data-help-body="Creates a digital fingerprint for every photo and checks it later so you can catch silent hard-drive damage or broken files before memories are lost.">Archive Integrity &amp; Bit-Rot Watch</h3>
+          <div class="set-card-subtitle">${escapeHtml(statusLine)}</div>
+        </div>
+        <div class="dash-collapsible-summary-meta">
+          ${bitrotCnt > 0 ? `<span class="pill pill-danger">${bitrotCnt.toLocaleString()} Bit-Rot</span>` : ""}
+          ${unreadableCnt + zeroCnt > 0 ? `<span class="pill pill-warn">${(unreadableCnt + zeroCnt).toLocaleString()} Unreadable</span>` : ""}
+          <span class="dash-collapse-chevron" aria-hidden="true">▾</span>
+        </div>
+      </summary>
+      <div class="dash-collapsible-body">
+        <div class="integrity-card-actions">
+          ${
+            running
+              ? `<button type="button" class="btn btn-danger btn-xs" data-integrity-cancel="1">Cancel Scrub</button>`
+              : `
+                <button type="button" class="btn btn-primary btn-xs" data-integrity-run="all" ${totalOnline === 0 ? "disabled" : ""}>Run Integrity Scrub</button>
+                <button type="button" class="btn btn-secondary btn-xs" data-integrity-run="unscrubbed" ${unscrubbed === 0 ? "disabled" : ""} title="Verify only Library files not scrubbed yet">Unchecked (${unscrubbed.toLocaleString()})</button>
+              `
+          }
+          <button type="button" class="btn btn-ghost btn-xs" data-integrity-export="csv" ${scrubbed === 0 && issues.length === 0 ? "disabled" : ""}>CSV</button>
+          <button type="button" class="btn btn-ghost btn-xs" data-integrity-export="json" ${scrubbed === 0 && issues.length === 0 ? "disabled" : ""}>JSON</button>
+        </div>
+        <div class="integrity-kpi-strip">
+          <span class="pill pill-meta">Verified OK: <strong>${okCnt.toLocaleString()}</strong></span>
+          <span class="pill ${bitrotCnt > 0 ? "pill-danger" : "pill-meta"}">Suspected Bit-Rot: <strong>${bitrotCnt.toLocaleString()}</strong></span>
+          <span class="pill ${unreadableCnt + zeroCnt > 0 ? "pill-warn" : "pill-meta"}">Unreadable / 0-Byte: <strong>${(unreadableCnt + zeroCnt).toLocaleString()}</strong></span>
+          <span class="pill pill-meta">Unscrubbed: <strong>${unscrubbed.toLocaleString()}</strong></span>
+        </div>
+        ${issuesBodyHtml}
+      </div>
+    </details>
+  `;
+  return { html, issues };
+}
+
+function buildBackupAuditorCardHtml(backupState, activeScope = "important", syncStatus = null) {
+  if (!backupState || typeof backupState !== "object") {
+    return { html: "", spofItems: [] };
+  }
+  const scope = ["important", "winners", "all"].includes(String(activeScope || "").toLowerCase())
+    ? String(activeScope).toLowerCase()
+    : "important";
+  const summary =
+    backupState.summary && typeof backupState.summary === "object"
+      ? backupState.summary
+      : backupState;
+
+  const redundantCount = Number(summary.redundant_count ?? summary.protected_count ?? 0);
+  const redundantBytes = Number(summary.redundant_bytes ?? summary.protected_bytes ?? 0);
+  const spofCount = Number(summary.spof_count ?? summary.single_drive_risk_count ?? 0);
+  const spofBytes = Number(summary.spof_bytes ?? summary.single_drive_risk_bytes ?? 0);
+  const unhashedCount = Number(summary.unhashed_count ?? 0);
+  const drives = Array.isArray(summary.drives)
+    ? summary.drives
+    : Array.isArray(backupState.drives)
+      ? backupState.drives
+      : [];
+
+  const rawSpofItems = Array.isArray(backupState.spof_items)
+    ? backupState.spof_items
+    : Array.isArray(backupState.items)
+      ? backupState.items
+      : [];
+  const spofItems = rawSpofItems.slice(0, 15);
+
+  const syncRunning = Boolean(syncStatus?.running);
+  const syncDone = Number(syncStatus?.copied_count ?? syncStatus?.processed ?? syncStatus?.copied ?? 0);
+  const syncTotal = Number(syncStatus?.total ?? 0);
+  const syncProgressText = syncTotal > 0
+    ? `Syncing… ${syncDone.toLocaleString()} / ${syncTotal.toLocaleString()}`
+    : "Syncing missing photos…";
+
+  const scopeLabels = [
+    { key: "important", label: "Important (4★ / Winners / Picks)" },
+    { key: "winners", label: "★ Winners" },
+    { key: "all", label: "All Photos" },
+  ];
+
+  const scopePillsHtml = `
+    <div class="segmented-control segmented-sm" role="radiogroup" aria-label="3-2-1 Backup Audit Scope">
+      ${scopeLabels
+        .map(
+          (s) => `
+            <button
+              type="button"
+              class="seg-btn ${scope === s.key ? "active" : ""}"
+              data-backup-scope="${escapeHtml(s.key)}"
+              aria-pressed="${scope === s.key}"
+            >${escapeHtml(s.label)}</button>
+          `
+        )
+        .join("")}
+    </div>
+  `;
+
+  const drivesHtml = drives.length
+    ? `
+      <div class="integrity-kpi-strip" aria-label="Indexed Drives">
+        ${drives
+          .map((d) => {
+            const driveKey = String(d?.drive_key || d?.drive || d?.volume_key || "Drive");
+            const isOnline =
+              d?.is_offline !== undefined
+                ? !Boolean(d.is_offline)
+                : d?.online !== undefined
+                  ? Boolean(d.online)
+                  : true;
+            const label = String(d?.label || "").trim();
+            const count = Number(d?.file_count ?? d?.count ?? 0);
+            const statusText = isOnline ? "Online" : "Offline";
+            const dotHtml = isOnline
+              ? `<span class="health-ok-dot" aria-hidden="true"></span>`
+              : `<span aria-hidden="true">○</span>`;
+            const titleText = `${driveKey} (${statusText})${label ? ` — ${label}` : ""} · ${count.toLocaleString()} files`;
+            return `
+              <span class="pill pill-meta" title="${escapeHtml(titleText)}">
+                ${dotHtml}
+                <strong>${escapeHtml(driveKey)}</strong>
+                ${escapeHtml(statusText)}${label ? ` · ${escapeHtml(label)}` : ""} · ${count.toLocaleString()}
+              </span>
+            `;
+          })
+          .join("")}
+      </div>
+    `
+    : "";
+
+  const formatReasons = (item) => {
+    const badges = [];
+    const seen = new Set();
+    const pushBadge = (label, cls = "pill-meta") => {
+      if (!label || seen.has(label)) return;
+      seen.add(label);
+      badges.push({ label, cls });
+    };
+    const rawReasons = Array.isArray(item?.reason_badges)
+      ? item.reason_badges
+      : Array.isArray(item?.reasons)
+        ? item.reasons
+        : [];
+    for (const r of rawReasons) {
+      const s = String(r || "").trim();
+      const low = s.toLowerCase();
+      if (!s) continue;
+      if (low === "winner" || low.includes("winner")) {
+        pushBadge("★ Winner", "pill-best");
+      } else if (low === "pick" || low.includes("pick")) {
+        pushBadge(s, "pill-sim");
+      } else if (low === "album" || low.includes("album")) {
+        pushBadge("Album", "pill-sim");
+      } else if (low.includes("corrupt")) {
+        pushBadge(s, "pill-danger");
+      } else if (/^[45]★?$/.test(s) || low === "rating_5" || low === "5_star") {
+        pushBadge(low.includes("4") ? "4★" : "5★", "pill-warn");
+      } else if (low === "rating_4" || low === "4_star") {
+        pushBadge("4★", "pill-warn");
+      } else {
+        pushBadge(s, "pill-meta");
+      }
+    }
+    if (item?.is_winner || String(item?.survey_marks || "").toLowerCase() === "winner") {
+      pushBadge("★ Winner", "pill-best");
+    }
+    const rating = Number(item?.xmp_rating || 0);
+    if (rating >= 4) {
+      pushBadge(`${rating}★`, "pill-warn");
+    }
+    if (item?.in_manual_album || item?.in_album || Number(item?.album_count || 0) > 0) {
+      pushBadge("Album", "pill-sim");
+    }
+    if (item?.is_catalog_pick) {
+      pushBadge("Catalog Pick", "pill-sim");
+    }
+    return badges;
+  };
+
+  const spofBodyHtml =
+    spofItems.length > 0
+      ? `
+        <div class="catalog-audit-list">
+          ${spofItems
+            .map((it, idx) => {
+              const { name, dir } = splitPathNameDir(it.path || it.filename || "");
+              const displayName = String(it.filename || name || "—");
+              const driveKey = String(
+                it.drive_key || it.drive || (Array.isArray(it.drives) && it.drives[0]) || ""
+              ).trim();
+              const sizeStr = formatBytes(Number(it.size || 0));
+              const reasonBadges = formatReasons(it);
+              return `
+                <div class="health-issue-row">
+                  ${driveKey ? `<span class="pill pill-meta">${escapeHtml(driveKey)}</span>` : ""}
+                  <div class="health-issue-info">
+                    <div class="health-issue-name" title="${escapeHtml(it.path || displayName)}">${escapeHtml(displayName)}</div>
+                    <div class="health-issue-dir" title="${escapeHtml(dir)}">${escapeHtml(shortFolderLabel(dir))} · ${escapeHtml(sizeStr)}</div>
+                  </div>
+                  ${reasonBadges
+                    .map((b) => `<span class="pill ${b.cls}">${escapeHtml(b.label)}</span>`)
+                    .join("")}
+                  <button type="button" class="btn btn-secondary btn-xs" data-backup-open-folder="${idx}" title="Open containing folder">Open Folder</button>
+                </div>
+              `;
+            })
+            .join("")}
+        </div>
+      `
+      : redundantCount > 0
+        ? `
+          <div class="health-ok-banner" role="status">
+            <span class="health-ok-dot" aria-hidden="true"></span>
+            <span>All ${redundantCount.toLocaleString()} audited photo${redundantCount === 1 ? "" : "s"} in this scope are backed up on 2+ distinct drives.</span>
+          </div>
+        `
+        : `<div class="lib-facet-empty">Index folders across 2+ drives in <strong>Library Mode</strong> and run <strong>Integrity Scrub</strong> to audit 3-2-1 backup redundancy.</div>`;
+
+  const subtitleText = `${drives.length.toLocaleString()} drive${drives.length === 1 ? "" : "s"} indexed · ${redundantCount.toLocaleString()} protected · ${spofCount.toLocaleString()} single-drive risk`;
+
+  const totalHealthFiles = Math.max(0, redundantCount + spofCount + unhashedCount);
+  let healthBarHtml = "";
+  if (totalHealthFiles > 0) {
+    const protPct = Math.round((redundantCount / totalHealthFiles) * 100);
+    const spofPct = Math.round((spofCount / totalHealthFiles) * 100);
+    const unhPct = Math.max(0, 100 - protPct - spofPct);
+    healthBarHtml = `
+      <div class="backup-health-bar-wrap" aria-label="3-2-1 Archive Redundancy Distribution">
+        <div class="backup-health-bar" role="img" title="Protected: ${protPct}% · SPOF: ${spofPct}% · Unhashed: ${unhPct}%">
+          ${protPct > 0 ? `<div class="backup-health-seg is-protected" style="width:${protPct}%"></div>` : ""}
+          ${spofPct > 0 ? `<div class="backup-health-seg is-spof" style="width:${spofPct}%"></div>` : ""}
+          ${unhPct > 0 ? `<div class="backup-health-seg is-unhashed" style="width:${unhPct}%"></div>` : ""}
+        </div>
+        <div class="backup-health-legend">
+          <span><i class="backup-health-dot is-protected" aria-hidden="true"></i>Protected ${protPct}%</span>
+          <span><i class="backup-health-dot is-spof" aria-hidden="true"></i>Single-Drive Risk ${spofPct}%</span>
+          <span><i class="backup-health-dot is-unhashed" aria-hidden="true"></i>Unhashed ${unhPct}%</span>
+        </div>
+      </div>
+    `;
+  }
+
+  const html = `
+    <details class="chart-card integrity-watch-card dash-collapsible" open>
+      <summary class="dash-collapsible-summary">
+        <div class="dash-collapsible-summary-main">
+          <h3 data-help-title="3-2-1 Backup Auditor" data-help-body="Checks whether your favorite photos (4★+, ★ Winners, Albums) are safely stored on at least 2 different drives. Even unplugged USB backup drives still count as a second copy.">3-2-1 Backup &amp; Redundancy Auditor</h3>
+          <div class="set-card-subtitle">${escapeHtml(subtitleText)}</div>
+        </div>
+        <div class="dash-collapsible-summary-meta">
+          <span class="pill ${spofCount > 0 ? "pill-warn" : "pill-best"}">${spofCount > 0 ? `${spofCount.toLocaleString()} SPOF` : `${redundantCount.toLocaleString()} Protected`}</span>
+          <span class="dash-collapse-chevron" aria-hidden="true">▾</span>
+        </div>
+      </summary>
+      <div class="dash-collapsible-body">
+        <div class="integrity-card-head">
+          ${scopePillsHtml}
+          <div class="integrity-card-actions">
+            ${
+              syncRunning
+                ? `
+                  <span class="pill pill-sim">${escapeHtml(syncProgressText)}</span>
+                  <button type="button" class="btn btn-danger btn-xs" data-backup-cancel-sync="1">Cancel Sync</button>
+                `
+                : `
+                  <button type="button" class="btn btn-primary btn-xs" data-backup-sync="1" ${spofCount === 0 ? "disabled" : ""}>Sync Missing to Backup Drive…</button>
+                  <button type="button" class="btn btn-secondary btn-xs" data-backup-refresh="1">Refresh</button>
+                  <button type="button" class="btn btn-ghost btn-xs" data-backup-export="csv">Export CSV</button>
+                  <button type="button" class="btn btn-ghost btn-xs" data-backup-export="json">Export JSON</button>
+                `
+            }
+          </div>
+        </div>
+        ${healthBarHtml}
+        <div class="integrity-kpi-strip">
+          <span class="pill pill-best">Protected (2+ Drives): <strong>${redundantCount.toLocaleString()}</strong> (${escapeHtml(formatBytes(redundantBytes))})</span>
+          <span class="pill ${spofCount > 0 ? "pill-warn" : "pill-meta"}">Single-Drive Risk (SPOF): <strong>${spofCount.toLocaleString()}</strong> (${escapeHtml(formatBytes(spofBytes))})</span>
+          <span class="pill pill-meta">Unhashed: <strong>${unhashedCount.toLocaleString()}</strong></span>
+          ${
+            unhashedCount > 0
+              ? `<button type="button" class="btn btn-secondary btn-xs" data-backup-scrub-unhashed="1" title="Compute xxHash64 baselines for unhashed Library files">Run Integrity Scrub (Unchecked)</button>`
+              : ""
+          }
+        </div>
+        ${drivesHtml}
+        ${spofBodyHtml}
+      </div>
+    </details>
+  `;
+  return { html, spofItems };
+}
+
+export function renderDashboard(
+  container,
+  dashboardStats,
+  summary,
+  onFolderClick,
+  onTypeClick,
+  onSelectClonedFolder,
+  onOpenHealthFolder,
+  catalogAudit = null,
+  onRefreshCatalogAudit = null,
+  integrityOptions = null,
+  overviewOptions = null,
+  backupOptions = null
+) {
+  const source = overviewOptions?.source === "library" ? "library" : "session";
+  const sourceSwitcherHtml =
+    typeof overviewOptions?.onSourceChange === "function"
+      ? `
+        <div class="optlab-source-bar">
+          <span class="optlab-source-label">Overview Source</span>
+          <div class="segmented-control segmented-sm" role="radiogroup" aria-label="Dashboard Overview Source">
+            <button type="button" class="seg-btn ${source === "session" ? "active" : ""}" data-dash-overview-source="session" aria-pressed="${source === "session"}">Current Scan</button>
+            <button type="button" class="seg-btn ${source === "library" ? "active" : ""}" data-dash-overview-source="library" aria-pressed="${source === "library"}">Full Library Archive</button>
+          </div>
+        </div>
+      `
+      : "";
+
+  const bindSourceSwitcher = () => {
+    container.querySelectorAll("[data-dash-overview-source]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const next = btn.dataset.dashOverviewSource === "library" ? "library" : "session";
+        if (next !== source) overviewOptions?.onSourceChange?.(next);
+      });
+    });
+  };
+
+  const activeStats = source === "library" ? (overviewOptions?.libraryData || {}) : (dashboardStats || {});
+  const spaceByFolder = activeStats?.space_by_folder || {};
+  const spaceByType = activeStats?.space_by_type || {};
+  const folderMeta = activeStats?.folder_meta || {};
+  const libSummary = activeStats?.summary || {};
+  const clonedFolders = Array.isArray(activeStats?.cloned_folders)
+    ? activeStats.cloned_folders
+    : [];
+  const healthIssues = Array.isArray(activeStats?.health_issues)
+    ? activeStats.health_issues
+    : [];
+
+  const folderEntries = Object.entries(spaceByFolder)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 10);
+  const typeEntries = Object.entries(spaceByType)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 10);
+
+  const hasScanAnalytics =
+    source === "library"
+      ? Boolean(activeStats?.has_data || Number(libSummary.total_items || 0) > 0 || folderEntries.length || typeEntries.length)
+      : Boolean(
+          summary.totalSets ||
+          folderEntries.length ||
+          typeEntries.length ||
+          clonedFolders.length ||
+          healthIssues.length
+        );
+  const auditView = buildCatalogAuditCardHtml(catalogAudit);
+  const integrityView = buildArchiveIntegrityCardHtml(integrityOptions?.state || null);
+  const backupView = buildBackupAuditorCardHtml(
+    backupOptions?.state || null,
+    backupOptions?.scope || "important",
+    backupOptions?.syncStatus || null
+  );
+
+  const bindIntegrityEvents = () => {
+    container.querySelectorAll("[data-integrity-run]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const onlyUnscrubbed = btn.dataset.integrityRun === "unscrubbed";
+        integrityOptions?.onRunScrub?.({ onlyUnscrubbed });
+      });
+    });
+    container.querySelectorAll("[data-integrity-cancel]").forEach((btn) => {
+      btn.addEventListener("click", () => integrityOptions?.onCancelScrub?.());
+    });
+    container.querySelectorAll("[data-integrity-export]").forEach((btn) => {
+      btn.addEventListener("click", () => integrityOptions?.onExportReport?.(btn.dataset.integrityExport));
+    });
+    container.querySelectorAll("[data-integrity-open-folder]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const idx = Number(btn.dataset.integrityOpenFolder);
+        const item = integrityView.issues[idx];
+        if (item?.path) onOpenHealthFolder?.(item.path);
+      });
+    });
+  };
+
+  const bindBackupEvents = () => {
+    container.querySelectorAll("[data-backup-scope]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const nextScope = btn.dataset.backupScope;
+        if (nextScope) backupOptions?.onScopeChange?.(nextScope);
+      });
+    });
+    container.querySelectorAll("[data-backup-scrub-unhashed]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (typeof backupOptions?.onScrubUnhashed === "function") {
+          backupOptions.onScrubUnhashed();
+        } else {
+          integrityOptions?.onRunScrub?.({ onlyUnscrubbed: true });
+        }
+      });
+    });
+    container.querySelectorAll("[data-backup-sync]").forEach((btn) => {
+      btn.addEventListener("click", () => backupOptions?.onSyncMissing?.());
+    });
+    container.querySelectorAll("[data-backup-cancel-sync]").forEach((btn) => {
+      btn.addEventListener("click", () => backupOptions?.onCancelSync?.());
+    });
+    container.querySelectorAll("[data-backup-refresh]").forEach((btn) => {
+      btn.addEventListener("click", () => backupOptions?.onRefresh?.());
+    });
+    container.querySelectorAll("[data-backup-export]").forEach((btn) => {
+      btn.addEventListener("click", () => backupOptions?.onExport?.(btn.dataset.backupExport));
+    });
+    container.querySelectorAll("[data-backup-open-folder]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const idx = Number(btn.dataset.backupOpenFolder);
+        const item = backupView.spofItems[idx];
+        if (item?.path) onOpenHealthFolder?.(item.path);
+      });
+    });
+  };
+
+  if (!hasScanAnalytics && !auditView.html) {
+    container.innerHTML = `
+      ${sourceSwitcherHtml}
+      ${integrityView.html}
+      ${backupView.html}
+      <div class="empty-state">
+        <h3>${source === "library" ? "No Library Archive Indexed Yet" : "No Scan Analytics Yet"}</h3>
+        <p>${source === "library" ? "Add &amp; sync folders in Library Mode to inspect full archive storage, file types, and health." : "Run a duplicate scan to inspect wasted space by folder and file type."}</p>
+      </div>
+    `;
+    bindSourceSwitcher();
+    bindIntegrityEvents();
+    bindBackupEvents();
+    return;
+  }
+
+  if (!hasScanAnalytics && auditView.html) {
+    container.innerHTML = `
+      ${sourceSwitcherHtml}
+      ${auditView.html}
+      ${integrityView.html}
+      ${backupView.html}
+      <div class="empty-state">
+        <h3>${source === "library" ? "No Library Archive Indexed Yet" : "No Scan Analytics Yet"}</h3>
+        <p>${source === "library" ? "Add &amp; sync folders in Library Mode to inspect full archive storage, file types, and health." : "Run a duplicate scan to inspect wasted space by folder and file type."}</p>
+      </div>
+    `;
+    bindSourceSwitcher();
+    container.querySelectorAll("[data-refresh-catalog-audit]").forEach((btn) => {
+      btn.addEventListener("click", () => onRefreshCatalogAudit?.());
+    });
+    container.querySelectorAll("[data-audit-open-folder]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const idx = Number(btn.dataset.auditOpenFolder);
+        const p = auditView.openPaths[idx];
+        if (p) onOpenHealthFolder?.(p);
+      });
+    });
+    bindIntegrityEvents();
+    bindBackupEvents();
+    return;
+  }
+
+  const maxFolderBytes = folderEntries.length ? folderEntries[0][1] : 1;
+  const totalTypeBytes = typeEntries.reduce((acc, [, v]) => acc + v, 0) || 1;
+  const topType = typeEntries.length ? typeEntries[0][0] : "—";
+
+  const clonedCardHtml = clonedFolders.length
+    ? `
+      <details class="chart-card cloned-folders-card dash-collapsible" open>
+        <summary class="dash-collapsible-summary">
+          <div class="dash-collapsible-summary-main">
+            <h3 data-help-title="Cloned Folders" data-help-body="Spots entire folders that are full copies of another folder so you can clean up redundant folder backups in one step.">Cloned Folders <span class="set-card-subtitle">(${clonedFolders.length} redundant folder${clonedFolders.length === 1 ? "" : "s"} detected)</span></h3>
+          </div>
+          <span class="dash-collapse-chevron" aria-hidden="true">▾</span>
+        </summary>
+        <div class="dash-collapsible-body">
+          <div class="cloned-list">
+            ${clonedFolders
+              .map((item, idx) => {
+                const dupCount = Number(item.duplicate_count ?? item.redundant_paths?.length ?? 0);
+                const overlap = Math.round(Number(item.overlap_pct ?? 0));
+                const wasted = Number(item.wasted_bytes ?? 0);
+                const pathsCount = Array.isArray(item.redundant_paths) ? item.redundant_paths.length : 0;
+                return `
+                  <div class="cloned-row">
+                    <div class="cloned-row-main">
+                      <div class="cloned-paths-line">
+                        <span class="cloned-folder-name is-redundant" title="${escapeHtml(item.redundant_folder)}">${escapeHtml(shortFolderLabel(item.redundant_folder))}</span>
+                        <span class="cloned-arrow" aria-hidden="true">&rarr;</span>
+                        <span class="cloned-folder-name is-reference" title="${escapeHtml(item.reference_folder)}">${escapeHtml(shortFolderLabel(item.reference_folder))}</span>
+                      </div>
+                      <div class="cloned-meta-line">
+                        <span class="pill pill-warn">${dupCount.toLocaleString()} dupes</span>
+                        <span class="pill pill-sim">${overlap}% overlap</span>
+                        <span class="pill pill-meta">${escapeHtml(formatBytes(wasted))}</span>
+                      </div>
+                    </div>
+                    <button type="button" class="btn btn-primary btn-xs cloned-select-btn"
+                            data-select-cloned="${idx}" ${pathsCount === 0 ? "disabled" : ""}
+                            title="Select all ${pathsCount} redundant files from ${escapeHtml(item.redundant_folder)}">
+                      Select Redundant
+                    </button>
+                  </div>
+                `;
+              })
+              .join("")}
+          </div>
+        </div>
+      </details>
+    `
+    : "";
+
+  const folderBarsHtml = folderEntries.length
+    ? folderEntries
+        .map(([folder, bytes]) => {
+          const pct = Math.max(3, Math.round((bytes / maxFolderBytes) * 100));
+          const shortName = folder.split(/[/\\]/).filter(Boolean).pop() || folder;
+          return `
+            <div class="bar-item clickable" data-folder-filter="${escapeHtml(folder)}" title="Click to filter results by ${escapeHtml(folder)}">
+              <div class="bar-header">
+                <span class="bar-label">${escapeHtml(shortName)}</span>
+                <span class="bar-value">${escapeHtml(formatBytes(bytes))}</span>
+              </div>
+              <div class="bar-track">
+                <div class="bar-fill" style="width: ${pct}%"></div>
+              </div>
+            </div>
+          `;
+        })
+        .join("")
+    : `<div class="folder-empty">No folder breakdown available.</div>`;
+
+  const typeBarsHtml = typeEntries.length
+    ? typeEntries
+        .map(([ext, bytes]) => {
+          const share = ((bytes / totalTypeBytes) * 100).toFixed(1);
+          const width = Math.max(3, Math.round((bytes / totalTypeBytes) * 100));
+          const displayExt = ext || ".none";
+          return `
+            <div class="bar-item clickable" data-type-filter="${escapeHtml(ext || "")}" title="Click to filter results by ${escapeHtml(displayExt)}">
+              <div class="bar-header">
+                <span class="bar-label">${escapeHtml(displayExt)}</span>
+                <span class="bar-value">${escapeHtml(formatBytes(bytes))} (${share}%)</span>
+              </div>
+              <div class="bar-track">
+                <div class="bar-fill green" style="width: ${width}%"></div>
+              </div>
+            </div>
+          `;
+        })
+        .join("")
+    : `<div class="folder-empty">No file type breakdown available.</div>`;
+
+  const visibleHealthIssues = healthIssues.slice(0, 50);
+  const healthSubtitle = healthIssues.length
+    ? healthIssues.length > visibleHealthIssues.length
+      ? `(showing ${visibleHealthIssues.length} of ${healthIssues.length.toLocaleString()} issues)`
+      : `(${healthIssues.length.toLocaleString()} issue${healthIssues.length === 1 ? "" : "s"} detected)`
+    : "(0 issues)";
+
+  const healthBodyHtml = healthIssues.length
+    ? `
+      <div class="health-list">
+        ${visibleHealthIssues
+          .map((item, idx) => {
+            const path = String(item?.path || "");
+            const { name, dir } = splitPathNameDir(path);
+            const badge = classifyHealthReason(item?.reason);
+            const detail = String(item?.detail || "").trim();
+            const sizeNum = Number(item?.size);
+            const sizeLabel = Number.isFinite(sizeNum) && sizeNum >= 0 ? formatBytes(sizeNum) : "";
+            const titleText = detail ? `${path} — ${detail}` : path;
+            return `
+              <div class="health-row" title="${escapeHtml(titleText)}">
+                <span class="health-badge ${badge.cls}">${escapeHtml(badge.label)}</span>
+                <div class="health-row-main">
+                  <div class="health-file-name">${escapeHtml(name)}</div>
+                  <div class="health-file-path">${escapeHtml(dir || path)}${detail ? ` &middot; ${escapeHtml(detail)}` : ""}</div>
+                </div>
+                ${sizeLabel ? `<span class="health-file-size">${escapeHtml(sizeLabel)}</span>` : ""}
+                <button type="button" class="btn btn-secondary btn-xs health-open-btn"
+                        data-health-open-folder="${idx}" ${path ? "" : "disabled"}
+                        title="Open containing folder">
+                  Open Folder
+                </button>
+              </div>
+            `;
+          })
+          .join("")}
+      </div>
+    `
+    : `
+      <div class="health-ok-banner" role="status">
+        <span class="health-ok-dot" aria-hidden="true"></span>
+        <span>All scanned files are healthy &mdash; 0 corrupt or 0-byte files detected.</span>
+      </div>
+    `;
+
+  const healthCardHtml = `
+    <details class="chart-card health-check-card dash-collapsible" open>
+      <summary class="dash-collapsible-summary">
+        <div class="dash-collapsible-summary-main">
+          <h3 data-help-title="Archive Health" data-help-body="Finds broken, unreadable, or empty (0-byte) photo files in your folders so you can repair or replace them from a backup.">Archive Health (Corrupt &amp; 0-Byte Files) <span class="set-card-subtitle">${escapeHtml(healthSubtitle)}</span></h3>
+        </div>
+        <span class="dash-collapse-chevron" aria-hidden="true">▾</span>
+      </summary>
+      <div class="dash-collapsible-body">
+        ${healthBodyHtml}
+      </div>
+    </details>
+  `;
+
+  const kpiGridHtml =
+    source === "library"
+      ? (() => {
+          const totalItems = Number(libSummary.total_items || 0);
+          const photos = Number(libSummary.total_photos || 0);
+          const videos = Number(libSummary.total_videos || 0);
+          const audio = Number(libSummary.total_audio || 0);
+          const totalBytes = Number(libSummary.total_bytes || 0);
+          const onlineRoots = Number(libSummary.online_roots || 0);
+          const offlineRoots = Number(libSummary.offline_roots || 0);
+          const reclaimBytes = Number(libSummary.blurry_bytes || 0) + Number(libSummary.clutter_bytes || 0);
+          const reclaimCount = Number(libSummary.blurry_count || 0) + Number(libSummary.clutter_count || 0);
+          const ratedCount = Number(libSummary.rated_count || 0);
+          return `
+            <div class="kpi-grid">
+              <div class="kpi-card">
+                <div class="kpi-label">Indexed Media</div>
+                <div class="kpi-value">${totalItems.toLocaleString()}</div>
+                <div class="kpi-sub">${photos.toLocaleString()} photos &middot; ${videos.toLocaleString()} videos${audio > 0 ? ` &middot; ${audio.toLocaleString()} audio` : ""}</div>
+              </div>
+              <div class="kpi-card">
+                <div class="kpi-label">Total Archive Size</div>
+                <div class="kpi-value accent">${escapeHtml(formatBytes(totalBytes))}</div>
+                <div class="kpi-sub">${onlineRoots} online${offlineRoots > 0 ? ` &middot; ${offlineRoots} offline` : ""} folder${onlineRoots + offlineRoots === 1 ? "" : "s"}</div>
+              </div>
+              <div class="kpi-card">
+                <div class="kpi-label">Blurry / Clutter Reclaimable</div>
+                <div class="kpi-value">${escapeHtml(formatBytes(reclaimBytes))}</div>
+                <div class="kpi-sub">${reclaimCount.toLocaleString()} flagged item${reclaimCount === 1 ? "" : "s"}</div>
+              </div>
+              <div class="kpi-card">
+                <div class="kpi-label">Rated Photos</div>
+                <div class="kpi-value">${ratedCount.toLocaleString()}</div>
+                <div class="kpi-sub">${Number(libSummary.blink_count || 0).toLocaleString()} blinks detected</div>
+              </div>
+            </div>
+          `;
+        })()
+      : `
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-label">Duplicate Sets</div>
+            <div class="kpi-value">${summary.totalSets.toLocaleString()}</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Reclaimable Space</div>
+            <div class="kpi-value accent">${escapeHtml(formatBytes(summary.totalWastedSpace))}</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Selected Files</div>
+            <div class="kpi-value">${summary.selectedCount.toLocaleString()}</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Top File Type</div>
+            <div class="kpi-value">${escapeHtml(topType)}</div>
+          </div>
+        </div>
+      `;
+
+  const folderChartTitle = source === "library" ? "Archive Space by Folder" : "Wasted Space by Folder";
+  const typeChartTitle = source === "library" ? "Archive Space by File Type" : "Wasted Space by File Type";
+
+  container.innerHTML = `
+    ${sourceSwitcherHtml}
+
+    ${kpiGridHtml}
+
+    ${clonedCardHtml}
+
+    <div class="charts-grid">
+      <details class="chart-card dash-collapsible" open>
+        <summary class="dash-collapsible-summary">
+          <div class="dash-collapsible-summary-main">
+            <h3>${folderChartTitle} <span class="set-card-subtitle">(click to filter)</span></h3>
+          </div>
+          <span class="dash-collapse-chevron" aria-hidden="true">▾</span>
+        </summary>
+        <div class="dash-collapsible-body">
+          <div class="bar-list">${folderBarsHtml}</div>
+        </div>
+      </details>
+      <details class="chart-card dash-collapsible" open>
+        <summary class="dash-collapsible-summary">
+          <div class="dash-collapsible-summary-main">
+            <h3>${typeChartTitle} <span class="set-card-subtitle">(click to filter)</span></h3>
+          </div>
+          <span class="dash-collapse-chevron" aria-hidden="true">▾</span>
+        </summary>
+        <div class="dash-collapsible-body">
+          <div class="bar-list">${typeBarsHtml}</div>
+        </div>
+      </details>
+    </div>
+
+    ${healthCardHtml}
+
+    ${auditView.html}
+
+    ${integrityView.html}
+
+    ${backupView.html}
+  `;
+
+  bindSourceSwitcher();
+  bindIntegrityEvents();
+  bindBackupEvents();
+
+  container.querySelectorAll("[data-refresh-catalog-audit]").forEach((btn) => {
+    btn.addEventListener("click", () => onRefreshCatalogAudit?.());
+  });
+
+  container.querySelectorAll("[data-audit-open-folder]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const idx = Number(btn.dataset.auditOpenFolder);
+      const p = auditView.openPaths[idx];
+      if (p) onOpenHealthFolder?.(p);
+    });
+  });
+
+  container.querySelectorAll("[data-select-cloned]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const idx = Number(btn.dataset.selectCloned);
+      const entry = clonedFolders[idx];
+      if (entry) onSelectClonedFolder?.(entry);
+    });
+  });
+
+  container.querySelectorAll("[data-health-open-folder]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const idx = Number(btn.dataset.healthOpenFolder);
+      const entry = visibleHealthIssues[idx];
+      if (entry?.path) onOpenHealthFolder?.(entry.path);
+    });
+  });
+
+  container.querySelectorAll("[data-folder-filter]").forEach((el) => {
+    el.addEventListener("click", () => {
+      const folderPath = el.dataset.folderFilter;
+      if (source === "library" && typeof overviewOptions?.onLibraryFolderClick === "function") {
+        const meta = folderMeta[folderPath] || {};
+        overviewOptions.onLibraryFolderClick(meta.root_id ?? null, folderPath);
+      } else {
+        onFolderClick?.(folderPath);
+      }
+    });
+  });
+
+  container.querySelectorAll("[data-type-filter]").forEach((el) => {
+    el.addEventListener("click", () => {
+      const val = el.dataset.typeFilter;
+      if (!val) return;
+      if (source === "library" && typeof overviewOptions?.onLibraryTypeClick === "function") {
+        overviewOptions.onLibraryTypeClick(val);
+      } else {
+        (onTypeClick || onFolderClick)?.(val);
+      }
+    });
+  });
+}
+
+function buildSvgBarChartHtml(buckets, options = {}) {
+  const list = Array.isArray(buckets) ? buckets : [];
+  const valueKey = options.valueKey || "count";
+  const formatVal = options.formatVal || ((v) => Number(v || 0).toLocaleString());
+  const barClass = options.barClass || "gear-svg-bar";
+  const emptyText = options.emptyText || "No EXIF data in current scan.";
+
+  const values = list.map((b) => Number(b?.[valueKey] || 0));
+  const maxVal = Math.max(0, ...values);
+  if (!list.length || maxVal <= 0) {
+    return `<div class="gear-chart-empty">${escapeHtml(emptyText)}</div>`;
+  }
+
+  const width = 420;
+  const height = 136;
+  const padTop = 20;
+  const padBottom = 26;
+  const padX = 10;
+  const plotH = height - padTop - padBottom;
+  const n = list.length;
+  const slotW = (width - padX * 2) / n;
+  const barW = Math.max(12, Math.min(44, slotW * 0.62));
+
+  const barsSvg = list
+    .map((b, i) => {
+      const val = Number(b?.[valueKey] || 0);
+      const label = String(b?.label ?? "");
+      const h = val > 0 ? Math.max(3, Math.round((val / maxVal) * plotH)) : 0;
+      const x = padX + i * slotW + (slotW - barW) / 2;
+      const y = padTop + (plotH - h);
+      const cx = padX + i * slotW + slotW / 2;
+      const tipExtra =
+        valueKey === "bytes" && typeof b?.count === "number"
+          ? ` (${b.count.toLocaleString()} files)`
+          : "";
+      const valLabel = val > 0 ? formatVal(val) : "";
+      return `
+        <g class="gear-svg-col">
+          <title>${escapeHtml(label)}: ${escapeHtml(formatVal(val))}${escapeHtml(tipExtra)}</title>
+          <rect class="${barClass}" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${h}" rx="3" />
+          ${valLabel ? `<text class="gear-svg-val" x="${cx.toFixed(1)}" y="${Math.max(11, y - 5).toFixed(1)}" text-anchor="middle">${escapeHtml(valLabel)}</text>` : ""}
+          <text class="gear-svg-lbl" x="${cx.toFixed(1)}" y="${(height - 8).toFixed(1)}" text-anchor="middle">${escapeHtml(label)}</text>
+        </g>
+      `;
+    })
+    .join("");
+
+  return `
+    <svg class="gear-svg-chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeHtml(options.ariaLabel || "Bar chart")}">
+      <line class="gear-svg-axis" x1="${padX}" y1="${padTop + plotH}" x2="${width - padX}" y2="${padTop + plotH}" />
+      ${barsSvg}
+    </svg>
+  `;
+}
+
+function buildSweetSpotSvgHtml(lensProfile) {
+  const buckets = Array.isArray(lensProfile?.buckets) ? lensProfile.buckets : [];
+  const populated = buckets.filter((b) => Number(b?.count || 0) > 0);
+  if (!populated.length) {
+    return `<div class="gear-chart-empty">Not enough aperture data yet.</div>`;
+  }
+  const width = 440;
+  const height = 148;
+  const padTop = 24;
+  const padBottom = 30;
+  const padX = 14;
+  const plotH = height - padTop - padBottom;
+  const n = buckets.length;
+  const slotW = (width - padX * 2) / n;
+  const barW = Math.max(14, Math.min(36, slotW * 0.56));
+  const maxSharp = Math.max(1, ...populated.map((b) => Number(b?.p75_sharpness || 0)));
+
+  const pts = [];
+  const barsSvg = buckets
+    .map((b, i) => {
+      const cnt = Number(b?.count || 0);
+      const val = Number(b?.p75_sharpness || 0);
+      const med = Number(b?.median_sharpness || 0);
+      const isSweet = Boolean(b?.is_sweet_spot);
+      const cx = padX + i * slotW + slotW / 2;
+      const x = cx - barW / 2;
+      const h = cnt > 0 && val > 0 ? Math.max(6, Math.round((val / maxSharp) * plotH)) : 0;
+      const y = padTop + (plotH - h);
+      if (cnt > 0 && val > 0) {
+        pts.push(`${cx.toFixed(1)},${y.toFixed(1)}`);
+      }
+      const cls = isSweet ? "gear-svg-bar is-green" : "gear-svg-bar is-teal";
+      const tip =
+        cnt > 0
+          ? `${b.label}: P75 sharpness ${Math.round(val)} (median ${Math.round(med)}, ${Number(b.sharp_rate_pct || 0).toFixed(0)}% sharp, n=${cnt})${isSweet ? " ★ SWEET SPOT" : ""}`
+          : `${b.label}: 0 shots`;
+      return `
+        <g class="gear-svg-col">
+          <title>${escapeHtml(tip)}</title>
+          ${h > 0 ? `<rect class="${cls}" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${h}" rx="3" />` : `<rect class="optlab-empty-bar" x="${x.toFixed(1)}" y="${(padTop + plotH - 3).toFixed(1)}" width="${barW.toFixed(1)}" height="3" rx="1.5" />`}
+          ${h > 0 ? `<text class="gear-svg-val ${isSweet ? "is-sweet" : ""}" x="${cx.toFixed(1)}" y="${Math.max(12, y - 6).toFixed(1)}" text-anchor="middle">${isSweet ? "★ " : ""}${Math.round(val)}</text>` : ""}
+          <text class="gear-svg-lbl" x="${cx.toFixed(1)}" y="${(height - 14).toFixed(1)}" text-anchor="middle">${escapeHtml(b.label)}</text>
+          ${cnt > 0 ? `<text class="optlab-count-lbl" x="${cx.toFixed(1)}" y="${(height - 3).toFixed(1)}" text-anchor="middle">n=${cnt}</text>` : ""}
+        </g>
+      `;
+    })
+    .join("");
+
+  const polylineSvg =
+    pts.length >= 2
+      ? `<polyline class="optlab-curve-line" fill="none" points="${pts.join(" ")}" />`
+      : "";
+
+  return `
+    <svg class="gear-svg-chart optlab-svg-chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="Aperture sharpness sweet-spot curve for ${escapeHtml(lensProfile.lens || "lens")}">
+      <line class="gear-svg-axis" x1="${padX}" y1="${padTop + plotH}" x2="${width - padX}" y2="${padTop + plotH}" />
+      ${barsSvg}
+      ${polylineSvg}
+    </svg>
+  `;
+}
+
+function buildOpticalLabSectionHtml(opticalLab, options = {}) {
+  const lab = opticalLab || {};
+  const sweetSpots = Array.isArray(lab.lens_sweet_spots) ? lab.lens_sweet_spots : [];
+  const handheld = Array.isArray(lab.handheld_limits) ? lab.handheld_limits : [];
+  const blurDiag = lab.blur_diagnosis || {};
+  const labSummary = lab.summary || {};
+
+  const selectedLensIdx = Math.max(
+    0,
+    Math.min(sweetSpots.length - 1, Number(options.selectedSweetSpotIdx || 0))
+  );
+  const activeLens = sweetSpots[selectedLensIdx] || null;
+
+  const sweetSpotBody = activeLens
+    ? `
+      ${
+        sweetSpots.length > 1
+          ? `
+        <div class="optlab-lens-pills" role="tablist" aria-label="Select lens curve">
+          ${sweetSpots
+            .slice(0, 8)
+            .map(
+              (lp, idx) => `
+            <button type="button" class="optlab-lens-pill ${idx === selectedLensIdx ? "active" : ""}" data-optlab-lens-idx="${idx}" title="${escapeHtml(lp.lens)} (${lp.total_shots} shots)">
+              ${escapeHtml(lp.lens.length > 28 ? `${lp.lens.slice(0, 26)}…` : lp.lens)}
+              <span class="optlab-pill-badge">${escapeHtml(lp.best_bucket || "")}</span>
+            </button>
+          `
+            )
+            .join("")}
+        </div>
+      `
+          : ""
+      }
+      <div class="optlab-insight-banner is-good">
+        <strong>${escapeHtml(activeLens.lens)}:</strong> ${escapeHtml(activeLens.insight || "")}
+      </div>
+      ${buildSweetSpotSvgHtml(activeLens)}
+      <div class="optlab-footnote">
+        Bokeh-fair P75 sharpness per f-stop (reduces shallow-DoF portrait bias when comparing wide-open vs. stopped-down).
+      </div>
+    `
+    : `<div class="gear-chart-empty">Need named lens + aperture EXIF + sharpness data (at least ${Number(labSummary.min_bucket_samples || 3)} shots per f-stop) to plot your lens sweet-spot curve.</div>`;
+
+  const handheldBody = handheld.length
+    ? `
+      <div class="optlab-handheld-list">
+        ${handheld
+          .map((row) => {
+            const hasCliff = Boolean(row.cliff_bucket);
+            const activeBuckets = (Array.isArray(row.buckets) ? row.buckets : []).filter(
+              (b) => Number(b.count || 0) > 0
+            );
+            const stripHtml = activeBuckets
+              .map((b) => {
+                const pct = Math.max(0, Math.min(100, Math.round(Number(b.sharp_rate_pct || 0))));
+                const cls = b.is_cliff
+                  ? "is-cliff"
+                  : b.is_safe_limit
+                    ? "is-safe"
+                    : pct >= 75
+                      ? "is-good"
+                      : pct >= 50
+                        ? "is-mid"
+                        : "is-bad";
+                return `
+                  <div class="optlab-sh-cell ${cls}" title="${escapeHtml(row.focal_bucket)} @ ${escapeHtml(b.label)}: ${pct}% sharp (${b.count} shots, median sharpness ${Math.round(Number(b.median_sharpness || 0))})">
+                    <span class="optlab-sh-stop">${escapeHtml(b.label)}</span>
+                    <span class="optlab-sh-pct">${pct}%</span>
+                    <span class="optlab-sh-n">n=${Number(b.count || 0)}</span>
+                  </div>
+                `;
+              })
+              .join("");
+            return `
+              <div class="optlab-hh-row">
+                <div class="optlab-hh-head">
+                  <span class="pill pill-sim">${escapeHtml(row.focal_bucket)}</span>
+                  <span class="optlab-hh-insight ${hasCliff ? "is-warn" : "is-good"}">${escapeHtml(row.insight || "")}</span>
+                </div>
+                <div class="optlab-sh-strip">${stripHtml}</div>
+              </div>
+            `;
+          })
+          .join("")}
+      </div>
+      <div class="optlab-footnote">
+        ${Number(labSummary.shutter_exif_count || 0).toLocaleString()} photo(s) with shutter EXIF analyzed${Number(labSummary.tripod_excluded_count || 0) > 0 ? ` &middot; ${Number(labSummary.tripod_excluded_count).toLocaleString()} tripod/long-exposure shot(s) (≥0.8s) excluded automatically` : ""}.
+      </div>
+    `
+    : `<div class="gear-chart-empty">No hand-held shutter speed + focal length data yet. Run a scan or click <strong>Refresh</strong> to hydrate shutter EXIF headers.</div>`;
+
+  const totalBlurry = Number(blurDiag.total_blurry || 0);
+  const classifiedCnt = Number(blurDiag.classified_count || 0);
+  const motionCnt = Number(blurDiag.motion_blur_count || 0);
+  const defocusCnt = Number(blurDiag.defocus_count || 0);
+  const motionPct = Number(blurDiag.motion_blur_pct || 0);
+  const defocusPct = Number(blurDiag.defocus_pct || 0);
+  const byLens = Array.isArray(blurDiag.by_lens) ? blurDiag.by_lens : [];
+  const samples = Array.isArray(blurDiag.samples) ? blurDiag.samples : [];
+  const diagnosing = Boolean(options.diagnosingBlur);
+
+  const blurDiagBody =
+    totalBlurry === 0
+      ? `<div class="health-ok-banner" role="status"><span class="health-ok-dot" aria-hidden="true"></span><span>No soft/blurry photos detected in this dataset.</span></div>`
+      : `
+        <div class="optlab-blur-head">
+          <div class="optlab-blur-pills">
+            <span class="pill pill-meta">Blurry Total: <strong>${totalBlurry.toLocaleString()}</strong></span>
+            <span class="pill pill-meta">FFT Classified: <strong>${classifiedCnt.toLocaleString()}</strong></span>
+            <span class="pill ${motionCnt > 0 ? "pill-warn" : "pill-meta"}">Camera Shake / Motion: <strong>${motionCnt.toLocaleString()}</strong>${classifiedCnt ? ` (${motionPct.toFixed(0)}%)` : ""}</span>
+            <span class="pill ${defocusCnt > 0 ? "pill-sim" : "pill-meta"}">Missed Focus / Defocus: <strong>${defocusCnt.toLocaleString()}</strong>${classifiedCnt ? ` (${defocusPct.toFixed(0)}%)` : ""}</span>
+          </div>
+          <button type="button" class="btn btn-primary btn-xs" id="btn-optlab-diagnose-blur" ${diagnosing ? "disabled" : ""} title="Run pure-NumPy 2D-FFT directional spectrum analysis on blurry photos (cached in HashCache)">
+            ${diagnosing ? "Analyzing FFT…" : classifiedCnt < totalBlurry ? "Analyze Blur Types (FFT)" : "Re-check Blur (FFT)"}
+          </button>
+        </div>
+        ${
+          classifiedCnt > 0
+            ? `
+          <div class="optlab-split-bar" role="img" aria-label="Motion blur ${motionPct.toFixed(0)}% vs Defocus ${defocusPct.toFixed(0)}%">
+            <div class="optlab-split-motion" style="width: ${Math.max(0, Math.min(100, motionPct))}%">${motionPct >= 14 ? `Motion ${motionPct.toFixed(0)}%` : ""}</div>
+            <div class="optlab-split-defocus" style="width: ${Math.max(0, Math.min(100, defocusPct))}%">${defocusPct >= 14 ? `Defocus ${defocusPct.toFixed(0)}%` : ""}</div>
+          </div>
+        `
+            : `<div class="optlab-footnote">Click <strong>Analyze Blur Types (FFT)</strong> to separate directional camera shake from isotropic missed focus using 2D frequency anisotropy (~4 ms per blurry photo, cached permanently).</div>`
+        }
+        ${
+          byLens.length > 0
+            ? `
+          <div class="gear-table-wrap" style="margin-top: 10px;">
+            <table class="gear-table">
+              <thead>
+                <tr>
+                  <th>Lens</th>
+                  <th class="gear-th-num">Motion Shake</th>
+                  <th class="gear-th-num">Defocus</th>
+                  <th>Primary Cause</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${byLens
+                  .map((r) => {
+                    const causeLabel =
+                      r.dominant_cause === "motion_blur"
+                        ? "Camera Shake (use faster shutter)"
+                        : r.dominant_cause === "defocus"
+                          ? "Missed Focus / AF"
+                          : "Mixed";
+                    return `
+                      <tr>
+                        <td class="gear-td-name" title="${escapeHtml(r.lens)}">${escapeHtml(r.lens)}</td>
+                        <td class="gear-td-num ${r.motion_blur > r.defocus ? "is-warn" : ""}">${Number(r.motion_blur || 0)}</td>
+                        <td class="gear-td-num">${Number(r.defocus || 0)}</td>
+                        <td><span class="pill ${r.dominant_cause === "motion_blur" ? "pill-warn" : "pill-sim"}">${escapeHtml(causeLabel)}</span></td>
+                      </tr>
+                    `;
+                  })
+                  .join("")}
+              </tbody>
+            </table>
+          </div>
+        `
+            : ""
+        }
+        ${
+          samples.length > 0
+            ? `
+          <div class="optlab-samples-list">
+            ${samples
+              .slice(0, 8)
+              .map(
+                (sm, idx) => `
+              <button type="button" class="optlab-sample-chip ${sm.blur_type === "motion_blur" ? "is-motion" : "is-defocus"}" data-optlab-sample-idx="${idx}" title="${escapeHtml(sm.path)} — click to open">
+                <span class="optlab-sample-tag">${sm.blur_type === "motion_blur" ? `Shake${sm.angle_deg != null ? ` ${Math.round(sm.angle_deg)}°` : ""}` : "Defocus"}</span>
+                <span class="optlab-sample-name">${escapeHtml(sm.name)}</span>
+                ${sm.shutter ? `<span class="optlab-sample-meta">${escapeHtml(sm.shutter)}</span>` : ""}
+                ${sm.fnumber ? `<span class="optlab-sample-meta">f/${escapeHtml(String(sm.fnumber))}</span>` : ""}
+              </button>
+            `
+              )
+              .join("")}
+          </div>
+        `
+            : ""
+        }
+      `;
+
+  return {
+    samples,
+    html: `
+      <div class="optlab-section">
+        <div class="optlab-section-header">
+          <div>
+            <h3 data-help-title="Optical Lab" data-help-body="Learns from your own photos to show which aperture makes each lens sharpest, how slow you can shoot hand-held without blur, and whether blurry photos were camera shake or missed focus.">Optical Lab <span class="set-card-subtitle">(Real-World Lens Sweet-Spots &middot; Hand-Held Shutter Limits &middot; FFT Blur Diagnosis)</span></h3>
+          </div>
+        </div>
+        <div class="gear-charts-grid">
+          <div class="chart-card">
+            <h3>Aperture Sweet-Spot Curve <span class="set-card-subtitle">(per lens)</span></h3>
+            ${sweetSpotBody}
+          </div>
+          <div class="chart-card">
+            <h3>Personal Hand-Held Shutter Limit <span class="set-card-subtitle">(sharp % by focal range)</span></h3>
+            ${handheldBody}
+          </div>
+        </div>
+        <div class="chart-card">
+          <h3>Motion Blur vs. Missed Focus Diagnosis <span class="set-card-subtitle">(2D-FFT Directional Anisotropy)</span></h3>
+          ${blurDiagBody}
+        </div>
+      </div>
+    `,
+  };
+}
+
+export function renderGearAnalytics(
+  container,
+  data,
+  sortState = { key: "photo_count", dir: "desc" },
+  onGearFilter = null,
+  onPersonFilter = null,
+  opticalLabOptions = {}
+) {
+  if (!container) return;
+  const activeSource = data?.source === "library" || opticalLabOptions?.source === "library" ? "library" : "session";
+  const libraryAvailable = Boolean(data?.library_available || activeSource === "library");
+  const sourceSwitcherHtml = `
+    <div class="optlab-source-bar">
+      <div class="optlab-source-pills" role="tablist" aria-label="Analytics data source">
+        <button type="button" class="btn btn-xs ${activeSource === "session" ? "btn-primary" : "btn-secondary"}" data-gear-source="session">Current Scan</button>
+        <button type="button" class="btn btn-xs ${activeSource === "library" ? "btn-primary" : "btn-secondary"}" data-gear-source="library" ${libraryAvailable ? "" : "disabled"} title="${libraryAvailable ? "Run Gear & Optical Lab across your entire persistent Library archive" : "Index folders in Library Mode first to enable archive-wide Optical Lab"}">Full Library Archive</button>
+        <button type="button" class="btn btn-xs btn-secondary" data-gear-refresh="1" data-help-title="Refresh Statistics" data-help-body="Recalculates all Gear, Lens, People &amp; Optical Lab statistics fresh from your Library or Session.">&#8635; Refresh</button>
+      </div>
+      <span class="set-card-subtitle">${activeSource === "library" ? "Analyzing persistent Library (library.db)" : "Analyzing active Session scan"}</span>
+    </div>
+  `;
+
+  const bindSourceSwitcher = () => {
+    container.querySelectorAll("[data-gear-source]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const nextSrc = btn.dataset.gearSource;
+        if (nextSrc && nextSrc !== activeSource) {
+          opticalLabOptions?.onSourceChange?.(nextSrc);
+        }
+      });
+    });
+    container.querySelector("[data-gear-refresh]")?.addEventListener("click", () => {
+      opticalLabOptions?.onRefresh?.();
+    });
+  };
+
+  if (!data || !data.has_data || !data.summary || !data.summary.total_files) {
+    container.innerHTML = `
+      ${sourceSwitcherHtml}
+      <div class="empty-state">
+        <h3>No Gear &amp; Optical Lab Telemetry</h3>
+        <p>${activeSource === "library" ? "Sync folders in Library Mode to analyze your entire archive." : "Run a scan first — or switch to Full Library Archive above to inspect your indexed archive."}</p>
+      </div>
+    `;
+    bindSourceSwitcher();
+    return;
+  }
+
+  const s = data.summary;
+  const hists = data.histograms || {};
+  const storage = data.storage || {};
+  const rawLenses = Array.isArray(data.lenses) ? [...data.lenses] : [];
+  const rawCameras = Array.isArray(data.cameras) ? [...data.cameras] : [];
+  const opticalLabView = buildOpticalLabSectionHtml(data.optical_lab, opticalLabOptions);
+
+  const sortKey = sortState?.key || "photo_count";
+  const sortDir = sortState?.dir === "asc" ? 1 : -1;
+  const sortRows = (rows) =>
+    rows.sort((a, b) => {
+      const av = a?.[sortKey];
+      const bv = b?.[sortKey];
+      if (typeof av === "string" || typeof bv === "string") {
+        return String(av || "").localeCompare(String(bv || "")) * sortDir;
+      }
+      return ((Number(av) || 0) - (Number(bv) || 0)) * sortDir;
+    });
+
+  sortRows(rawLenses);
+
+  const arrow = (key) => (sortKey === key ? (sortDir === 1 ? " ▲" : " ▼") : "");
+
+  const lensRowsHtml = rawLenses.length
+    ? rawLenses
+        .map(
+          (r) => `
+            <tr class="gear-row-clickable" data-gear-filter-kind="lens" data-gear-filter-value="${escapeHtml(r.name)}" title="Click to filter Results by lens: ${escapeHtml(r.name)}">
+              <td class="gear-td-name" title="${escapeHtml(r.name)}">${escapeHtml(r.name)}</td>
+              <td class="gear-td-num">${Number(r.photo_count || 0).toLocaleString()}</td>
+              <td class="gear-td-num">${r.median_sharpness > 0 ? Math.round(r.median_sharpness) : "—"}</td>
+              <td class="gear-td-num ${r.blurry_rate_pct >= 25 ? "is-warn" : ""}">${Number(r.blurry_rate_pct || 0).toFixed(1)}%</td>
+              <td class="gear-td-num ${r.blink_rate_pct >= 20 ? "is-warn" : ""}">${Number(r.blink_rate_pct || 0).toFixed(1)}%</td>
+              <td class="gear-td-num">${Number(r.best_keeper_rate_pct || 0).toFixed(1)}%</td>
+              <td class="gear-td-num">${escapeHtml(formatBytes(r.total_bytes || 0))}</td>
+            </tr>
+          `
+        )
+        .join("")
+    : `<tr><td colspan="7" class="gear-chart-empty">No lens metadata available.</td></tr>`;
+
+  const cameraRowsHtml = rawCameras.length
+    ? rawCameras
+        .slice(0, 12)
+        .map(
+          (r) => `
+            <tr class="gear-row-clickable" data-gear-filter-kind="camera" data-gear-filter-value="${escapeHtml(r.name)}" title="Click to filter Results by camera: ${escapeHtml(r.name)}">
+              <td class="gear-td-name" title="${escapeHtml(r.name)}">${escapeHtml(r.name)}</td>
+              <td class="gear-td-num">${Number(r.photo_count || 0).toLocaleString()}</td>
+              <td class="gear-td-num">${r.median_sharpness > 0 ? Math.round(r.median_sharpness) : "—"}</td>
+              <td class="gear-td-num">${Number(r.blurry_rate_pct || 0).toFixed(1)}%</td>
+              <td class="gear-td-num">${escapeHtml(formatBytes(r.total_bytes || 0))}</td>
+            </tr>
+          `
+        )
+        .join("")
+    : `<tr><td colspan="5" class="gear-chart-empty">No camera metadata available.</td></tr>`;
+
+  container.innerHTML = `
+    ${sourceSwitcherHtml}
+
+    <div class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-label">Analyzed Files</div>
+        <div class="kpi-value">${Number(s.total_files || 0).toLocaleString()}</div>
+        <div class="kpi-sub">${Number(s.exif_files || 0).toLocaleString()} with EXIF</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Total Archive Size</div>
+        <div class="kpi-value">${escapeHtml(formatBytes(s.total_bytes || 0))}</div>
+        <div class="kpi-sub">${escapeHtml(formatBytes(s.duplicate_waste_bytes || 0))} waste (${Number(s.waste_pct || 0).toFixed(1)}%)</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Unique Lenses</div>
+        <div class="kpi-value accent">${Number(s.unique_lenses || 0).toLocaleString()}</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Unique Cameras</div>
+        <div class="kpi-value">${Number(s.unique_cameras || 0).toLocaleString()}</div>
+      </div>
+    </div>
+
+    ${opticalLabView.html}
+
+    <div class="gear-charts-grid">
+      <div class="chart-card">
+        <h3>Focal Length Distribution <span class="set-card-subtitle">(35mm eq.)</span></h3>
+        ${buildSvgBarChartHtml(hists.focal_length, { ariaLabel: "Focal length histogram" })}
+      </div>
+      <div class="chart-card">
+        <h3>Aperture Distribution <span class="set-card-subtitle">(f-stop)</span></h3>
+        ${buildSvgBarChartHtml(hists.aperture, { barClass: "gear-svg-bar is-teal", ariaLabel: "Aperture histogram" })}
+      </div>
+      <div class="chart-card">
+        <h3>Shutter Speed Distribution</h3>
+        ${buildSvgBarChartHtml(hists.shutter, { barClass: "gear-svg-bar is-green", emptyText: "No shutter speed EXIF data.", ariaLabel: "Shutter speed histogram" })}
+      </div>
+      <div class="chart-card">
+        <h3>ISO Sensitivity Distribution</h3>
+        ${buildSvgBarChartHtml(hists.iso, { barClass: "gear-svg-bar is-amber", ariaLabel: "ISO histogram" })}
+      </div>
+    </div>
+
+    <div class="gear-charts-grid">
+      <div class="chart-card">
+        <h3>Storage by Year</h3>
+        ${buildSvgBarChartHtml(storage.by_year, {
+          valueKey: "bytes",
+          formatVal: (v) => formatBytes(v),
+          barClass: "gear-svg-bar is-purple",
+          emptyText: "No capture year metadata available.",
+          ariaLabel: "Storage by year",
+        })}
+      </div>
+      <div class="chart-card">
+        <h3>Storage by Format</h3>
+        ${buildSvgBarChartHtml(storage.by_format, {
+          valueKey: "bytes",
+          formatVal: (v) => formatBytes(v),
+          barClass: "gear-svg-bar is-green",
+          emptyText: "No files in scan.",
+          ariaLabel: "Storage by format",
+        })}
+      </div>
+    </div>
+
+    <details class="chart-card dash-collapsible" open>
+      <summary class="dash-collapsible-summary">
+        <div class="dash-collapsible-summary-main">
+          <h3>Library Health &amp; People Insights</h3>
+        </div>
+        <span class="dash-collapse-chevron" aria-hidden="true">▾</span>
+      </summary>
+      <div class="dash-collapsible-body">
+        <div class="kpi-grid" style="margin-bottom: 12px;">
+        <div class="kpi-card">
+          <div class="kpi-label">Clutter Reclaimable</div>
+          <div class="kpi-value ${Number(data.insights?.clutter_count || 0) > 0 ? "is-warn" : ""}">${escapeHtml(formatBytes(Number(data.insights?.clutter_bytes || 0)))}</div>
+          <div class="kpi-sub">${Number(data.insights?.clutter_count || 0).toLocaleString()} flagged photo(s)</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Blurry Reclaimable</div>
+          <div class="kpi-value ${Number(data.insights?.blurry_count || 0) > 0 ? "is-warn" : ""}">${escapeHtml(formatBytes(Number(data.insights?.blurry_bytes || 0)))}</div>
+          <div class="kpi-sub">${Number(data.insights?.blurry_count || 0).toLocaleString()} soft/blurry photo(s)</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Smiling Photos</div>
+          <div class="kpi-value">${Number(data.insights?.smiling_count || 0).toLocaleString()}</div>
+          <div class="kpi-sub">${Number(data.insights?.eye_contact_count || 0).toLocaleString()} with eye contact</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Blinks / Exposure</div>
+          <div class="kpi-value">${Number(data.insights?.blink_count || 0).toLocaleString()}</div>
+          <div class="kpi-sub">${Number(data.insights?.exposure_issue_count || 0).toLocaleString()} over/underexposed</div>
+        </div>
+      </div>
+      ${
+        Array.isArray(data.insights?.top_people) && data.insights.top_people.length > 0
+          ? `
+        <div class="gear-table-wrap">
+          <table class="gear-table">
+            <thead>
+              <tr>
+                <th data-help-title="Top People Stats" data-help-body="Shows how often each person appears in photos with smiles, eye contact, or blinks. Click any row to filter. Note: in Full Library mode, group photos where anyone blinked can raise Blink %.">Top People <span class="set-card-subtitle">(click row to filter)</span></th>
+                <th class="gear-th-num">Photos</th>
+                <th class="gear-th-num">Smile %</th>
+                <th class="gear-th-num">Eye Contact %</th>
+                <th class="gear-th-num">Blink %</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${data.insights.top_people
+                .map(
+                  (p) => `
+                <tr class="gear-row-clickable" data-people-filter-id="${escapeHtml(p.person_id)}" data-people-filter-name="${escapeHtml(p.name)}" title="Click to filter Results to ${escapeHtml(p.name)}">
+                  <td class="gear-td-name">${p.is_priority ? "★ " : ""}${escapeHtml(p.name)}</td>
+                  <td class="gear-td-num">${Number(p.photo_count || 0).toLocaleString()}</td>
+                  <td class="gear-td-num">${Number(p.smile_rate_pct || 0).toFixed(1)}%</td>
+                  <td class="gear-td-num">${Number(p.eye_contact_rate_pct || 0).toFixed(1)}%</td>
+                  <td class="gear-td-num ${Number(p.blink_rate_pct || 0) >= 20 ? "is-warn" : ""}">${Number(p.blink_rate_pct || 0).toFixed(1)}%</td>
+                </tr>
+              `
+                )
+                .join("")}
+            </tbody>
+          </table>
+        </div>
+      `
+          : ""
+      }
+      </div>
+    </details>
+
+    <div class="chart-card">
+      <h3>Lens Performance Breakdown <span class="set-card-subtitle">(click header to sort &middot; click row to filter)</span></h3>
+      <div class="gear-table-wrap">
+        <table class="gear-table">
+          <thead>
+            <tr>
+              <th><button type="button" class="gear-sort-btn" data-gear-sort="name">Lens${arrow("name")}</button></th>
+              <th class="gear-th-num"><button type="button" class="gear-sort-btn" data-gear-sort="photo_count">Shots${arrow("photo_count")}</button></th>
+              <th class="gear-th-num"><button type="button" class="gear-sort-btn" data-gear-sort="median_sharpness">Med. Sharp${arrow("median_sharpness")}</button></th>
+              <th class="gear-th-num"><button type="button" class="gear-sort-btn" data-gear-sort="blurry_rate_pct">Blurry %${arrow("blurry_rate_pct")}</button></th>
+              <th class="gear-th-num"><button type="button" class="gear-sort-btn" data-gear-sort="blink_rate_pct">Blink %${arrow("blink_rate_pct")}</button></th>
+              <th class="gear-th-num"><button type="button" class="gear-sort-btn" data-gear-sort="best_keeper_rate_pct">Keeper %${arrow("best_keeper_rate_pct")}</button></th>
+              <th class="gear-th-num"><button type="button" class="gear-sort-btn" data-gear-sort="total_bytes">Size${arrow("total_bytes")}</button></th>
+            </tr>
+          </thead>
+          <tbody>${lensRowsHtml}</tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="chart-card">
+      <h3>Camera Bodies <span class="set-card-subtitle">(click row to filter)</span></h3>
+      <div class="gear-table-wrap">
+        <table class="gear-table">
+          <thead>
+            <tr>
+              <th>Camera</th>
+              <th class="gear-th-num">Shots</th>
+              <th class="gear-th-num">Med. Sharp</th>
+              <th class="gear-th-num">Blurry %</th>
+              <th class="gear-th-num">Size</th>
+            </tr>
+          </thead>
+          <tbody>${cameraRowsHtml}</tbody>
+        </table>
+      </div>
+    </div>
+  `;
+
+  bindSourceSwitcher();
+
+  container.querySelectorAll("[data-optlab-lens-idx]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const idx = Number(btn.dataset.optlabLensIdx);
+      if (Number.isFinite(idx)) {
+        renderGearAnalytics(container, data, sortState, onGearFilter, onPersonFilter, {
+          ...opticalLabOptions,
+          selectedSweetSpotIdx: idx,
+        });
+      }
+    });
+  });
+
+  container.querySelector("#btn-optlab-diagnose-blur")?.addEventListener("click", () => {
+    opticalLabOptions?.onRunBlurDiagnosis?.();
+  });
+
+  container.querySelectorAll("[data-optlab-sample-idx]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const idx = Number(btn.dataset.optlabSampleIdx);
+      const sm = opticalLabView.samples[idx];
+      if (sm?.path) {
+        opticalLabOptions?.onOpenFile?.(sm.path);
+      }
+    });
+  });
+
+  container.querySelectorAll("[data-gear-sort]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const nextKey = btn.dataset.gearSort;
+      const nextDir = sortKey === nextKey && sortDir === -1 ? "asc" : "desc";
+      renderGearAnalytics(container, data, { key: nextKey, dir: nextDir }, onGearFilter, onPersonFilter, opticalLabOptions);
+    });
+  });
+
+  if (typeof onGearFilter === "function") {
+    container.querySelectorAll("[data-gear-filter-kind]").forEach((row) => {
+      row.addEventListener("click", () => {
+        const kind = row.dataset.gearFilterKind;
+        const value = row.dataset.gearFilterValue;
+        if (kind && value) {
+          onGearFilter({ kind, value });
+        }
+      });
+    });
+  }
+
+  if (typeof onPersonFilter === "function") {
+    container.querySelectorAll("[data-people-filter-id]").forEach((row) => {
+      row.addEventListener("click", () => {
+        const pid = row.dataset.peopleFilterId;
+        const pname = row.dataset.peopleFilterName || "";
+        if (pid) {
+          onPersonFilter({ person_id: pid, name: pname });
+        }
+      });
+    });
+  }
+}

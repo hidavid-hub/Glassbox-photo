@@ -1,0 +1,1194 @@
+"""Persistent Library Mode FastAPI router for DupFinder Pro.
+
+Endpoints:
+- GET    /api/library/roots
+- POST   /api/library/roots
+- DELETE /api/library/roots/{root_id}
+- POST   /api/library/sync
+- GET    /api/library/sync/status
+- POST   /api/library/sync/cancel
+- GET    /api/library/query
+- POST   /api/library/highlights
+- GET    /api/library/dashboard
+- GET    /api/library/timeline
+- GET    /api/library/facets
+- GET    /api/library/collections
+- POST   /api/library/collections
+- PATCH  /api/library/collections/{collection_id}
+- DELETE /api/library/collections/{collection_id}
+- POST   /api/library/collections/{collection_id}/items
+- DELETE /api/library/collections/{collection_id}/items
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import re
+import threading
+import time
+from typing import Any, Optional
+
+from fastapi import APIRouter, HTTPException, Query
+import numpy as np
+
+from backend.highlight_picker import select_highlights_mmr as _default_select_highlights_mmr
+from backend.library_stacks import cluster_library_stacks
+from backend.library_sync import LibrarySyncWorker
+from backend.text_search import ClipTextEncoder, normalize_sensitivity
+from backend.xmp_writer import normalize_xmp_naming
+from utils.helpers import win_long_path
+from web_api.schemas import (
+    CollectionCreateRequest,
+    CollectionItemsRequest,
+    CollectionUpdateRequest,
+    LibraryHighlightsRequest,
+    LibraryRootAddRequest,
+    LibraryStacksRequest,
+    LibrarySyncRequest,
+)
+
+logger = logging.getLogger(__name__)
+
+
+def build_library_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
+    """Creates the FastAPI router for Persistent Library Mode endpoints."""
+    router = APIRouter()
+    _text_encoder_lock = threading.Lock()
+    _text_encoder_state: dict[str, Any] = {"key": None, "encoder": None}
+
+    def _get_cached_text_encoder(active_sem_name: str, m_dir: str) -> tuple[Any, str]:
+        if active_sem_name == "siglip2":
+            from backend.text_search import Siglip2TextEncoder
+
+            enc_cls: Any = Siglip2TextEncoder
+            sem_lbl = "SigLIP 2"
+        else:
+            enc_cls = get_clip_text_encoder_cls()
+            sem_lbl = "CLIP"
+        cache_key = (active_sem_name, str(m_dir or ""), enc_cls)
+        if _text_encoder_state["key"] == cache_key and _text_encoder_state["encoder"] is not None:
+            return _text_encoder_state["encoder"], sem_lbl
+        prev = _text_encoder_state.get("encoder")
+        if prev is not None:
+            try:
+                prev.close()
+            except Exception:
+                pass
+        enc = enc_cls(models_dir=m_dir) if active_sem_name == "siglip2" else enc_cls()
+        _text_encoder_state["key"] = cache_key
+        _text_encoder_state["encoder"] = enc
+        return enc, sem_lbl
+    require_allowed_path = deps["require_allowed_path"]
+    get_people_db = deps["get_people_db"]
+    get_models_dir = deps["get_models_dir"]
+    get_hash_cache = deps["get_hash_cache"]
+    get_people_store = deps["get_people_store"]
+    get_semantic_encoder_info = deps["get_semantic_encoder_info"]
+    resolve_catalog_and_xmp_edit_meta = deps["resolve_catalog_and_xmp_edit_meta"]
+    get_library_sync_worker_cls = deps.get("get_library_sync_worker_cls", lambda: LibrarySyncWorker)
+    get_clip_text_encoder_cls = deps.get("get_clip_text_encoder_cls", lambda: ClipTextEncoder)
+    select_highlights_mmr_fn = deps.get("select_highlights_mmr", _default_select_highlights_mmr)
+
+    @router.get("/api/library/roots")
+    def get_library_roots() -> dict[str, Any]:
+        store = ctx.get_library_store()
+        return {
+            "ok": True,
+            "roots": store.list_roots(),
+            "stats": store.get_stats(),
+        }
+
+    @router.post("/api/library/roots")
+    def add_library_root(req: LibraryRootAddRequest) -> dict[str, Any]:
+        raw_p = req.path.strip()
+        if not raw_p or not os.path.isdir(win_long_path(raw_p)):
+            raise HTTPException(
+                status_code=400, detail="Library root path must be an existing directory"
+            )
+        store = ctx.get_library_store()
+        root = store.add_root(
+            path=raw_p,
+            label=req.label,
+            is_protected=bool(req.is_protected),
+        )
+        return {"ok": True, "root": root}
+
+    @router.delete("/api/library/roots/{root_id}")
+    def delete_library_root(root_id: int) -> dict[str, Any]:
+        store = ctx.get_library_store()
+        removed = store.remove_root(int(root_id))
+        if not removed:
+            raise HTTPException(status_code=404, detail="Library root not found")
+        return {"ok": True, "removed": True}
+
+    @router.post("/api/library/sync")
+    def start_library_sync(req: LibrarySyncRequest) -> dict[str, Any]:
+        with ctx._library_sync_lock:
+            if ctx._library_sync_status.get("running"):
+                raise HTTPException(status_code=409, detail="Library sync is already running")
+            ctx._library_sync_cancel.clear()
+            ctx._library_sync_status = {
+                "running": True,
+                "phase": "starting",
+                "processed": 0,
+                "total": 0,
+                "last_summary": ctx._library_sync_status.get("last_summary"),
+                "error": None,
+                "started_at": time.time(),
+                "finished_at": 0.0,
+            }
+
+        def _on_progress(info: dict[str, Any]) -> None:
+            with ctx._library_sync_lock:
+                ctx._library_sync_status["phase"] = str(info.get("phase") or "indexing")
+                if "processed" in info:
+                    ctx._library_sync_status["processed"] = int(info["processed"])
+                if "total" in info:
+                    ctx._library_sync_status["total"] = int(info["total"])
+
+        def _run_sync() -> None:
+            try:
+                store = ctx.get_library_store()
+                worker_cls = get_library_sync_worker_cls()
+                worker = worker_cls(
+                    store=store,
+                    hash_cache=get_hash_cache(),
+                    people_store=get_people_store(get_people_db()),
+                )
+                summary = worker.sync(
+                    root_id=req.root_id,
+                    force_reindex=bool(req.force_reindex),
+                    compute_clip=bool(req.compute_clip),
+                    cancel_event=ctx._library_sync_cancel,
+                    progress_cb=_on_progress,
+                )
+                with ctx._library_sync_lock:
+                    ctx._library_sync_status["running"] = False
+                    ctx._library_sync_status["phase"] = (
+                        "cancelled" if summary.get("cancelled") else "done"
+                    )
+                    ctx._library_sync_status["last_summary"] = summary
+                    ctx._library_sync_status["finished_at"] = time.time()
+            except Exception as e:
+                logger.warning("Library sync worker error: %s", e)
+                with ctx._library_sync_lock:
+                    ctx._library_sync_status["running"] = False
+                    ctx._library_sync_status["phase"] = "error"
+                    ctx._library_sync_status["error"] = "Library sync failed"
+                    ctx._library_sync_status["finished_at"] = time.time()
+
+        t = threading.Thread(target=_run_sync, daemon=True, name="dupfinder-library-sync")
+        with ctx._library_sync_lock:
+            ctx._library_sync_thread = t
+        t.start()
+        return {"ok": True, "started": True}
+
+    @router.get("/api/library/sync/status")
+    def get_library_sync_status() -> dict[str, Any]:
+        with ctx._library_sync_lock:
+            snap = dict(ctx._library_sync_status)
+        return {"ok": True, **snap}
+
+    @router.post("/api/library/sync/cancel")
+    def cancel_library_sync() -> dict[str, Any]:
+        ctx._library_sync_cancel.set()
+        return {"ok": True, "cancelling": True}
+
+    # -- Library Compound Query Parser & Shared Execution -------------------
+
+    def _parse_library_compound_query(raw_q: str) -> dict[str, Any]:
+        """Parses structured EXIF/Face/Clutter/OCR/People tokens from Library `q`."""
+        res: dict[str, Any] = {
+            "year": None,
+            "focal_min": None,
+            "focal_max": None,
+            "aperture_min": None,
+            "aperture_max": None,
+            "iso_min": None,
+            "iso_max": None,
+            "is_blink": None,
+            "any_smile": None,
+            "any_eye_contact": None,
+            "any_talking": None,
+            "is_blurry": None,
+            "clutter_type": None,
+            "exposure_status": None,
+            "ocr_query": None,
+            "person_terms": [],
+            "tag_terms": [],
+            "exclude_terms": [],
+            "remaining_terms": [],
+            "sources": [],
+            "summary_parts": [],
+        }
+        q_str = str(raw_q or "").strip()
+        if not q_str:
+            return res
+
+        # Load known named people (fast read-only SQLite lookup)
+        named_people: list[str] = []
+        people_db_path = get_people_db()
+        try:
+            if os.path.isfile(people_db_path):
+                for p_row in get_people_store(people_db_path).list_people():
+                    if p_row.get("is_named") and p_row.get("name"):
+                        named_people.append(str(p_row["name"]).strip())
+        except Exception:
+            named_people = []
+
+        # Split on commas or '+' first, preserving quoted phrases
+        raw_segments: list[str] = []
+        for seg in re.split(r"[,;]+", q_str):
+            s = seg.strip()
+            if not s:
+                continue
+            # Also split explicit +term and space-prefixed -term tokens while preserving ranges like 24-70mm
+            parts = re.split(r"\s*\+\s*", s) if "+" in s else [s]
+            for part in parts:
+                p_clean = part.strip()
+                if not p_clean:
+                    continue
+                # Split on whitespace before a leading '-' exclude token (e.g. "boy -flower -car")
+                sub_parts = re.split(r"\s+(?=-[A-Za-zÀ-ÿ0-9\"'])", p_clean)
+                for sp in sub_parts:
+                    sp_clean = sp.strip()
+                    if sp_clean:
+                        raw_segments.append(sp_clean)
+
+        def _add_source(src: str) -> None:
+            if src not in res["sources"]:
+                res["sources"].append(src)
+
+        for seg in raw_segments:
+            low = seg.lower().strip()
+            if not low:
+                continue
+
+            # 0. Negative / exclude term: -flower, -"red car"
+            if seg.startswith("-") and len(seg) > 1 and not re.fullmatch(r"-\d+(?:\.\d+)?", seg):
+                neg_term = seg[1:].strip().strip("\"'").strip()
+                if neg_term:
+                    res["exclude_terms"].append(neg_term)
+                    res["summary_parts"].append(f"\u2212{neg_term}")
+                continue
+
+            # 1. OCR operator: text:<word> / ocr:<word>
+            m_ocr = re.match(r"^(?:text|ocr):(.+)$", seg, flags=re.IGNORECASE)
+            if m_ocr:
+                term = m_ocr.group(1).strip()
+                if term:
+                    res["ocr_query"] = term
+                    _add_source("OCR")
+                    res["summary_parts"].append(f"OCR: {term}")
+                continue
+
+            # 2. Year (4-digit 1990..2099)
+            if re.fullmatch(r"(199\d|20\d{2})", low):
+                res["year"] = int(low)
+                _add_source("EXIF")
+                res["summary_parts"].append(low)
+                continue
+
+            # 3. Focal length: 50mm, >85mm, <35mm, 24-70mm
+            m_frange = re.fullmatch(r"(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)\s*mm", low)
+            if m_frange:
+                res["focal_min"] = float(m_frange.group(1))
+                res["focal_max"] = float(m_frange.group(2))
+                _add_source("EXIF")
+                res["summary_parts"].append(f"{m_frange.group(1)}–{m_frange.group(2)}mm")
+                continue
+            m_foc = re.fullmatch(r"([<>]=?)?\s*(\d+(?:\.\d+)?)\s*mm", low)
+            if m_foc:
+                op = m_foc.group(1) or ""
+                val = float(m_foc.group(2))
+                if op in (">", ">="):
+                    res["focal_min"] = val
+                elif op in ("<", "<="):
+                    res["focal_max"] = val
+                else:
+                    tol = max(2.0, val * 0.05)
+                    res["focal_min"] = round(val - tol, 1)
+                    res["focal_max"] = round(val + tol, 1)
+                _add_source("EXIF")
+                res["summary_parts"].append(f"{op}{int(val) if val.is_integer() else val}mm")
+                continue
+
+            # 4. Aperture: f/1.8, f2.8, <f/2.8, >f/8
+            m_ap = re.fullmatch(r"([<>]=?)?\s*f/?\s*(\d+(?:\.\d+)?)", low)
+            if m_ap:
+                op = m_ap.group(1) or ""
+                val = float(m_ap.group(2))
+                if op in (">", ">="):
+                    res["aperture_min"] = val
+                elif op in ("<", "<="):
+                    res["aperture_max"] = val
+                else:
+                    res["aperture_min"] = max(0.7, round(val - 0.15, 2))
+                    res["aperture_max"] = round(val + 0.15, 2)
+                _add_source("EXIF")
+                res["summary_parts"].append(f"{op}f/{val:g}")
+                continue
+
+            # 5. ISO: iso3200, >iso1600, iso>=1600
+            m_iso = re.fullmatch(r"([<>]=?)?\s*iso\s*([<>]=?)?\s*(\d{2,6})", low)
+            if m_iso:
+                op = m_iso.group(1) or m_iso.group(2) or ""
+                val = int(m_iso.group(3))
+                if op in (">", ">="):
+                    res["iso_min"] = val
+                elif op in ("<", "<="):
+                    res["iso_max"] = val
+                else:
+                    res["iso_min"] = int(val * 0.85)
+                    res["iso_max"] = int(val * 1.15)
+                _add_source("EXIF")
+                res["summary_parts"].append(f"ISO {op}{val}")
+                continue
+
+            # 6. Face AI expressions
+            if low in ("smile", "smiling", "lächeln", "laecheln", "lachend"):
+                res["any_smile"] = True
+                _add_source("Face AI")
+                res["summary_parts"].append("Smiling")
+                continue
+            if low in (
+                "eyecontact",
+                "eye contact",
+                "eye-contact",
+                "blickkontakt",
+                "looking at camera",
+            ):
+                res["any_eye_contact"] = True
+                _add_source("Face AI")
+                res["summary_parts"].append("Eye Contact")
+                continue
+            if low in ("blink", "blinks", "blinzeln", "eyes closed", "geschlossene augen"):
+                res["is_blink"] = True
+                _add_source("Face AI")
+                res["summary_parts"].append("Blinks")
+                continue
+            if low in ("talking", "open mouth", "mouth open", "redend", "offener mund"):
+                res["any_talking"] = True
+                _add_source("Face AI")
+                res["summary_parts"].append("Talking")
+                continue
+
+            # 7. Clutter / Blur / Exposure
+            if low in ("screenshot", "screenshots", "bildschirmfoto"):
+                res["clutter_type"] = "screenshot"
+                _add_source("Clutter")
+                res["summary_parts"].append("Screenshot")
+                continue
+            if low in ("document", "documents", "dokument", "dokumente"):
+                res["clutter_type"] = "document"
+                _add_source("Clutter")
+                res["summary_parts"].append("Document")
+                continue
+            if low in ("meme", "memes"):
+                res["clutter_type"] = "meme"
+                _add_source("Clutter")
+                res["summary_parts"].append("Meme")
+                continue
+            if low in ("clutter", "müll", "muell"):
+                res["clutter_type"] = "any"
+                _add_source("Clutter")
+                res["summary_parts"].append("Clutter")
+                continue
+            if low in ("blurry", "soft", "unscharf", "verwackelt"):
+                res["is_blurry"] = True
+                _add_source("Quality")
+                res["summary_parts"].append("Blurry")
+                continue
+            if low in ("sharp", "scharf"):
+                res["is_blurry"] = False
+                _add_source("Quality")
+                res["summary_parts"].append("Sharp")
+                continue
+            if low in ("overexposed", "überbelichtet", "ueberbelichtet"):
+                res["exposure_status"] = "overexposed"
+                _add_source("Exposure")
+                res["summary_parts"].append("Overexposed")
+                continue
+            if low in ("underexposed", "unterbelichtet"):
+                res["exposure_status"] = "underexposed"
+                _add_source("Exposure")
+                res["summary_parts"].append("Underexposed")
+                continue
+            if low in ("backlit", "gegenlicht"):
+                res["exposure_status"] = "backlit"
+                _add_source("Exposure")
+                res["summary_parts"].append("Backlit")
+                continue
+
+            # 8. Named People match (exact or prefix >= 3 chars)
+            matched_person: Optional[str] = None
+            for pname in named_people:
+                pl = pname.lower()
+                if low == pl or (len(low) >= 3 and pl.startswith(low)):
+                    matched_person = pname
+                    break
+            if matched_person is not None:
+                res["person_terms"].append(matched_person)
+                _add_source("People")
+                res["summary_parts"].append(f"Person: {matched_person}")
+                continue
+
+            res["remaining_terms"].append(seg)
+
+        return res
+
+    def _parse_root_ids_param(
+        root_id: Optional[int] = None,
+        root_ids: Optional[str] = None,
+    ) -> Optional[list[int]]:
+        parsed: list[int] = []
+        if root_id is not None:
+            parsed.append(int(root_id))
+        if root_ids:
+            for tok in str(root_ids).split(","):
+                s = tok.strip()
+                if s.isdigit():
+                    val = int(s)
+                    if val not in parsed:
+                        parsed.append(val)
+        return parsed or None
+
+    def _run_library_query_core(
+        *,
+        q: str = "",
+        semantic: bool = False,
+        sensitivity: str = "balanced",
+        root_id: Optional[int] = None,
+        root_ids: Optional[list[int]] = None,
+        year: Optional[int] = None,
+        month: Optional[int] = None,
+        date_from: Optional[float] = None,
+        date_to: Optional[float] = None,
+        camera: Optional[str] = None,
+        lens: Optional[str] = None,
+        place: Optional[str] = None,
+        person: Optional[str] = None,
+        tag: Optional[str] = None,
+        is_blink: Optional[bool] = None,
+        any_smile: Optional[bool] = None,
+        any_eye_contact: Optional[bool] = None,
+        clutter_type: Optional[str] = None,
+        exposure_status: Optional[str] = None,
+        edited_only: Optional[bool] = None,
+        lat_min: Optional[float] = None,
+        lat_max: Optional[float] = None,
+        lon_min: Optional[float] = None,
+        lon_max: Optional[float] = None,
+        media_type: Optional[str] = None,
+        collection_id: Optional[int] = None,
+        min_rating: Optional[int] = None,
+        xmp_label: Optional[str] = None,
+        survey_mark: Optional[str] = None,
+        include_offline: bool = False,
+        sort: str = "date_desc",
+        limit: int = 100,
+        offset: int = 0,
+        cursor: Optional[str] = None,
+    ) -> dict[str, Any]:
+        store = ctx.get_library_store()
+        smart_q_hydrated = False
+        if collection_id is not None:
+            try:
+                smart_col = store.get_collection(int(collection_id))
+                if smart_col and smart_col.get("kind") == "smart":
+                    sq = smart_col.get("query") or {}
+                    if not (q or "").strip() and sq.get("q"):
+                        q = str(sq["q"])
+                        smart_q_hydrated = True
+                    if not semantic and sq.get("semantic"):
+                        semantic = True
+            except Exception:
+                pass
+        eff_sens = normalize_sensitivity(sensitivity)
+        parsed = _parse_library_compound_query(q)
+        parsed_sources: list[str] = list(parsed["sources"])
+        summary_parts: list[str] = list(parsed["summary_parts"])
+
+        eff_year = year if year is not None else parsed["year"]
+        eff_blink = is_blink if is_blink is not None else parsed["is_blink"]
+        eff_smile = any_smile if any_smile is not None else parsed["any_smile"]
+        eff_eye = any_eye_contact if any_eye_contact is not None else parsed["any_eye_contact"]
+        eff_clutter = clutter_type if clutter_type else parsed["clutter_type"]
+        eff_exp = exposure_status if exposure_status else parsed["exposure_status"]
+        eff_ocr = parsed["ocr_query"]
+        eff_person_terms = list(parsed["person_terms"])
+        eff_tag_terms = list(parsed["tag_terms"])
+        eff_exclude_terms = list(parsed["exclude_terms"])
+        remaining_text = " ".join(parsed["remaining_terms"]).strip()
+        had_structured = bool(parsed_sources) or bool(eff_exclude_terms)
+
+        semantic_used = False
+        vector_scores: Optional[dict[int, float]] = None
+        video_timestamps: Optional[dict[int, float]] = None
+        effective_q = remaining_text if had_structured else q
+        effective_sort = sort
+
+        # Determine active semantic encoder (CLIP vs SigLIP 2) & sensitivity threshold
+        models_dir = get_models_dir()
+        with ctx.lock:
+            pref_sem = str(ctx.settings.get("semantic_encoder") or "auto")
+        sem_info = get_semantic_encoder_info(pref_sem, models_dir=models_dir)
+        active_sem = str(sem_info.get("active") or "clip")
+        active_model_id = str(sem_info.get("active_model_id") or "clip-vit-b32")
+        vec_index = store.get_vector_index(active_model_id)
+        has_img_vecs = vec_index.count() > 0
+        has_vid_vecs = store.get_video_frame_count(active_model_id) > 0
+        # Graceful fallback: if SigLIP 2 is installed but Library hasn't been re-indexed yet,
+        # keep existing CLIP Library vectors searchable instead of returning 0 semantic hits.
+        if active_sem == "siglip2" and not has_img_vecs and not has_vid_vecs:
+            clip_idx = store.get_vector_index("clip-vit-b32")
+            clip_has_img = clip_idx.count() > 0
+            clip_has_vid = store.get_video_frame_count("clip-vit-b32") > 0
+            if clip_has_img or clip_has_vid:
+                active_sem = "clip"
+                active_model_id = "clip-vit-b32"
+                vec_index = clip_idx
+                has_img_vecs = clip_has_img
+                has_vid_vecs = clip_has_vid
+
+        if semantic and remaining_text and (has_img_vecs or has_vid_vecs):
+            clip_thresholds = {"strict": 0.27, "balanced": 0.22, "broad": 0.17}
+            min_sim = clip_thresholds.get(eff_sens, 0.22)
+            if active_sem == "siglip2":
+                min_sim = {"strict": 0.12, "balanced": 0.08, "broad": 0.04}.get(eff_sens, 0.08)
+            try:
+                q_vec = None
+                neg_vecs: list[Any] = []
+                sem_label = "SigLIP 2" if active_sem == "siglip2" else "CLIP"
+                with _text_encoder_lock:
+                    encoder, sem_label = _get_cached_text_encoder(active_sem, models_dir)
+                    if encoder.is_ready():
+                        q_vec = encoder.encode_query(remaining_text)
+                        for neg_term in eff_exclude_terms:
+                            nv = encoder.encode_query(neg_term)
+                            if nv is not None and getattr(nv, "size", 0) > 0:
+                                neg_vecs.append(nv)
+                if q_vec is not None and getattr(q_vec, "size", 0) > 0:
+                        merged_scores: dict[int, float] = {}
+                        if has_img_vecs:
+                            for mid, score in vec_index.search(
+                                q_vec, top_k=400, min_sim=min_sim
+                            ):
+                                merged_scores[mid] = score
+                        if has_vid_vecs:
+                            vid_hits = store.search_video_frames(
+                                q_vec, top_k=100, min_sim=min_sim, model_id=active_model_id
+                            )
+                            if vid_hits:
+                                video_timestamps = {}
+                                for mid, (v_score, v_ts) in vid_hits.items():
+                                    video_timestamps[mid] = v_ts
+                                    if mid not in merged_scores or v_score > merged_scores[mid]:
+                                        merged_scores[mid] = v_score
+                        if neg_vecs and merged_scores:
+                            excluded_mids: set[int] = set()
+                            for nv in neg_vecs:
+                                if has_img_vecs:
+                                    for mid, n_score in vec_index.search(
+                                        nv, top_k=1000, min_sim=min_sim
+                                    ):
+                                        pos_s = merged_scores.get(mid)
+                                        if pos_s is not None and n_score >= max(min_sim, pos_s * 0.90):
+                                            excluded_mids.add(mid)
+                                if has_vid_vecs:
+                                    neg_vid = store.search_video_frames(
+                                        nv, top_k=200, min_sim=min_sim, model_id=active_model_id
+                                    )
+                                    for mid, (nv_score, _) in (neg_vid or {}).items():
+                                        pos_s = merged_scores.get(mid)
+                                        if pos_s is not None and nv_score >= max(min_sim, pos_s * 0.90):
+                                            excluded_mids.add(mid)
+                            for mid in excluded_mids:
+                                merged_scores.pop(mid, None)
+                                if video_timestamps is not None:
+                                    video_timestamps.pop(mid, None)
+                        vector_scores = merged_scores
+                        effective_q = ""
+                        if str(sort or "").strip().lower() in (
+                            "",
+                            "date_desc",
+                            "relevance",
+                            "semantic",
+                        ):
+                            effective_sort = "semantic"
+                        semantic_used = True
+                        if sem_label not in parsed_sources:
+                            parsed_sources.append(sem_label)
+                        summary_parts.append(f"{sem_label}: {remaining_text}")
+            except Exception as e:
+                logger.debug("Library hybrid semantic search fallback to SQL: %s", e)
+                vector_scores = None
+                video_timestamps = None
+                effective_q = remaining_text if had_structured else q
+                effective_sort = sort
+                semantic_used = False
+
+        res = store.query_items(
+            q=effective_q,
+            root_id=root_id,
+            root_ids=root_ids,
+            year=eff_year,
+            month=month,
+            date_from=date_from,
+            date_to=date_to,
+            camera=camera,
+            lens=lens,
+            place=place,
+            person=person,
+            tag=tag,
+            is_blink=eff_blink,
+            any_smile=eff_smile,
+            any_eye_contact=eff_eye,
+            clutter_type=eff_clutter,
+            exposure_status=eff_exp,
+            edited_only=edited_only,
+            lat_min=lat_min,
+            lat_max=lat_max,
+            lon_min=lon_min,
+            lon_max=lon_max,
+            media_type=media_type,
+            collection_id=collection_id,
+            min_rating=min_rating,
+            xmp_label=xmp_label,
+            survey_mark=survey_mark,
+            focal_min=parsed["focal_min"],
+            focal_max=parsed["focal_max"],
+            aperture_min=parsed["aperture_min"],
+            aperture_max=parsed["aperture_max"],
+            iso_min=parsed["iso_min"],
+            iso_max=parsed["iso_max"],
+            is_blurry=parsed["is_blurry"],
+            any_talking=parsed["any_talking"],
+            ocr_query=eff_ocr,
+            person_terms=eff_person_terms or None,
+            tag_terms=eff_tag_terms or None,
+            exclude_terms=eff_exclude_terms or None,
+            skip_smart_q=smart_q_hydrated,
+            include_offline=include_offline,
+            sort=effective_sort,
+            limit=limit,
+            offset=offset,
+            cursor=cursor,
+            vector_scores=vector_scores,
+            video_timestamps=video_timestamps,
+        )
+        items = list(res["items"])
+        if items:
+            with ctx.lock:
+                naming = normalize_xmp_naming(ctx.settings.get("xmp_sidecar_naming", "filename"))
+            active_adapter = ctx.get_active_catalog_adapter()
+            for idx, item in enumerate(items):
+                item_path = str(item.get("path") or item.get("canonical_path") or "")
+                should_check_xmp = idx < 200 and not bool(item.get("is_offline"))
+                edit_meta = resolve_catalog_and_xmp_edit_meta(
+                    ctx,
+                    item_path,
+                    naming=naming,
+                    active_adapter=active_adapter,
+                    check_xmp=should_check_xmp,
+                )
+                item.update(edit_meta)
+
+        return {
+            "total": int(res["total"]),
+            "items": items,
+            "next_cursor": res.get("next_cursor"),
+            "semantic_used": semantic_used,
+            "parsed_sources": parsed_sources,
+            "parsed_summary": " · ".join(summary_parts),
+            "sensitivity": eff_sens,
+            "active_model_id": active_model_id,
+        }
+
+    @router.get("/api/library/query")
+    def query_library(
+        q: str = "",
+        semantic: bool = False,
+        sensitivity: str = "balanced",
+        root_id: Optional[int] = None,
+        root_ids: Optional[str] = None,
+        year: Optional[int] = None,
+        month: Optional[int] = None,
+        date_from: Optional[float] = None,
+        date_to: Optional[float] = None,
+        camera: Optional[str] = None,
+        lens: Optional[str] = None,
+        place: Optional[str] = None,
+        person: Optional[str] = None,
+        tag: Optional[str] = None,
+        is_blink: Optional[bool] = None,
+        any_smile: Optional[bool] = None,
+        any_eye_contact: Optional[bool] = None,
+        clutter_type: Optional[str] = None,
+        exposure_status: Optional[str] = None,
+        edited_only: Optional[bool] = None,
+        lat_min: Optional[float] = None,
+        lat_max: Optional[float] = None,
+        lon_min: Optional[float] = None,
+        lon_max: Optional[float] = None,
+        media_type: Optional[str] = None,
+        collection_id: Optional[int] = None,
+        min_rating: Optional[int] = None,
+        xmp_label: Optional[str] = None,
+        survey_mark: Optional[str] = Query(default=None),
+        include_offline: bool = False,
+        sort: str = "date_desc",
+        limit: int = 100,
+        offset: int = 0,
+        cursor: Optional[str] = None,
+    ) -> dict[str, Any]:
+        eff_survey_mark: Optional[str] = None
+        if survey_mark is not None and str(survey_mark).strip():
+            sm_val = str(survey_mark).strip().lower()
+            if sm_val not in ("winner", "loser"):
+                raise HTTPException(
+                    status_code=400,
+                    detail="Invalid survey_mark: must be 'winner' or 'loser'",
+                )
+            eff_survey_mark = sm_val
+        t0 = time.perf_counter()
+        eff_limit = max(1, min(500, int(limit or 100)))
+        eff_offset = max(0, int(offset or 0))
+        q_res = _run_library_query_core(
+            q=q,
+            semantic=semantic,
+            sensitivity=sensitivity,
+            root_id=root_id,
+            root_ids=_parse_root_ids_param(root_id, root_ids),
+            year=year,
+            month=month,
+            date_from=date_from,
+            date_to=date_to,
+            camera=camera,
+            lens=lens,
+            place=place,
+            person=person,
+            tag=tag,
+            is_blink=is_blink,
+            any_smile=any_smile,
+            any_eye_contact=any_eye_contact,
+            clutter_type=clutter_type,
+            exposure_status=exposure_status,
+            edited_only=edited_only,
+            lat_min=lat_min,
+            lat_max=lat_max,
+            lon_min=lon_min,
+            lon_max=lon_max,
+            media_type=media_type,
+            collection_id=collection_id,
+            min_rating=min_rating,
+            xmp_label=xmp_label,
+            survey_mark=eff_survey_mark,
+            include_offline=include_offline,
+            sort=sort,
+            limit=eff_limit,
+            offset=eff_offset,
+            cursor=cursor,
+        )
+        took_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+        return {
+            "ok": True,
+            "total": q_res["total"],
+            "items": q_res["items"],
+            "next_cursor": q_res.get("next_cursor"),
+            "took_ms": took_ms,
+            "semantic_used": q_res["semantic_used"],
+            "parsed_sources": q_res["parsed_sources"],
+            "parsed_summary": q_res["parsed_summary"],
+            "sensitivity": q_res["sensitivity"],
+        }
+
+    @router.post("/api/library/highlights")
+    def post_library_highlights(req: LibraryHighlightsRequest) -> dict[str, Any]:
+        """Smart Highlights ('Pick Best N') directly over the filtered Library view."""
+        t0 = time.perf_counter()
+        store = ctx.get_library_store()
+        # Fetch up to 4,000 image candidates in paginated 500-item slices (query_items caps limit=500)
+        candidates: list[dict[str, Any]] = []
+        active_model_id = "clip-vit-b32"
+        max_candidates = 4000
+        for page_offset in range(0, max_candidates, 500):
+            page = _run_library_query_core(
+                q=req.q,
+                semantic=req.semantic,
+                sensitivity=req.sensitivity,
+                root_id=req.root_id,
+                root_ids=req.root_ids,
+                year=req.year,
+                month=req.month,
+                camera=req.camera,
+                lens=req.lens,
+                place=req.place,
+                person=req.person,
+                tag=req.tag,
+                media_type="image",
+                collection_id=req.collection_id,
+                min_rating=req.min_rating,
+                xmp_label=req.xmp_label,
+                lat_min=req.lat_min,
+                lat_max=req.lat_max,
+                lon_min=req.lon_min,
+                lon_max=req.lon_max,
+                include_offline=req.include_offline,
+                sort="quality_desc",
+                limit=500,
+                offset=page_offset,
+            )
+            active_model_id = page["active_model_id"]
+            batch_items = page["items"]
+            candidates.extend(batch_items)
+            if len(batch_items) < 500 or len(candidates) >= page["total"]:
+                break
+
+        if not candidates:
+            return {
+                "ok": True,
+                "items": [],
+                "total": 0,
+                "candidate_count": 0,
+                "took_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+                "diagnostics": {"used_embeddings": 0, "model_id": active_model_id},
+            }
+
+        # Batch-load cached normalized embeddings without re-decoding any images
+        vec_ids, vec_mat = store.get_vector_index(active_model_id).load_all()
+        row_by_id = {int(mid): idx for idx, mid in enumerate(vec_ids)}
+        vec_dim = int(vec_mat.shape[1]) if (vec_mat.ndim == 2 and vec_mat.shape[0] > 0) else 0
+
+        # Build aligned (N, D) embeddings; if some/all items lack vectors, use orthogonal fallback slots
+        # so select_highlights_mmr gracefully ranks by quality/aesthetic/taste without crashing!
+        n_cands = len(candidates)
+        used_embs = 0
+        if vec_dim > 0:
+            emb_mat = np.zeros((n_cands, vec_dim), dtype=np.float32)
+            for i, item in enumerate(candidates):
+                r_idx = row_by_id.get(int(item["id"]))
+                if r_idx is not None:
+                    emb_mat[i] = np.asarray(vec_mat[r_idx], dtype=np.float32)
+                    used_embs += 1
+                else:
+                    # Unit basis fallback so unembedded items don't falsely collide
+                    emb_mat[i, i % vec_dim] = 1.0
+        else:
+            fallback_dim = min(max(8, n_cands), 64)
+            emb_mat = np.zeros((n_cands, fallback_dim), dtype=np.float32)
+            for i in range(n_cands):
+                emb_mat[i, i % fallback_dim] = 1.0
+
+        # Align field names expected by select_highlights_mmr
+        mmr_cands: list[dict[str, Any]] = []
+        for item in candidates:
+            mmr_cands.append(
+                {
+                    **item,
+                    "any_eyes_closed": bool(item.get("is_blink")),
+                    "any_smiling": bool(item.get("any_smile")),
+                    "any_looking_at_camera": bool(item.get("any_eye_contact")),
+                    "any_mouth_open": bool(item.get("any_talking")),
+                    "lr_rating": int(item.get("xmp_rating") or 0),
+                }
+            )
+
+        picked = select_highlights_mmr_fn(
+            mmr_cands,
+            emb_mat,
+            count=int(req.count),
+            diversity=float(req.diversity),
+            exclude_blinks=bool(req.exclude_blinks),
+            exclude_blurry=bool(req.exclude_blurry),
+            exclude_documents=bool(req.exclude_documents),
+            aesthetic_weight=float(req.aesthetic_weight),
+            personal_taste_weight=float(req.personal_taste_weight),
+        )
+        took_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+        return {
+            "ok": True,
+            "items": picked,
+            "total": len(picked),
+            "candidate_count": n_cands,
+            "took_ms": took_ms,
+            "diagnostics": {
+                "used_embeddings": used_embs,
+                "model_id": active_model_id,
+                "aesthetic_weight": float(req.aesthetic_weight),
+                "personal_taste_weight": float(req.personal_taste_weight),
+            },
+        }
+
+    @router.post("/api/library/stacks")
+    def post_library_stacks(req: LibraryStacksRequest) -> dict[str, Any]:
+        """Groups similar photos (visual or time-burst) into collapsible stacks over the filtered Library view."""
+        t0 = time.perf_counter()
+        store = ctx.get_library_store()
+        eff_survey_mark: Optional[str] = None
+        if req.survey_mark is not None and str(req.survey_mark).strip():
+            sm_val = str(req.survey_mark).strip().lower()
+            if sm_val in ("winner", "loser"):
+                eff_survey_mark = sm_val
+
+        # Fetch up to 4,000 image candidates in paginated 500-item slices preserving caller sort order
+        candidates: list[dict[str, Any]] = []
+        active_model_id = "clip-vit-b32"
+        max_candidates = 4000
+        for page_offset in range(0, max_candidates, 500):
+            page = _run_library_query_core(
+                q=req.q,
+                semantic=req.semantic,
+                sensitivity=req.sensitivity,
+                root_id=req.root_id,
+                root_ids=req.root_ids,
+                year=req.year,
+                month=req.month,
+                date_from=req.date_from,
+                date_to=req.date_to,
+                camera=req.camera,
+                lens=req.lens,
+                place=req.place,
+                person=req.person,
+                tag=req.tag,
+                is_blink=req.is_blink,
+                any_smile=req.any_smile,
+                any_eye_contact=req.any_eye_contact,
+                clutter_type=req.clutter_type,
+                exposure_status=req.exposure_status,
+                edited_only=req.edited_only,
+                media_type="image",
+                collection_id=req.collection_id,
+                min_rating=req.min_rating,
+                xmp_label=req.xmp_label,
+                survey_mark=eff_survey_mark,
+                lat_min=req.lat_min,
+                lat_max=req.lat_max,
+                lon_min=req.lon_min,
+                lon_max=req.lon_max,
+                include_offline=req.include_offline,
+                sort=req.sort or "date_desc",
+                limit=500,
+                offset=page_offset,
+            )
+            active_model_id = page["active_model_id"]
+            batch_items = page["items"]
+            candidates.extend(batch_items)
+            if len(batch_items) < 500 or len(candidates) >= page["total"]:
+                break
+
+        n_cands = len(candidates)
+        if n_cands == 0:
+            return {
+                "ok": True,
+                "mode": req.mode,
+                "sensitivity": req.stack_sensitivity,
+                "threshold": 0.88,
+                "time_window_sec": int(req.time_window_sec),
+                "total_items": 0,
+                "stack_count": 0,
+                "stacked_items": 0,
+                "single_count": 0,
+                "entries": [],
+                "took_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+                "used_embeddings": 0,
+                "model_id": active_model_id,
+            }
+
+        vec_ids, vec_mat = store.get_vector_index(active_model_id).load_all()
+        row_by_id = {int(mid): idx for idx, mid in enumerate(vec_ids)}
+        vec_dim = int(vec_mat.shape[1]) if (vec_mat.ndim == 2 and vec_mat.shape[0] > 0) else 0
+
+        used_embs = 0
+        if vec_dim > 0:
+            emb_mat = np.zeros((n_cands, vec_dim), dtype=np.float32)
+            for i, item in enumerate(candidates):
+                r_idx = row_by_id.get(int(item["id"]))
+                if r_idx is not None:
+                    emb_mat[i] = np.asarray(vec_mat[r_idx], dtype=np.float32)
+                    used_embs += 1
+        else:
+            emb_mat = np.zeros((n_cands, 0), dtype=np.float32)
+
+        clustered = cluster_library_stacks(
+            candidates,
+            emb_mat,
+            mode=req.mode,
+            sensitivity=req.stack_sensitivity,
+            time_window_sec=int(req.time_window_sec),
+            min_stack_size=int(req.min_stack_size),
+            only_stacks=bool(req.only_stacks),
+        )
+        took_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+        return {
+            "ok": True,
+            **clustered,
+            "took_ms": took_ms,
+            "used_embeddings": used_embs,
+            "model_id": active_model_id,
+        }
+
+    @router.get("/api/library/dashboard")
+    def get_library_dashboard(include_offline: bool = False) -> dict[str, Any]:
+        """Pure-SQL Library Dashboard Overview (storage, roots, types, health)."""
+        store = ctx.get_library_store()
+        overview = store.get_dashboard_overview(include_offline=include_offline)
+        total_items = int(overview["summary"]["total_items"])
+        return {
+            "ok": True,
+            "has_data": total_items > 0,
+            "source": "library",
+            "summary": overview["summary"],
+            "space_by_folder": overview["space_by_folder"],
+            "folder_meta": overview["folder_meta"],
+            "space_by_type": overview["space_by_type"],
+            "health_issues": overview["health_issues"],
+            "cloned_folders": [],
+        }
+
+    @router.get("/api/library/timeline")
+    def get_library_timeline(
+        granularity: str = "month",
+        root_id: Optional[int] = None,
+        root_ids: Optional[str] = None,
+        include_offline: bool = False,
+    ) -> dict[str, Any]:
+        gran = "year" if str(granularity or "month").strip().lower() == "year" else "month"
+        store = ctx.get_library_store()
+        buckets = store.get_timeline(
+            granularity=gran,
+            root_id=root_id,
+            root_ids=_parse_root_ids_param(root_id, root_ids),
+            include_offline=include_offline,
+        )
+        return {
+            "ok": True,
+            "granularity": gran,
+            "buckets": buckets,
+        }
+
+    @router.get("/api/library/facets")
+    def get_library_facets(
+        root_id: Optional[int] = None,
+        root_ids: Optional[str] = None,
+        include_offline: bool = False,
+    ) -> dict[str, Any]:
+        store = ctx.get_library_store()
+        facets = store.get_facets(
+            root_id=root_id,
+            root_ids=_parse_root_ids_param(root_id, root_ids),
+            include_offline=include_offline,
+        )
+        return {
+            "ok": True,
+            "facets": facets,
+        }
+
+    # -- Virtual Collections (Manual & Smart Albums) ------------------------
+
+    @router.get("/api/library/collections")
+    def list_library_collections() -> dict[str, Any]:
+        store = ctx.get_library_store()
+        return {"ok": True, "collections": store.list_collections()}
+
+    @router.post("/api/library/collections")
+    def create_library_collection(req: CollectionCreateRequest) -> dict[str, Any]:
+        kind = str(req.kind or "manual").strip().lower()
+        if kind not in ("manual", "smart"):
+            raise HTTPException(status_code=400, detail="kind must be 'manual' or 'smart'")
+        validated_paths: list[str] = []
+        for raw_p in req.paths or []:
+            p_str = str(raw_p or "").strip()
+            if not p_str:
+                continue
+            require_allowed_path(p_str, allow_vault=False, allow_reference=True)
+            validated_paths.append(p_str)
+        store = ctx.get_library_store()
+        try:
+            col = store.create_collection(
+                name=req.name,
+                kind=kind,
+                query=req.query if kind == "smart" else None,
+                paths=validated_paths if kind == "manual" else None,
+            )
+            return {"ok": True, "collection": col}
+        except ValueError as e:
+            msg = str(e)
+            status = 409 if "already exists" in msg.lower() else 400
+            raise HTTPException(status_code=status, detail=msg) from e
+
+    @router.patch("/api/library/collections/{collection_id}")
+    def update_library_collection(
+        collection_id: int,
+        req: CollectionUpdateRequest,
+    ) -> dict[str, Any]:
+        store = ctx.get_library_store()
+        try:
+            col = store.update_collection(
+                collection_id=collection_id,
+                name=req.name,
+                query=req.query,
+            )
+        except ValueError as e:
+            msg = str(e)
+            status = 409 if "already exists" in msg.lower() else 400
+            raise HTTPException(status_code=status, detail=msg) from e
+        if col is None:
+            raise HTTPException(status_code=404, detail="Collection not found")
+        return {"ok": True, "collection": col}
+
+    @router.delete("/api/library/collections/{collection_id}")
+    def delete_library_collection(collection_id: int) -> dict[str, Any]:
+        store = ctx.get_library_store()
+        deleted = store.delete_collection(collection_id)
+        if not deleted:
+            raise HTTPException(status_code=404, detail="Collection not found")
+        return {"ok": True, "deleted": True}
+
+    @router.post("/api/library/collections/{collection_id}/items")
+    def add_library_collection_items(
+        collection_id: int,
+        req: CollectionItemsRequest,
+    ) -> dict[str, Any]:
+        validated_paths: list[str] = []
+        for raw_p in req.paths:
+            p_str = str(raw_p or "").strip()
+            if not p_str:
+                continue
+            require_allowed_path(p_str, allow_vault=False, allow_reference=True)
+            validated_paths.append(p_str)
+        if not validated_paths:
+            raise HTTPException(status_code=400, detail="No valid paths provided")
+        store = ctx.get_library_store()
+        try:
+            res = store.add_collection_items(collection_id, validated_paths)
+            return {"ok": True, **res}
+        except KeyError as e:
+            raise HTTPException(status_code=404, detail="Collection not found") from e
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+
+    @router.delete("/api/library/collections/{collection_id}/items")
+    def remove_library_collection_items(
+        collection_id: int,
+        req: CollectionItemsRequest,
+    ) -> dict[str, Any]:
+        validated_paths: list[str] = []
+        for raw_p in req.paths:
+            p_str = str(raw_p or "").strip()
+            if not p_str:
+                continue
+            require_allowed_path(p_str, allow_vault=False, allow_reference=True)
+            validated_paths.append(p_str)
+        store = ctx.get_library_store()
+        try:
+            res = store.remove_collection_items(collection_id, validated_paths)
+            return {"ok": True, **res}
+        except KeyError as e:
+            raise HTTPException(status_code=404, detail="Collection not found") from e
+
+    return router
+
+
+create_library_router = build_library_router

@@ -1,0 +1,744 @@
+================================================================================
+GLASSBOX PHOTO — RELEASE NOTES
+Version: 9.12.1
+Date:    2026-12-14
+================================================================================
+
+v9.12.1 — GLASSBOX PHOTO ICON, INTERACTIVE HELP HINTS, RIGHT-CLICK WORKFLOWS & SMART ALBUM / AI SEARCH FIXES
+--------------------------------------------------------------------------------
+1. Custom GlassBox Photo App Icon & Full Ecosystem Branding:
+   - Added custom translucent glass-cube & camera-lens icon (`glassbox_photo.ico`
+     16–256px for `GlassBoxPhoto.exe` & Windows Explorer context menu;
+     `web_ui/glassbox_icon.png` for Topbar, Desktop/Pop-Out favicons, and Mobile
+     PWA `/mobile/manifest.json` + Apple Touch Icon).
+   - Updated Lightroom Classic (`ImportRejects.lua`, `Info.lua`) and darktable
+     (`dupfinder_bridge.lua`) plugins to read `~/.GlassBoxPhoto/catalog_actions.json`
+     with automatic fallback to legacy `~/.DupFinderPro`, and updated `explorer_menu.py`
+     to launch `main.py` with `glassbox_photo.ico`.
+
+2. Global `?` Interactive Help Hints (`index.html`, `app.js`, `styles.css`,
+   `dashboard.js`, `library.js`, `schemas.py`, `server.py`):
+   - Added top-right `?` toggle (persisted as `show_help_hints` in `settings.json`)
+     enabling plain-language, cursor-following hover cards across Topbar, Session,
+     Library, Save Smart Album (+ saved rule previews on Smart Albums), Vault, and
+     all Dashboard tools (`Bit-Rot Watch`, `3-2-1 Backup Auditor`, `Archive Health`,
+     `Optical Lab`, `Top People`).
+
+3. Right-Click Context Menus Across All Key Views:
+   - Added right-click context menus to Knockout Survey tiles (main window & Pop-Out),
+     Library sidebar folders & albums, and Compare A/B stages (Image A/B/Wipe/Diff),
+     plus `Batch Rename…` and `Export HTML Gallery / Sheet…` in the main context menu.
+
+4. Library AI Search `-exclude`, Smart Albums, Handoff & Dashboard Fixes:
+   - Fixed `-term` exclusion in Library AI Search (negative-vector filtering in
+     CLIP/SigLIP 2) and SQL queries (`filename`, `xmp_tags`, `ocr_text`, `place_tag`).
+   - Fixed Smart Album saving & execution for `survey_mark`, `root_ids`, `edited_only`,
+     and `semantic` + `q` queries (preventing SQL `LIKE` re-injection on semantic hits).
+   - Fixed Session → Library handoff (`libraryView.startSync()` + Timeline refresh),
+     raised Survey Pop-Out path limit from `36` to `2000`, switched Top People
+     Smile/Eye-Contact/Blink rates to per-face metrics when `faces[face_idx]` is
+     present, and added a `↻ Refresh` button (`?force=true`) in Dashboard Gear & Storage.
+   - Fixed `POST /api/export/gallery` `scope` validation and allowed `EXPORTS_DIR`
+     files in `POST /api/actions/open` for *Open in Browser* / *Show in Folder*.
+
+5. Library Similar & Time-Burst Stacks, Compare A/B Knockout & Stability Polish:
+   - Added **Similar Photo & Time-Burst Stacks (`Stack Similar`)** (`backend/library_stacks.py`,
+     `POST /api/library/stacks`, `web_ui/library.js`) with a live mode switcher
+     (Visual Similar ↔ Time-Burst Series), Strict/Balanced/Loose similarity, `Stacks Only`
+     filter, persisted settings (`library_stack_*`), collapsible stack cards (`📚 N`),
+     inline Set Action Bar (`★ Pick Best (Reject Rest)`, `Survey`, `A/B Compare`,
+     `Select Set`, `Cover`), and indigo active button highlight.
+   - Added **Knockout / Reject** (`A` = Reject A, `X` = Reject B, `U` = Undo) in
+     Compare A/B (`web_ui/review.js`) with automatic next-photo loading from the stack,
+     color-coded **`A` (blue) / `B` (green)** Quick-XMP target switcher (`Edit A/B XMP…`),
+     and full Session + Library synchronization.
+   - Achieved full **Session ↔ Library Card Parity**: added Hover Quick-Bar (`1★–5★`,
+     Color Labels, `Tag`) and `⛶` Fullscreen Loupe to Session Grid cards (`results_view.js`),
+     clickable Session Set Headers + `← Prev Set` / `Next Set →` buttons (`compare.js`),
+     explicit `★ Winner A` / `XMP A 5★` labels, and fixed `getVirtualMetrics` export so
+     clicking between sets in Session List view updates the right Inspector immediately.
+   - Added **`Exclude Documents & Screenshots`** (`exclude_documents=True` by default)
+     to both Session and Library Smart Highlights (`backend/highlight_picker.py`).
+   - Improved **First-Run Defaults** in `web_api/schemas.py` (`default_cleanup_action="vault"`,
+     `ignore_raw_jpeg_pairs=True`, `sync_xmp_sidecars=True`, `face_culling_enabled=True`,
+     `library_ai_search=True`, `inspector_width=480`) and completed 100% `PATCH /api/settings`
+     persistence (`library_stack_*`, `map_online_tiles`, `map_tile_style`, `semantic_encoder`).
+   - Fixed People Assign/Unassign live `library.db` sync (`get_people_for_files`) and
+     added `unassign_face_with_propagation()` so *Also re-assign similar faces* also
+     cleans up misassigned duplicate photos on Unassign/Remove.
+   - Added OpenBLAS/OMP thread cap (`OPENBLAS_NUM_THREADS=2`), thumbnail-before-EXIF-transpose
+     decoding with dynamic OpenCV `IMREAD_REDUCED_COLOR_8` low-RAM fallback in `get_survey_tile`,
+     and safe Windows `StreamHandler.flush` guard to prevent `MemoryError` & logging crashes.
+   - Verified with Deep UI & Deep Backend Audit: `523/523` pytest passed, `0` Bandit
+     findings, `177` OpenAPI routes matched, `CONTRACT AUDIT PASSED (APP_VERSION=9.12.1)`.
+
+================================================================================
+
+v9.12.0 — WORKFLOW BOOST, OFFLINE HTML PROOFING GALLERY, PERSISTENT SETTINGS & ARCHITECTURE REFACTOR
+--------------------------------------------------------------------------------
+1. Batch Rename with Templates, Opt-In Auto-Sync Watcher & Pop-Out Inspector Pro
+   (`backend/batch_rename.py`, `backend/folder_watcher.py`, `web_api/routers/workflow_tools.py`,
+   `web_ui/batch_rename.js`, `web_ui/inspector.html`, `web_ui/inspector_page.js`):
+   - Template-driven Batch Rename (`{YYYY}-{MM}-{DD}_{Camera}_{Seq:03}`, `{Orig}`) with
+     Windows-safe sanitization, collision-safe `_1`/`_2` deduplication, automatic
+     `.xmp`/`.dop`/`.pp3`/`.cos` sidecar sync, `🔒 Protected` folder guard, and full
+     `Ctrl+Z` Undo (`BatchRenameCommand`).
+   - Opt-In Library Auto-Sync Folder Watcher (`GET /api/library/watcher/status`,
+     `POST /api/library/watcher/toggle`) that monitors online Library roots (skipping
+     `is_offline=1` drives), automatically restores on restart when enabled, and pairs
+     with automatic `library.db` indexing after Phone → PC Wi-Fi uploads.
+   - Pop-Out Inspector Pro standalone Edge/Chrome app window with arrow-key stepping,
+     HiDPI RGB Histogram, Sobel Focus Peaking, and inline XMP/Tag editing (`T`).
+
+2. Offline HTML Proofing Gallery & Print Contact Sheet Export
+   (`backend/gallery_export.py`, `web_api/routers/creative_media.py`, `web_ui/gallery_export_ui.js`):
+   - Single-file, 100% offline `.html` export (`POST /api/export/gallery`) written
+     atomically to `exports/` with embedded JPEG previews, zero external URLs, XSS
+     escaping, `403` path-scoping, and `EXPORTS_DIR` open/folder support.
+   - Interactive Proofing Gallery (`layout="gallery"` with Lightbox, client pick
+     checkboxes, and 1-click "Copy Selected Filenames") and Print-Ready Contact Sheet
+     (`layout="contact_sheet"` with `@media print` A4/PDF grid).
+
+3. Persistent UI & Workflow Settings (`web_api/schemas.py`, `web_api/server.py`,
+   `web_ui/library.js`, `web_ui/app.js`):
+   - Automatically persists and restores `library_ai_search`, `library_auto_watch`,
+     `library_include_offline`, `library_show_all`, `library_show_edited`,
+     `library_sort`, `library_inspector_collapsed`, `session_show_all`, and
+     `last_workspace` in `~/.GlassBoxPhoto/settings.json`.
+
+4. Architecture Refactor, DirectML GPU Hint & Expanded JS Guardrails
+   (`web_api/routers/library.py`, `web_api/routers/catalog.py`, `web_ui/results_view.js`,
+   `backend/ai_embeddings.py`, `web_ui/model_manager.js`, `tools/audit_contracts.py`):
+   - Extracted 17 `/api/library/*` routes (`web_api/routers/library.py`) and 10
+     `/api/catalog/*` routes (`web_api/routers/catalog.py`), trimming `server.py` by
+     1,145 net lines (`8,961 → 7,816`).
+   - Extracted Session Results Renderer & Pagination into `web_ui/results_view.js`,
+     trimming `app.js` by 907 lines (`10,197 → 9,290`, 37 bundled `web_ui/` files).
+   - Added DirectML GPU detection & actionable Windows acceleration hint in AI Model
+     Manager (`get_gpu_acceleration_info()`).
+   - Extended `tools/audit_contracts.py` with a comment/string-aware duplicate
+     block-scoped `const`/`let` detector and local ES-module import/export resolver.
+   - 50,000-photo scale benchmark verified: 0 SQL full-table scans (`23.16 ms` default
+     query, `0.52 ms` facets, `12.36 ms` timeline).
+   - **QA & Security:** `520/520` automated `pytest` tests passing, `0` Medium/High
+     `bandit` findings, `0` known `pip-audit` CVEs, `CONTRACT AUDIT PASSED
+     (APP_VERSION=9.12.0)`.
+
+5. Rebrand to GlassBox Photo (`GlassBoxPhoto.exe`, `~/.GlassBoxPhoto/`):
+   - Rebranded the application, desktop Web-UI, Mobile Companion PWA, Windows build
+     artifact (`GlassBoxPhoto.exe`), and documentation from *DupFinder Pro* to
+     **GlassBox Photo** (*100% Local, Privacy-First Photo Archive, Glass-Box AI
+     Culling & Integrity Suite*).
+   - Existing `~/.DupFinderPro` user data directories (databases, Recovery Vault,
+     settings, and OCR packages) are automatically and seamlessly migrated to
+     `~/.GlassBoxPhoto` on first launch, while all `localStorage` preferences and
+     existing XMP tag prefixes remain fully backward-compatible.
+
+================================================================================
+
+v9.11.0 — OFFLINE QR MOBILE COMPANION (COUCH-CULLING + WI-FI TRANSFER) & SETTINGS AI POLISH
+--------------------------------------------------------------------------------
+1. 100% Offline Pure-Python QR Code SVG Generator (`backend/qr_svg.py`):
+   - Spec-compliant ISO/IEC 18004 Byte-mode QR encoder (ECC Level M, Versions 1–10)
+     with zero external dependencies and CSP-safe `data:image/svg+xml;base64,...` output.
+
+2. Isolated Safe-Scope LAN Mobile Companion (`backend/mobile_companion.py`,
+   `web_api/routers/mobile_companion.py`, `backend/library_store.py`, `web_api/server.py`):
+   - **Off by default:** Main desktop app stays strictly bound to `127.0.0.1`.
+     Starting LAN Pairing launches a separate, minimal FastAPI sub-app on the chosen
+     local Wi-Fi/LAN IPv4 interface and ephemeral port.
+   - **One-time QR Token + `HttpOnly; SameSite=Strict` Cookie:** Single-use 10-minute
+     pairing token exchanges for a 256-bit session cookie and redirects to `/mobile`.
+   - **Strict Safe-Scope:** Only Library browsing, RAW/edited preview rendering,
+     `★ Winner` / `✕ Reject` (`survey_marks`), non-destructive `1★–5★` `.xmp` ratings,
+     single/ZIP downloads, and Phone → PC uploads exist on the LAN sub-app — zero
+     delete/trash/settings endpoints, `403` path scoping outside Library roots,
+     1-click **Disconnect All**, and automatic shutdown in `AppContext.shutdown()`.
+   - **Phone → PC Streaming Wi-Fi Import (`POST /mobile/api/upload`):** Streams files
+     in chunks directly into the chosen PC import folder with instant `xxHash64`
+     duplicate detection against both `library.db` and existing files in the import
+     folder, collision-safe renaming, and strict media extension + 500 MB caps.
+
+3. Desktop QR Pairing Modal & Touch-First Mobile PWA (`web_ui/mobile_companion_ui.js`,
+   `web_ui/mobile.html`, `web_ui/mobile.css`, `web_ui/mobile.js`, `web_ui/index.html`):
+   - Topbar smartphone button (with green active dot) + `Ctrl+K` Command Palette entry,
+     LAN adapter selector, offline QR preview, Phone → PC import folder picker + live
+     import counters, and connected devices list with per-device `Disconnect`.
+   - Touch-optimized `/mobile` PWA with All / `★ Winners` / Unmarked / Album filters,
+     fullscreen swipe culling (Swipe Right = Winner, Swipe Left = Reject, `1★–5★` XMP),
+     1-tap single & batch ZIP downloads, and multi-file Phone → PC upload bar.
+
+4. Phase 1 Workflow Boost — Batch Rename, Opt-In Auto-Sync Watcher & UX Polish
+   (`backend/batch_rename.py`, `backend/folder_watcher.py`,
+   `web_api/routers/workflow_tools.py`, `web_ui/batch_rename.js`, `web_ui/library.js`):
+   - **Batch Rename with Templates:** EXIF/metadata template planner
+     (`{YYYY}-{MM}-{DD}_{Camera}_{Seq:03}`, `{Orig}`), Windows forbidden-character &
+     reserved-name sanitization, collision-safe `_1`/`_2` deduplication, automatic
+     `.xmp`/`.dop`/`.pp3`/`.cos` sidecar sync, `🔒 Protected` folder guard, and full
+     `Ctrl+Z` Undo (`BatchRenameCommand`, `POST /api/actions/batch-rename/preview` &
+     `POST /api/actions/batch-rename/apply`).
+   - **Opt-In Library Auto-Sync Folder Watcher & Phone Upload Auto-Indexing:**
+     Lightweight background `LibraryFolderWatcher` (`GET /api/library/watcher/status`,
+     `POST /api/library/watcher/toggle`) that monitors online Library roots (skipping
+     `is_offline=1` drives), plus automatic `library.db` indexing whenever Phone → PC
+     Wi-Fi uploads land inside a registered Library root (`library_indexed: true`).
+   - **Pop-Out Inspector Pro & Culling Polish:** Standalone Edge/Chrome Pop-Out
+     Inspector window with arrow-key stepping, RGB Histogram, Focus Peaking, and
+     inline XMP/Tag editing; Library Card Hover Quick-Bar (`1★–5★`, Color Labels,
+     `Tag`); Multi-Folder selection (`root_ids`); Library Live Query Chips
+     (`+ term` / `− term`); Knockout Survey fixed 9-photo batches; Enlarge Photo
+     quick rating/color/tags bar; Mobile `Session` scope; 1-click `Check in Library`
+     button; and persistent `last_workspace` memory.
+
+5. Phase 2 Creative Export — Offline HTML Proofing Gallery & Print Contact Sheet
+   (`backend/gallery_export.py`, `web_api/routers/workflow_tools.py`,
+   `web_ui/gallery_export_ui.js`):
+   - **100% Offline Single-File HTML Export (`POST /api/export/gallery`):** Generates
+     a standalone `.html` file saved cleanly to `DupFinderPro/exports/` with embedded
+     `data:image/jpeg;base64,` previews, zero external links, and XSS-safe HTML escaping.
+   - **Interactive Proofing Gallery (`layout="gallery"`):** Client/family pick gallery
+     with interactive selection checkboxes, full-screen Lightbox viewer, and 1-click
+     **"Copy Selected Filenames"** so reviewers can return picks offline.
+   - **Print Contact Sheet (`layout="contact_sheet"`):** Print-ready A4/PDF contact
+     sheet with `@media print` styling for browser printing or Save-to-PDF.
+   - **Strict Path Scoping:** Enforces allowed Library/Session folder boundaries (`403`
+     for paths outside allowed folders) and exposes `gallery_export: true` in
+     `GET /api/capabilities`.
+
+6. Phase 3 — Persistent UI/Workflow Settings, DirectML GPU Hint & JS Audit Guardrails
+   (`web_api/server.py`, `tools/audit_contracts.py`, `tests/test_settings_persistence.py`,
+   `tests/test_js_integrity.py`, `web_ui/model_manager.js`, `web_ui/results_view.js`):
+   - **Persistent UI & Workflow Settings:** Automatically saves and restores
+     `library_ai_search`, `library_auto_watch`, `library_include_offline`,
+     `library_show_all`, `library_show_edited`, `library_sort`,
+     `library_inspector_collapsed`, `session_show_all`, and `last_workspace` in
+     `settings.json` across app restarts (with `POST /api/library/watcher/toggle`
+     keeping `library_auto_watch` in sync).
+   - **DirectML GPU Acceleration Hint:** Added a clear DirectML GPU status hint in
+     **Settings → AI → Manage AI Models…** so Windows users can see at a glance
+     whether ONNX DirectML GPU acceleration is active or running on CPU.
+   - **Expanded JS Contract Audit Guardrails (`tools/audit_contracts.py`):** Added a
+     brace-scope-aware **duplicate `const`/`let` declaration detector** (ignoring
+     strings, template literals, and comments) and a **comment/string-aware local
+     ES-module import/export resolver** across all `web_ui/*.js` files, backed by
+     unit tests in `tests/test_js_integrity.py`.
+
+7. Settings → AI Redesign & Hardened Packaging (`web_ui/styles_modals.css`,
+   `web_ui/index.html`, `web_ui/model_manager.js`, `web_ui/app.js`, `build_exe.py`):
+   - Fixed `.settings-popover` CSS cascade width/scroll override (`392px`, scrollable)
+     and reorganized **Settings → AI** into 4 clean cards with collapsible accordions
+     for Face Identity and Personal Taste (`Train Taste Model` / `Reset`).
+   - Hardened `build_exe.py` to auto-remove the intermediate `build/` workpath stub,
+     sanitize `PYTHONPATH` (`--exclude-module sitecustomize/usercustomize`), verify
+     `_internal/python312.dll`, and bundle all 37 `web_ui/` assets + mobile &
+     Phase 1/2/3 workflow modules (`batch_rename.js`, `gallery_export_ui.js`,
+     `results_view.js`, `backend.batch_rename`, `backend.folder_watcher`,
+     `backend.gallery_export`, `web_api.routers.workflow_tools`).
+
+8. Verification & QA:
+   - Automated pytest suite extended with `tests/test_mobile_companion.py` (including
+     Phone → PC Library auto-indexing), `tests/test_batch_rename.py`,
+     `tests/test_folder_watcher.py`, `tests/test_gallery_export.py`,
+     `tests/test_settings_persistence.py`, and expanded `tests/test_js_integrity.py`,
+     plus Bandit 0 Medium/High issues and `tools/audit_contracts.py`
+     (`CONTRACT AUDIT PASSED`, `APP_VERSION=9.11.0`).
+
+================================================================================
+
+v9.10.4 — EDITED CATALOG PREVIEWS, RESIZABLE LIBRARY INSPECTOR, XMP TAG EDITOR & STABILITY GATES
+--------------------------------------------------------------------------------
+1. Read-Only Edited Previews for darktable & Lightroom Classic (`backend/catalog_previews.py`,
+   `backend/catalog_bridge.py`, `backend/lightroom_bridge.py`, `web_api/server.py`,
+   `web_ui/library.js`, `web_ui/catalog_bridge_ui.js`, `web_ui/app.js`):
+   - Propagated catalog `image_id` (preferring edited virtual copies) across
+     `CatalogPhotoMeta` for both darktable and Lightroom Classic.
+   - Reads cached developed JPEGs strictly read-only from darktable `mipmaps-*.d/<level>/<id>.jpg`
+     and Lightroom `<Catalog> Previews.lrdata/previews.db` (`?mode=ro` URI + WAL snapshot
+     fallback) + binary `AgHg` `.lrprev` multi-level containers — zero subprocesses,
+     instant fallback to original/RAW when uncached, and automatic bypass on `Eye 1:1`
+     landmark crops to preserve original sensor geometry.
+   - Added live 1-click **`Edited View` / `Original View`** toggle in the Library toolbar
+     (`#btn-lib-edited-preview`), Library Inspector (`#btn-lib-insp-edited`), and
+     **Settings → Catalog** (`show_catalog_edited_previews`), with `_pv` cache-revision
+     busting across Library, Compare, and Fullscreen Review.
+
+2. Resizable Library Inspector, Fullscreen Single-Photo Loupe & `Show All` Mode
+   (`web_ui/library.js`, `web_ui/index.html`, `web_ui/styles_library.css`, `web_ui/app.js`):
+   - **Draggable Library Inspector (`#lib-inspector-resizer`):** Freely resize from
+     `300 px` up to `75%` viewport width (persisted in `localStorage`) with a
+     proportionally scaling `4:3` `1400 px` preview stage and **`I`** hotkey toggle.
+   - **Fullscreen Single-Photo Loupe:** Click the hover **`⛶`** button on any Library
+     card, press **`Enter`**, or click the Inspector preview / **`Enlarge`** button to
+     inspect single Library photos in Fullscreen Smart Review (`1×–8×` zoom, `1:1`
+     Eye Focus, arrow-key navigation).
+   - **`Pages (60)` vs. `Show All` Toggle:** Added 1-click mode switch directly inside
+     the Library pagination bar (`#btn-lib-show-all-toggle`), streaming 200-item
+     cursor/offset chunks smoothly on scroll without rebuilding existing DOM cards,
+     protected by `_queryEpoch` race-condition guards.
+   - Replaced developer-jargon `CLIP Semantic` labels/tooltips with clear **`AI Search`**
+     explanations and examples.
+
+3. Interactive AI & Custom Tag Editing in XMP Metadata Modal (`backend/xmp_writer.py`,
+   `backend/commands.py`, `web_api/schemas.py`, `web_api/server.py`, `web_ui/xmp_editor.js`,
+   `web_ui/styles_modals.css`):
+   - Extended `GET /api/xmp/metadata` to return `tags` and `POST /api/xmp/metadata`
+     (`WriteXmpMetadataCommand`) to support `tags`, `add_tags`, and `remove_tags`
+     (`dc:subject` + `lr:hierarchicalSubject`) while preserving `darktable:*` / `crs:*`
+     develop history, mirroring immediately to `library.db` + Library Facets, and
+     supporting byte-exact **`Ctrl+Z` Undo / `Ctrl+Y` Redo**.
+   - Added **Tags & AI Keywords** chip editor to `#xmp-editor-modal` (green highlight for
+     `dupfinder|*` AI tags, click chip text to rename, `×` to remove, comma/`Enter` to add,
+     and safe touched-only + delta batching when 2+ photos are selected).
+
+4. Startup Stability Watchdog, Packaging & QA Hardening (`web_ui/boot_guard.js`,
+   `tools/audit_contracts.py`, `build_exe.py`, `tests/test_js_integrity.py`,
+   `tests/test_catalog_previews.py`, `tests/test_xmp_tag_editing.py`):
+   - Added CSP-safe `boot_guard.js` early startup watchdog (`#boot-guard-banner` with
+     captured file/line error + Reload button if module bootstrap fails).
+   - Extended `tools/audit_contracts.py` with Check `(j)` (full JS lexical, template,
+     regex, bracket, top-level `import`/`export`, and ES6 `class`-body structural
+     validation + optional `node --check`), `survey.html` version verification, and
+     `build_exe.BACKEND_HIDDEN_IMPORTS` completeness checks.
+   - Added `USER_MANUAL.md` to `build_exe.DIST_DOC_FILES` and `.geojson` to
+     `TOKENIZER_ASSET_EXTENSIONS` (`28` verified `web_ui/` assets).
+   - QA: **495/495** automated `pytest` tests passing, **0** Medium/High `bandit`
+     issues, **0** `pip-audit` CVEs, and `CONTRACT AUDIT PASSED (APP_VERSION=9.10.4)`.
+
+v9.10.2 — SURVEY ANALYSIS BADGES, VLM LIVE PROBE & UX/CSS MODULARIZATION
+--------------------------------------------------------------------------------
+1. Local VLM Status Probe Fix (`web_api/routers/vlm.py`, `web_ui/vlm.js`):
+   - Increased `probe_local_vlm` HTTP timeout from `1.2s` to `2.5s` so Ollama
+     warm-loading on laptop CPUs does not trigger false offline states.
+   - Modal pre-check (`_ensureStatusForModal`) now always queries
+     `/api/vlm/status?force=true` and `_renderOfflineNoticeHtml()` adds a
+     1-click **`Retry Check`** button (`#btn-vlm-retry-status`).
+
+2. Knockout Survey Analysis Badges & Pop-Out Enrichment (`web_api/server.py`,
+   `backend/library_store.py`, `web_ui/app.js`, `web_ui/survey.js`):
+   - Added `LibraryStore.get_items_by_paths()` and hydrated `GET /api/survey/session`
+     from `library.db` + `detect_xmp_develop_edits()` so Pop-Out `/survey.html`
+     and Library-launched Survey tiles receive full analysis metadata.
+   - `survey.js` (`buildBadgesHtml`) now displays XMP/LR Rating (`★1–★5` / `Rej`),
+     Color Label pills, Taste Match (`T<score>`), and Exposure (`Over` / `Under` /
+     `Backlit`) alongside `DT/LR/XMP Edited`, `S:<sharpness>`, `Q<quality>`,
+     `A<aesthetic>`, Face AI, and People pills.
+
+3. Progressive UX Polish (`web_ui/library.js`, `web_ui/compare.js`, `web_ui/app.js`,
+   `web_ui/dashboard.js`, `web_ui/index.html`):
+   - **Library Inspector Mini-Tabs:** Organized Inspector metadata under
+     **`Info` · `Tags & XMP` · `AI / OCR`** tabs (persisted via `localStorage`)
+     with quick action buttons inside each pane.
+   - **Floating Compare A/B Action-Bar:** Added sticky bottom bar (`1: Keep A`,
+     `2: Keep B`, `★ Winner`, `XMP 5★`, `Close`) + `1`/`2` hotkeys in Session
+     A/B Compare mode.
+   - **Visual 3-2-1 Health Bar:** Added segmented green/amber/gray redundancy bar
+     above KPI pills in Dashboard's *3-2-1 Backup & Redundancy Auditor*.
+   - **Tidy Session Sidebar:** Collapsed scan profiles behind a **`Presets`**
+     `<details>` accordion in `web_ui/index.html`.
+
+4. Modular CSS Split & Packaging (`web_ui/styles_*.css`, `web_ui/index.html`,
+   `web_ui/survey.html`, `build_exe.py`):
+   - Split monolithic `web_ui/styles.css` (`11k+` lines) cleanly into
+     `styles_tokens.css`, `styles.css`, `styles_library.css`,
+     `styles_dashboard.css`, and `styles_modals.css`, linked in exact cascade
+     order and registered in `build_exe.EXPECTED_WEB_UI_FILES` (`27` UI assets).
+
+v9.10.1 — CURSOR PAGINATION (O(log N)), EDITED FACET & LIVE-SYNC
+--------------------------------------------------------------------------------
+1. O(log N) Keyset / Cursor Pagination (`backend/library_store.py`,
+   `web_api/server.py`, `web_ui/library.js`):
+   - Added `_encode_cursor`, `_decode_cursor`, and `_build_cursor_predicate`
+     across all 8 sort modes (including `NULL`-safe `aesthetic_desc` / `taste_desc`
+     ordering), exposing `cursor` & `next_cursor` on `GET /api/library/query`
+     with automatic `offset` fallback and frontend `cursorStack` navigation.
+2. `Edited` Library Facet & Sync (`backend/library_store.py`, `backend/library_sync.py`,
+   `web_api/server.py`, `web_ui/library.js`):
+   - Added migrated column `has_develop_edits` + partial index `idx_media_edited`,
+     synced via `detect_xmp_develop_edits()`, exposed as `edited_only=true` filter
+     & Smart Album parameter, and rendered as a 1-click **`Edited`** facet chip.
+3. Session↔Library Live-Sync & Hygiene (`web_ui/app.js`, `web_ui/library.js`,
+   `web_ui/compare.js`, `web_ui/reverse_face.js`, `main.py`, `tools/audit_contracts.py`):
+   - Added `libraryView.markDirty()` after Session XMP/AutoTag/VLM mutations,
+     converted remaining `.onerror`/`.onload` assignments to `addEventListener`,
+     cleaned `main.py` docstring, and added `audit_contracts.py` check `(i)` for
+     undeclared / TDZ controller dependencies in `app.js`.
+
+v9.10.0 — OFFLINE 3-2-1 BACKUP & REDUNDANCY AUDITOR
+--------------------------------------------------------------------------------
+1. Offline 3-2-1 Backup & Redundancy Auditor (`backend/backup_auditor.py`, `backend/library_store.py`, `backend/library_sync.py`):
+   - Added `library_roots.volume_serial` (Windows `GetVolumeInformationW`,
+     auto-populated during `LibrarySyncWorker` online syncs) + partial SQLite
+     index `idx_media_xxhash` so two external drives mounted under the same
+     drive letter are recognized as distinct physical disks.
+   - Evaluates `Protected (2+ Drives)` vs. `Single-Drive Risk (SPOF)` vs.
+     `Unhashed` across `important` (`4★+` / `★ Winners` / Manual Albums /
+     Catalog Picks), `winners`, `rated`, and `all` scopes — counting unplugged
+     `is_offline=1` backup drives while strictly excluding corrupt
+     (`suspected_bitrot`, `unreadable`, `zero_byte`) copies.
+
+2. Background Backup Sync, Auto-Registration & PyWebView-Safe Exports (`web_api/schemas.py`, `web_api/server.py`, `web_ui/dashboard.js`, `web_ui/app.js`):
+   - New endpoints `GET /api/backup/audit`, `POST /api/backup/sync-to-target`,
+     `GET /api/backup/sync/status`, `POST /api/backup/sync/cancel`, and
+     `POST /api/backup/export` (plus `POST /api/integrity/export` writing
+     Bit-Rot CSV/JSON reports directly into `DupFinderPro/exports/`).
+   - Backup sync runs as a cancellable background job in the Unified Header Job
+     Pill with `403` path-scoping & protected-target guards, `400` same-drive
+     guard, `CopyFilesCommand` (`Ctrl+Z` Undo + sidecar sync), and automatic
+     target-root registration in `library.db`.
+   - New Dashboard card **`3-2-1 Backup & Redundancy Auditor`** + Command
+     Palette entry *Run 3-2-1 Backup & Redundancy Audit*.
+
+3. LR/DT/XMP Edit Visibility, QoL & Modular Router Architecture (`web_api/routers/`, `web_ui/`):
+   - RAW/XMP Develop-Edit Detection & Hydration (`backend/xmp_writer.py`, `backend/library_store.py`,
+     `web_api/server.py`, `web_ui/compare.js`, `web_ui/survey.js`, `web_ui/library.js`):
+     `detect_xmp_develop_edits()` detects `crs:HasSettings` / `<darktable:history>` edits
+     (excluding plain rating/tag sidecars), enriches `/api/library/query` & `/api/exif`, and
+     renders `LR Edited` / `DT Edited` / `XMP Edited` badges + A/B `Develop / Edits` rows across
+     Compare Inspector, Knockout Survey, and Library Mode.
+   - Performance & Library QoL (`web_ui/library.js`, `web_ui/dashboard.js`, `web_ui/styles.css`):
+     Thread-safe 15-s `get_facets()` TTL cache with mutation invalidation, Library arrow-key
+     + `Space` navigation, visible `Clear Filters (N)` button, 2-photo **`Compare A/B`** Review
+     Overlay from Library, `decoding="async"` + `content-visibility: auto`, and collapsible `<details>`
+     Dashboard cards.
+   - Modular `APIRouter` & ES-Module Split (`web_api/routers/vlm.py`, `integrity_backup.py`,
+     `creative_media.py`; `web_ui/catalog_bridge_ui.js`, `dashboard_controller.js`; `tools/audit_contracts.py`):
+     Reduced `server.py` (`10,683 → 8,552` LOC) and `app.js` (`10,582 → 9,537` LOC) with
+     isolated routers/controllers, widget error boundaries, and `23` verified UI assets.
+
+4. Packaging & QA Audit (v9.10.0):
+   - Added `backend.backup_auditor` and `web_api.routers.*` to `build_exe.py`
+     (`BACKEND_HIDDEN_IMPORTS`) and updated `EXPECTED_WEB_UI_FILES` (`23`).
+   - 475/475 automated `pytest` tests passing (including `tests/test_backup_auditor.py`,
+     `tests/test_paket_a_qol.py`, and `POST /api/integrity/export`),
+     `CONTRACT AUDIT PASSED (APP_VERSION=9.10.0)`, Bandit SAST (`0` Medium/High
+     findings), and `pip-audit --local` (`0` known vulnerabilities).
+
+v9.9.0 — PERFORMANCE PASS, MODULAR WEB-UI & VLM / WINNERS WORKFLOWS
+--------------------------------------------------------------------------------
+1. Workflow Enhancements (Step 4):
+   - 1-Pass VLM Enrich (`backend/vlm_copilot.py`, `backend/commands.py`,
+     `web_api/server.py`, `web_ui/vlm.js`): `caption_photos_vlm(...,
+     include_tags=True)` optionally emits up to 8 sanitized subject tags
+     alongside `dc:title` & `dc:description` in a single vision pass (`think:
+     false`). New `POST /api/xmp/enrich` executes `WriteXmpEnrichCommand` so
+     metadata + tags are written atomically to `.xmp`, mirrored to `library.db`,
+     and undone in 1 step via `Ctrl+Z`.
+   - Persisted VLM Benchmarks (`web_api/schemas.py`, `web_api/server.py`,
+     `web_ui/vlm.js`): `POST /api/vlm/benchmark` persists speed metrics under
+     `vlm_benchmarks` in `settings.json`, `GET /api/vlm/status` hydrates cards on
+     startup, `POST /api/vlm/models/delete` cleans up stale entries, and a
+     **Use Fastest** banner offers 1-click switching when a >= 1.5x faster model
+     is measured.
+   - `★ Winners` Library Filter (`backend/library_store.py`, `web_api/server.py`,
+     `web_ui/library.js`): Added `idx_survey_marks_mark`, canonical path
+     normalization, `GET /api/library/query?survey_mark=winner`, `winners_count` /
+     `losers_count` in `get_facets()`, plus **`★ Winners`** facet & status-bar
+     toggle buttons in Library Mode.
+
+2. Performance Optimization Pass (Step 2):
+   - Fast Survey Tiles (`web_api/server.py`): JPEG DCT `draft()` +
+     `reducing_gap=2.0`, `BoundedSemaphore(4)` against GIL contention, and
+     8 MB Survey LRU cache reuse.
+   - TTL Probe Caches (`backend/ocr_engine.py`, `backend/ai_embeddings.py`,
+     `backend/vlm_copilot.py`, `web_api/server.py`): Cached OCR backend checks
+     (30 s), ORT provider enumeration (once per process), and VLM loopback probes
+     (8 s / 2.5 s) with `?force=true` bypass on explicit user actions.
+   - Non-Blocking Job Polling & Parallel Photobook (`web_api/server.py`,
+     `web_ui/app.js`, `backend/photobook_sequencer.py`): Converted
+     `/api/jobs/status` to `async def` with adaptive UI polling and parallelized
+     `palette:v1` extraction with JPEG `draft("RGB", (256, 256))`.
+
+3. Modular Zero-Build ES Architecture & Test Hygiene (Step 3):
+   - Extracted 5 focused Zero-Build ES modules from `web_ui/app.js`
+     (`xmp_editor.js`, `albums_modal.js`, `reverse_face.js`,
+     `command_palette.js`, `model_manager.js`), updated `build_exe.py`
+     (`EXPECTED_WEB_UI_FILES = 21`), added `pytest.ini` + `conftest.py` state-file
+     isolation, dynamic `APP_VERSION` assertions, and `tools/verify.ps1 -Fast`.
+
+4. QA & Security Audit (v9.9.0):
+   - 467/467 automated `pytest` tests passing (including new
+     `tests/test_step2_performance.py` and `tests/test_step4_workflows.py`
+     covering `POST /api/xmp/enrich`, `vlm_benchmarks` persistence/cleanup, and
+     `survey_mark=winner` Library filtering), `CONTRACT AUDIT PASSED
+     (APP_VERSION=9.9.0)`, Bandit SAST (`0` Medium/High findings), and
+     `pip-audit --local` (`0` known vulnerabilities).
+
+v9.8.1 — MINI LAPTOP VLMS, VLM BENCHMARK, LIBRARY INSPECTOR & UX POLISH
+--------------------------------------------------------------------------------
+1. Mini Laptop Vision-LLMs & Built-In Speed Benchmark (`backend/vlm_copilot.py`, `web_api/server.py`, `web_ui/vlm.js`):
+   - Added 2 ultra-compact official Ollama Vision-LLMs (`qwen3.5:0.8b` ~1.0 GB,
+     `lfm3-vl:2b` ~1.5 GB) at the top of `CURATED_VLM_MODELS` (now 10 models total).
+   - Automatic `"think": false` for Qwen 3/3.5 & LFM3 thinking models plus
+     `keep_alive: "10m"`, `repeat_penalty: 1.15`, token caps (`num_predict`),
+     `448 px` vision pass, and `120 s` cold-load timeout — eliminating AI Caption
+     timeouts and placeholder `"..."` outputs on CPU laptops.
+   - New `POST /api/vlm/benchmark` endpoint and 1-click **`⚡ Test`** /
+     **`⚡ Benchmark Installed`** buttons in the AI Model Manager: tests models
+     against an in-RAM 256×256 synthetic scene (zero disk I/O), scoring pure
+     inference time (`infer_sec`, excluding one-time cold SSD load), `tok/s`,
+     and displaying a live description snippet right inside each model card.
+   - VLM Compare now auto-marks the AI's recommended Winner with a toggleable
+     `★ Winner` / `☆ Mark Winner` button per photo (multi-winner & unmark
+     supported) plus **`Save Markers`** (persisted across restarts in Session
+     & Library) and **`Save to .xmp (5★)`** (`5★` + `Green`, `Ctrl+Z` Undo).
+
+2. Auto-Tag, Custom Tags & Library Inspector Live Hydration (`web_ui/autotag.js`, `web_ui/library.js`, `web_api/server.py`):
+   - Fixed `itemsPayload` apply path & `WriteXmpTagsCommand` `on_complete`
+     mirroring so XMP/AI tags (and Undo/Redo) mirror immediately into `library.db`
+     (including Windows `COLLATE NOCASE` fallback).
+   - Custom tags typed into `+ Custom tag…` now auto-commit on **Apply Selected
+     Tags** (with live summary updates, comma-separated tag support, `#` prefix
+     stripping, and preservation on `Select All Auto`).
+   - Added **`AI Tag`** and **`AI Caption`** actions directly in the Library
+     Inspector toolbar; `GET /api/exif` and the Library Inspector now live-hydrate
+     `.xmp` tags (as styled clickable pills), `dc:title`, `dc:description`, star
+     ratings, and color labels immediately after edits.
+
+3. Visual Timeline, Global Toasts & Catalog Hygiene (`web_ui/library.js`, `web_ui/styles.css`, `backend/text_search.py`):
+   - Visual Timeline **`Months`** view now shows fixed calendar months **`Jan–Dec`**
+     aggregated across all years (`month` filter), while **`Years`** mode keeps
+     chronological Year → Month drill-down.
+   - Raised `.toast-container` to `z-index: 4000` (`pointer-events: none` wrapper)
+     so all notifications render sharply above every open modal/overlay.
+   - Removed the obsolete `multilingual-clip-v2` placeholder entry from the ONNX
+     Model Manager (`MODEL_CATALOG` now 8 active models, superseded by SigLIP 2).
+
+4. Reliability Fixes (Improvement Plan — Step 1):
+   - Winner / Loser markers (Knockout Survey, Pop-Out Survey & VLM Compare) are now
+     stored server-side in `library.db` (`survey_marks`, `GET/PUT/DELETE
+     /api/survey/marks`). Previously they lived only in browser `localStorage`,
+     which is lost on every restart because the app uses a random localhost port
+     per launch. Existing local marks are migrated automatically on first start.
+   - darktable schema version is now read from `db_info(key='version')` (where
+     darktable actually stores it) instead of `PRAGMA user_version` (always 0),
+     removing the false "outside tested range" warning; real out-of-range
+     versions warn only once per catalog.
+   - Local VLM requests always send `think: false` (with automatic retry for
+     older Ollama builds). Fixes empty answers from thinking models such as
+     `lfm3-vl:2b`, which is now the fastest laptop model (~0.9 s, ~30 tok/s).
+
+5. QA & Security Audit (v9.8.1):
+   - 451/451 automated `pytest` tests passing, `CONTRACT AUDIT PASSED
+     (APP_VERSION=9.8.1)`, Bandit SAST (`0` Medium/High findings), `pip-audit`
+     (`0` known vulnerabilities), and `0` CSP inline-handler / dialog violations.
+
+
+v9.8.0 — LIBRARY PARITY (COMPOUND SEARCH, HIGHLIGHTS, DASHBOARD) & CPU-FAST VLMS
+--------------------------------------------------------------------------------
+1. CPU-Fast Lightweight Vision-LLMs (`backend/vlm_copilot.py`, `web_ui/vlm.js`):
+   - Prepended 3 compact CPU-friendly Vision-LLMs (`qwen3-vl:2b` 1.9 GB,
+     `moondream:1.8b` 1.7 GB, `granite3.2-vision:2b` 2.4 GB) tagged `CPU-Fast`
+     to `CURATED_VLM_MODELS` (now 8 models total) with `.vlm-tag-pill.is-fast`
+     styling for laptops and PCs without a discrete GPU.
+
+2. Library Compound Keyword Search (`backend/library_store.py`, `web_api/server.py`, `web_ui/library.js`):
+   - `GET /api/library/query?sensitivity=strict|balanced|broad` now parses
+     structured EXIF (`50mm`, `>80mm`, `f/1.8`, `ISO`, `2025`), Face AI
+     (`smile`, `eyecontact`, `blink`, `talking`), Clutter/Blur/Exposure, OCR
+     (`text:<word>`), named People, and CLIP/SigLIP 2 semantic terms in a single
+     query — returning `parsed_sources`, `parsed_summary`, and `sensitivity`.
+   - Includes graceful fallback to existing `clip-vit-b32` Library vectors if
+     SigLIP 2 is installed but the Library has not been re-indexed yet.
+   - UI adds `#lib-sensitivity-select` and live parsed source pills in the
+     Library status bar while keeping plain filename search 100% compatible.
+
+3. Library Smart Highlights (`POST /api/library/highlights`, `web_ui/library.js`):
+   - Runs MMR curation (`select_highlights_mmr`) directly over up to 4,000
+     filtered Library candidates using cached normalized vectors (with graceful
+     quality/aesthetic/taste fallback when no vectors exist), respecting
+     `exclude_blinks`, `exclude_blurry`, `aesthetic_weight`, and `personal_taste_weight`.
+   - UI adds `#btn-lib-highlights`, `#lib-highlights-modal`, active
+     `★ Highlights (X / Y) ×` status pill, and `Ctrl+K` Command Palette action.
+
+4. Dashboard & Vault Reachable Directly from Library (`GET /api/library/dashboard`, `web_ui/dashboard.js`, `web_ui/app.js`):
+   - Top navigation tabs remain visible in Library Mode (`#tab-label-results`
+     dynamically switches to `"Library"`), giving 1-click access to **Dashboard**
+     and **Vault**.
+   - `LibraryStore.get_dashboard_overview()` + `GET /api/library/dashboard`
+     power the new `[ Current Scan ] | [ Full Library Archive ]` Dashboard
+     Overview switcher (auto-defaulting to `library` when opened from Library),
+     with 1-click drill-down from Folder/Type bars & Gear/People rows into the
+     Library Grid.
+
+5. QA & Security Metrics:
+   - 446/446 automated `pytest` tests passing (including 5 new v9.8.0 Library
+     Parity tests), `CONTRACT AUDIT PASSED (APP_VERSION=9.8.0)`, `0` Medium/High
+     Bandit findings, and `0` SQL full-table scans on 50k-row scale benchmark.
+
+
+v9.7.0 — OPTICAL LAB, LOCAL VLM CO-PILOT & PERSISTENT KNOCKOUT SURVEY
+---------------------------------------------------------------------
+1. Local Vision-LLM Co-Pilot & Windows 1-Click Opt-In LLM Manager (`backend/vlm_copilot.py`, `web_ui/vlm.js`):
+   - Strict loopback-only privacy & SSRF lock (`validate_loopback_base_url` allows
+     ONLY `127.0.0.1` / `localhost` / `::1`, rejects userinfo/external hosts with
+     HTTP 400, and bypasses system HTTP proxies so photos never leave the machine).
+   - Supports **Ollama** (opt-in Windows `winget` installer, `ollama serve` launcher,
+     5 curated vision models: `qwen2.5vl:3b`, `gemma3:4b`, `qwen2.5vl:7b`,
+     `minicpm-v:8b`, `llava:7b` with cancellable NDJSON streaming pull & delete)
+     and **LM Studio / llama.cpp (OpenAI-Compat)** (`/v1/models`, `/v1/chat/completions`).
+   - 3 Glass-Box Workflows:
+     - **Ask VLM (Knockout Survey):** Compares 2–8 photos and returns winner,
+       0–100 scores, and concise rationale (`POST /api/vlm/compare`).
+     - **Batch AI Captions to `.xmp` (Library):** Generates EN/DE `dc:title` &
+       `dc:description` for 1–20 photos with undoable `.xmp` writes (`POST /api/vlm/caption`).
+     - **Logical VLM Filter (Library):** Natural-language visual filtering for up
+       to 24 photos with match/confidence/reason & Header Job Pill cancellation
+       (`POST /api/vlm/filter`, `/api/vlm/job/status`, `/api/vlm/job/cancel`).
+   - Strict `403` path-scoping on all photo-accepting VLM endpoints.
+
+2. Optical Lab — Deep Lens & Blur Analytics (`backend/quality_utils.py`, `backend/gear_analytics.py`, `web_ui/dashboard.js`):
+   - Pure-NumPy **2D-FFT Blur Classifier** separating **Motion Blur (Camera Shake)**
+     from **Defocus (Missed Focus)** alongside `exposure_time_sec` EXIF storage.
+   - Computes per-lens **Aperture Sweet-Spot** sharpness curves and **Personal
+     Hand-Held Shutter Limit** curves in Dashboard → Gear Analytics, with a
+     **Current Session / Full Library** source toggle.
+
+3. Persistent Knockout Survey & 1-Click `.xmp` Export (`web_ui/survey.js`, `web_ui/library.js`):
+   - Winner & knocked-out marks persist across app restarts (clearable via
+     `Clear Survey Marks` or `Ctrl+K`).
+   - `★ WINNER` banner adds 1-click **`Save to .xmp (5★ / Reject)`** writing
+     non-destructive `.xmp` sidecars (`5★` + Green / `Reject -1` + Red) mirrored
+     into `library.db` with full `Ctrl+Z` undo.
+
+4. QA, Packaging & Security Metrics:
+   - 440/440 automated `pytest` tests passing (including 15 new offline Local VLM
+     Co-Pilot tests), `CONTRACT AUDIT PASSED (APP_VERSION=9.7.0)`, `0` Medium/High
+     Bandit findings, `0` SQL full-table scans on 50k-row scale benchmark, and
+     `vlm.js` + `backend.vlm_copilot` verified in `build_exe.py`.
+
+
+v9.6.0 — LOCAL-FIRST KILLER FEATURES ("CULL LIKE ME", BIT-ROT, PHOTOBOOK & TIME TRAVEL)
+---------------------------------------------------------------------------------------
+1. "Cull like Me" — Personal Taste Model (`backend/personal_taste.py`, `web_ui/`):
+   - Pure-NumPy Dual-Form L2-Regularized Ridge Classifier (< 10 ms) with 5-Fold
+     Stratified Cross-Validation (`cv_accuracy`), block-balanced visual (80%) +
+     metadata (20%) features, and optional unrated-background fallback.
+   - Trains 100% locally from Lightroom/darktable picks, 4★–5★ ratings, manual
+     albums, and rejects; persists per semantic model as `personal_taste_<id>.npz`
+     (strictly `allow_pickle=False`).
+   - Glass-Box UI: `Settings → AI` training card with human-readable `top_traits`,
+     dedicated `Taste Match` row in Library & Session Inspectors, `sort=taste_desc`,
+     and optional `personal_taste_weight` in Smart Highlights MMR (strictly after
+     blink/blur/clutter guards).
+   - Endpoints: `GET /api/taste/status`, `POST /api/taste/train`, `DELETE /api/taste/model`.
+
+2. Silent Bit-Rot & Archive Integrity Watch (`backend/integrity_scrub.py`, `web_ui/dashboard.js`):
+   - Streaming 256 KB `xxHash64` verifier (`win_long_path()`, 100% read-only) that
+     skips `is_offline=1` drives and checks `cancel_event` before and during files.
+   - Detects `suspected_bitrot` (changed bytes despite identical `size`/`mtime_ns`),
+     `zero_byte`, `unreadable`, and legitimate `modified` edits; persists baselines
+     in `library.db` + `HashCache` (`full:xxHash`).
+   - Dashboard card **Archive Integrity & Bit-Rot Watch** with *Run Integrity Scrub*,
+     *Unchecked Only*, *Cancel*, *Open Folder*, CSV/JSON report export, and live
+     Unified Header Background-Job Pill (`GET /api/jobs/status`).
+   - Endpoints: `POST /api/integrity/scrub`, `GET /api/integrity/status`, `POST /api/integrity/cancel`.
+
+3. Smart Photobook & Print Sequencer (`backend/photobook_sequencer.py`, `web_ui/photobook.js`):
+   - Pure-NumPy 5-color k-Means palette extraction cached as `palette:v1` in `HashCache`.
+   - Sequences photos into color-harmonized double-page spreads (`cover`/`pair`/`hero`)
+     combining chronology, palette harmony, and visual rhythm.
+   - 300 DPI max print-size calculator (`10×15 cm` up to `A1 / Poster`), cached
+     `face:v3` near-edge crop warnings (`< 5%` margin), and highlight/shadow softproof hints.
+   - Drag-and-drop spread reordering + 1-click undoable numbered export (`001_`, `002_`, …)
+     via `CopyFilesCommand(numbered_prefix=True)` (100% read-only on originals).
+   - Endpoints: `POST /api/photobook/sequence`, `POST /api/photobook/print-check`.
+
+4. Automatic "Then & Now" Time Travel (`backend/library_store.py`, `web_ui/people.js`, `web_ui/map.js`):
+   - `GET /api/library/time-travel/person/{person_id}`: Deterministically selects the
+     best open-eye, frontal, smiling, sharp portrait per year (**Yearly Evolution**
+     button in People Manager).
+   - `GET /api/library/time-travel/location`: Fast `idx_media_gps` bounding-box +
+     Haversine radius (`25..5000 m`) grouping shots across years & seasons
+     (**Then & Now** button next to Map region filter + right-click on Map pins).
+
+
+v9.5.0 — 250K+ SCALING, REVERSE FACE SEARCH, SMART ALBUMS, LIBRARY INSPECTOR & XMP/IPTC EDITOR
+-----------------------------------------------------------------------------------------------
+- 250k+ Archive Hardening: `O(N)` `np.argpartition` top-K vector search, pure SQL
+  `GROUP BY` World Map clustering & Facets, zero-full-table-scan covering & expression
+  indexes (`idx_media_rating_label`, `idx_media_aesthetic`, `idx_media_offline_ym_size`,
+  `idx_media_offline_sort_ts`), periodic `PRAGMA wal_checkpoint(PASSIVE)`, synthetic
+  250k benchmark `tools/bench_library_scale.py`, and corrupt-media/XXE/long-path fuzzing
+  suite (`tests/test_fuzz_corrupt_media.py`).
+- Collapsible Library Inspector (`#lib-inspector-panel`): HiDPI RGB+Luminance Histogram,
+  Sobel Focus Peaking, live `/api/exif` enrichment, full Glass-Box metadata, and quick
+  OCR/XMP/Auto-Tag/Faces/Survey actions; direct `Copy to Folder…` in Library Mode.
+- Reverse Face Search ("Find Person by Photo", `POST /api/people/reverse-search`, in-RAM
+  25 MB cap, multi-face selector & 1-click Save-as-Person).
+- Virtual Collections (Manual & Smart Albums via `collections` / `collection_items`,
+  whitelisted `query_json`, zero raw SQL) + Non-Destructive XMP/IPTC Metadata Editor
+  (`Rating`, `Label`, `Title`, `Iptc4xmpCore:Location`, `Description` + `Auto-Tag…`
+  shortcut with byte-exact Undo/Redo via `WriteXmpMetadataCommand`).
+- Zero-download Glass-Box Aesthetic Score (`aesthetic:v1`) with optional `.npz`
+  Linear/MLP head support, SigLIP 2 Viterbi Unigram tokenizer (plus optional Rust
+  `tokenizers` fast-path), and Unified Header Background-Job Pill (`GET /api/jobs/status`).
+
+
+v9.4.0 — WORLD MAP, SIGLIP 2 VECTOR ISOLATION, UI HYGIENE & DB HARDENING
+------------------------------------------------------------------------
+- Natural Earth 110m offline vector map pack (`world-map-geojson`) + opt-in cached
+  same-origin Street Map tile proxy (`OSM / Dark / Light`, 64 MB LRU, zero API keys).
+- Model-isolated vector storage (`library_vec_<model_id>.npy`, `video_frames(model_id, dim)`)
+  and optional Multilingual **SigLIP 2 Base (768-D)** pack (`POST /api/models/semantic-encoder`).
+- Compact `Culling ▾` dropdown, startup `PRAGMA integrity_check` + automatic `.corrupt`
+  quarantine & `VACUUM` compaction across `hash_cache.db`, `library.db`, and `people.db`.
+
+
+v9.0.0 – v9.3.0 — KNOCKOUT SURVEY, PERSISTENT LIBRARY, OFFLINE OCR, MULTI-PROTOTYPE FACES & VIDEO SCENES
+--------------------------------------------------------------------------------------------------------
+- v9.3.0: Interactive Offline World Map, Multi-Scene Video Search (`video_frames`), and
+  1-Click `quality=95` Video Frame Grab preserving EXIF/mtime.
+- v9.2.1: Multi-Prototype Face Identity (`1–5` spherical K-Means sub-centroids per person,
+  `person_prototypes`, `POST /api/people/rebuild-prototypes`).
+- v9.2.0: 100% Offline OCR (`Windows.Media.Ocr` built-in + 1-click isolated `rapidocr-onnxruntime`),
+  SQLite FTS5 `text:<word>` search, and Jaccard Document Deduplication.
+- v9.1.0: Persistent Library Mode (`[ Session ] | [ Library ]`), `library.db` + `float16`
+  mmap vectors, offline-drive protection (`is_offline=1`), Visual Timeline & Facets.
+- v9.0.0: Adaptive 1–9 Knockout Survey View (`X`/`U`/`Z`/`P`, 8 MB tile LRU) +
+  Dual-Monitor Browser Pop-Out (`/survey.html`).
+
+
+v8.5.0 – v8.11.0 — SMART AI CULLING, PEOPLE IDENTITY, AUTO-TAGGING, GEO & CATALOG BRIDGES
+-----------------------------------------------------------------------------------------
+- v8.11.0: Extended Hybrid Keyword Search (People + EXIF + Face AI + Clutter + XMP + CLIP),
+  `face:v3` (Eye Contact, Gaze, Head Pose, Talking, Wink), `quality:v5` (Exposure & Horizon
+  Tilt), Zero-Shot Clutter Detection, right-click `Assign / Train Faces…`, lazy startup.
+- v8.10.0: OpenCV SFace Face Clustering, `PeopleStore` + People Manager (`224×224` hover zoom),
+  Priority-Person ranking, `All Photos` mode, Gear & Lens Analytics Dashboard, HiDPI Histograms.
+- v8.9.0 – v8.9.1: Compound `+include -exclude` AI queries, bundled GeoNames 34k-city
+  offline reverse-geocoding, MMR Highlight Picker, Single-Image Search Inspector & `Copy to Folder`.
+- v8.7.0 – v8.8.1: 380-term Zero-Clutter Auto-Tagging, XXE-safe `.xmp` writer, `quality:v3`,
+  Glass-Box `BEST` explanations, RAM-bounded caches & ONNX session release hooks.
+- v8.5.0 – v8.6.0: Lightroom Classic & darktable Lua Bridges, AI-Derivative & RAW+JPEG
+  Companion Protection, Fullscreen Review `1:1` Eye-Jump, and Windows Long-Path hardening.
+
+
+v7.0.0 – v8.4.0 — MODERN DESKTOP ARCHITECTURE & MEDIA ENGINES
+-------------------------------------------------------------
+- FastAPI + PyWebView Zero-Build Web-UI, SQLite WAL `HashCache`, vectorized NumPy
+  matching, HEIC/RAW/Video/Audio engines, NTFS Hardlink deduplication, Recovery Vault,
+  Persistent Sessions, and strict localhost/path-scope security hardening.
+
+
+THIRD-PARTY LICENSES
+--------------------
+- OpenAI CLIP (ViT-B/32)        : MIT
+- Google SigLIP 2 (optional)    : Apache-2.0
+- Meta DINOv2 (ViT-S/14)        : Apache-2.0
+- MobileNetV2                   : Apache-2.0
+- YuNet Face Detection          : MIT
+- MediaPipe Face Landmarker ONNX: Apache-2.0
+- OpenCV SFace Face Recognition : Apache-2.0
+- RapidOCR ONNX Runtime (opt.)  : Apache-2.0
+- Local VLMs via Ollama (opt.)  : MIT (Ollama) / Apache-2.0 & Upstream Model Terms
+- Natural Earth 110m Vector Map : Public Domain
+- OpenStreetMap Tiles (opt-in)  : ODbL 1.0
+- GeoNames cities15000          : CC-BY-4.0
+- FFmpeg (via PyAV)             : LGPL-2.1+
+- LibRaw (via rawpy)            : LGPL-2.1 / CDDL
+- libheif (via pillow-heif)     : LGPL-3.0
+- ONNX Runtime / DirectML       : MIT
+- FastAPI, Uvicorn, Pydantic,
+  PyWebView, NumPy, Pillow,
+  imagehash, xxhash, send2trash : MIT / BSD-2-Clause / BSD-3-Clause / HPND
+================================================================================

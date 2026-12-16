@@ -1,0 +1,2097 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GlassBox Photo v9.12.1</title>
+  <link rel="icon" type="image/png" href="/static/glassbox_icon.png" />
+  <link rel="stylesheet" href="/static/styles_tokens.css" />
+  <link rel="stylesheet" href="/static/styles.css" />
+  <link rel="stylesheet" href="/static/styles_library.css" />
+  <link rel="stylesheet" href="/static/styles_dashboard.css" />
+  <link rel="stylesheet" href="/static/styles_modals.css" />
+</head>
+<body>
+  <div class="app-shell" id="app-shell">
+    <!-- Top Navigation Bar -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <button class="icon-btn" id="btn-toggle-sidebar" title="Toggle Scan Sidebar (Focus Mode)" aria-label="Toggle Sidebar">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
+        </button>
+        <div class="brand">
+          <span class="brand-icon">
+            <img src="/static/glassbox_icon.png" alt="" width="24" height="24" />
+          </span>
+          <span class="brand-name" id="app-name">GlassBox Photo</span>
+          <span class="version-badge" id="app-version">v9.12.1</span>
+        </div>
+        <div id="workspace-switcher" class="workspace-switcher" role="tablist" aria-label="Workspace Mode">
+          <button type="button" id="btn-ws-session" class="ws-tab active" role="tab" aria-selected="true" data-help-title="Session Mode" data-help-body="Quickly scan one or more folders to find duplicates, sort photo bursts, or pick your best shots — without adding them to your main Library.">Session</button>
+          <button type="button" id="btn-ws-library" class="ws-tab" role="tab" aria-selected="false" data-help-title="Library Mode" data-help-body="Your permanent photo catalog across all folders and external drives: browse by Year/Month, filter by folders, search by what is in the photo, and organize Albums.">Library</button>
+        </div>
+      </div>
+
+      <nav class="nav-tabs" role="tablist" aria-label="Main Views">
+        <button class="nav-tab active" id="tab-btn-results" data-tab="results" role="tab" aria-selected="true">
+          <span id="tab-label-results">Results</span> <span class="tab-badge" id="badge-results-count">0</span>
+        </button>
+        <button class="nav-tab" data-tab="dashboard" role="tab" aria-selected="false" data-help-title="Dashboard" data-help-body="Overview of storage usage, camera &amp; lens stats, broken files, backup safety (3-2-1), and disk health.">Dashboard</button>
+        <button class="nav-tab" data-tab="vault" role="tab" aria-selected="false" data-help-title="Recovery Vault" data-help-body="Your safety net: removed duplicates are kept here safely instead of being deleted forever, so you can restore any file with one click.">
+          Vault <span class="tab-badge" id="badge-vault-count">0</span>
+        </button>
+      </nav>
+
+      <div class="topbar-right">
+        <div class="header-job-pill hidden" id="header-job-pill" role="status" aria-live="polite" title="Active background job">
+          <span class="header-job-dot" aria-hidden="true"></span>
+          <span class="header-job-label" id="header-job-label">Working&hellip;</span>
+          <button type="button" class="header-job-cancel hidden" id="btn-header-job-cancel" title="Cancel active background job" aria-label="Cancel background job">&times;</button>
+        </div>
+
+        <div class="btn-group">
+          <button class="btn btn-ghost btn-sm" id="btn-undo" disabled title="Undo (Ctrl+Z)">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg>
+            Undo
+          </button>
+          <button class="btn btn-ghost btn-sm" id="btn-redo" disabled title="Redo (Ctrl+Y)">
+            Redo
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 7v6h-6"/><path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3l3 2.7"/></svg>
+          </button>
+        </div>
+
+        <button class="btn-cmd-hint" id="btn-cmd-palette" type="button" title="Open Command Palette (Ctrl+K)" aria-label="Command Palette" data-help-title="Command Palette (Ctrl+K)" data-help-body="Quick launcher for every action, workspace, tool, backup audit, QR pairing, or export — just press Ctrl+K anywhere and type a few letters.">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <kbd>Ctrl+K</kbd>
+        </button>
+
+        <button class="icon-btn mobile-pair-topbar-btn" id="btn-open-mobile-pairing" type="button" title="Pair Phone / Tablet via Offline QR Code (Local Wi-Fi)" aria-label="Pair Phone / Tablet (QR)" data-help-title="Phone / Tablet Pairing (Wi-Fi)" data-help-body="Scan a QR code with your phone on the same Wi-Fi to browse &amp; rate photos on the couch or send photos between PC and phone. Off by default; phones can never delete files.">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+          <span class="mobile-pair-dot hidden" id="mobile-pairing-dot" aria-hidden="true"></span>
+        </button>
+
+        <div class="settings-anchor">
+          <button class="icon-btn" id="btn-settings" title="Settings &amp; Maintenance" aria-label="Settings" aria-haspopup="true" aria-expanded="false">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          </button>
+
+          <div class="settings-popover hidden" id="settings-popover" role="dialog" aria-label="Settings">
+            <div class="settings-popover-header">
+              <span>Settings</span>
+              <button type="button" class="link-btn settings-shortcuts-link" id="btn-open-shortcuts" title="Keyboard Shortcuts (?)">? Shortcuts</button>
+            </div>
+
+            <div class="settings-tabs" id="settings-tabs" role="tablist" aria-label="Settings Categories">
+              <button type="button" class="settings-tab active" data-settings-tab="general" role="tab" aria-selected="true">General</button>
+              <button type="button" class="settings-tab" data-settings-tab="culling" role="tab" aria-selected="false">Culling</button>
+              <button type="button" class="settings-tab" data-settings-tab="catalog" role="tab" aria-selected="false">Catalog</button>
+              <button type="button" class="settings-tab" data-settings-tab="ai" role="tab" aria-selected="false">AI</button>
+              <button type="button" class="settings-tab" data-settings-tab="about" role="tab" aria-selected="false">About</button>
+            </div>
+
+            <div class="settings-tab-pane" data-settings-pane="general" role="tabpanel">
+              <div class="settings-section">
+                <label class="settings-section-title" for="select-default-action">Default Cleanup Action</label>
+                <select class="input-select select-compact settings-select" id="select-default-action">
+                  <option value="trash">Trash (Recycle Bin)</option>
+                  <option value="vault">Recovery Vault</option>
+                  <option value="hardlink">Hardlink (Exact Mode)</option>
+                </select>
+                <div class="settings-hint">Used when pressing <kbd>Delete</kbd> on selected files.</div>
+              </div>
+
+              <div class="settings-section">
+                <div class="settings-section-title">Row Density</div>
+                <div class="segmented-control segmented-sm settings-density-control" id="density-control" title="Row View Density">
+                  <button class="seg-btn active" data-density="comfortable" type="button">Comfortable</button>
+                  <button class="seg-btn" data-density="compact" type="button">Compact</button>
+                </div>
+              </div>
+
+              <div class="settings-section">
+                <div class="settings-section-title">Hash Cache</div>
+                <div class="settings-cache-meta" id="settings-cache-stats">Loading cache stats...</div>
+                <div class="settings-btn-row">
+                  <button class="btn btn-secondary btn-xs" id="btn-cache-prune" type="button">Prune Missing</button>
+                  <button class="btn btn-secondary btn-xs" id="btn-cache-compact" type="button" title="Verify SQLite integrity (quick_check) and shrink database (VACUUM)">Compact &amp; Check</button>
+                  <button class="btn btn-danger-soft btn-xs" id="btn-cache-clear" type="button">Clear Cache</button>
+                </div>
+              </div>
+
+              <div class="settings-section">
+                <div class="settings-section-title">Ignored Sets</div>
+                <div class="settings-inline-row">
+                  <span class="settings-cache-meta" id="settings-ignored-count">0 ignored</span>
+                  <button class="btn btn-secondary btn-xs" id="btn-reset-ignored" type="button" disabled>Reset</button>
+                </div>
+              </div>
+
+              <div class="settings-section hidden" id="settings-explorer-section">
+                <div class="settings-section-title">Windows Explorer</div>
+                <label class="settings-toggle-row" for="toggle-explorer-menu">
+                  <input type="checkbox" id="toggle-explorer-menu" class="file-checkbox" />
+                  <span>Add &lsquo;Scan with GlassBox Photo&rsquo; to folder right-click</span>
+                </label>
+              </div>
+            </div>
+
+            <div class="settings-tab-pane hidden" data-settings-pane="culling" role="tabpanel" hidden>
+              <div class="settings-section">
+                <div class="settings-section-title">Pair Protection &amp; Sidecars</div>
+                <label class="settings-toggle-row" for="toggle-ignore-companion-pairs">
+                  <input type="checkbox" id="toggle-ignore-companion-pairs" class="file-checkbox" />
+                  <span>Ignore RAW+JPEG &amp; Live-Photo pairs</span>
+                </label>
+                <label class="settings-toggle-row" for="toggle-protect-derivatives">
+                  <input type="checkbox" id="toggle-protect-derivatives" class="file-checkbox" />
+                  <span>Protect AI-Enhanced &amp; Derivative Copies (-Enhanced-NR, -HDR, -Pano, .tif/.psd)</span>
+                </label>
+                <label class="settings-toggle-row" for="toggle-sync-xmp">
+                  <input type="checkbox" id="toggle-sync-xmp" class="file-checkbox" />
+                  <span>Sync sidecars (.xmp, .dop, .pp3, .cos)</span>
+                </label>
+                <div class="settings-sidecar-ext-wrap">
+                  <input type="text" class="input-text input-compact settings-sidecar-input" id="input-sidecar-extensions" placeholder=".xmp, .dop, .pp3, .cos" aria-label="Sidecar file extensions" autocomplete="off" spellcheck="false" />
+                </div>
+                <div class="settings-hint">Moves, renames, or vaults matching sidecars automatically.</div>
+              </div>
+
+              <div class="settings-section">
+                <div class="settings-section-title">Earliest-Date Rescue</div>
+                <label class="settings-toggle-row" for="toggle-preserve-date">
+                  <input type="checkbox" id="toggle-preserve-date" class="file-checkbox" />
+                  <span>Preserve earliest file date on kept file</span>
+                </label>
+              </div>
+
+              <div class="settings-section" id="settings-face-culling-section">
+                <div class="settings-section-title">Face &amp; Eye-Focus Culling</div>
+                <label class="settings-toggle-row" for="chk-face-culling-enabled">
+                  <input type="checkbox" id="chk-face-culling-enabled" class="file-checkbox" />
+                  <span>Face &amp; Eye-Focus Culling (ONNX)</span>
+                </label>
+                <div class="settings-inline-row face-culling-status-row">
+                  <span class="settings-cache-meta" id="face-culling-status-text">Checking model&hellip;</span>
+                  <button class="link-btn hidden" id="btn-face-models-shortcut" type="button" title="Open AI Model Manager to download Face Culling ONNX models">Download Model&hellip;</button>
+                </div>
+                <div class="face-ear-slider-wrap">
+                  <div class="slider-header">
+                    <label class="settings-sub-label" for="input-blink-ear-threshold">Blink Threshold (EAR)</label>
+                    <span class="threshold-pill" id="blink-ear-value">0.20</span>
+                  </div>
+                  <input type="range" id="input-blink-ear-threshold" min="0.10" max="0.35" step="0.01" value="0.20" class="range-slider" />
+                  <div class="slider-hints">
+                    <span>Strict (0.10)</span>
+                    <span>Sensitive (0.35)</span>
+                  </div>
+                </div>
+                <div class="settings-hint">Detects closed eyes (blinks) and sharpest eye focus in portrait bursts.</div>
+              </div>
+            </div>
+
+            <div class="settings-tab-pane hidden" data-settings-pane="catalog" role="tabpanel" hidden>
+              <div class="settings-section" id="settings-lightroom-section">
+                <div class="settings-section-title">Photo Catalog Bridge (Read-Only)</div>
+                <div class="segmented-control segmented-sm catalog-provider-control" id="catalog-provider-control" role="radiogroup" aria-label="Photo Catalog Provider">
+                  <button class="seg-btn active" type="button" data-catalog-provider="lightroom" aria-pressed="true">Lightroom</button>
+                  <button class="seg-btn" type="button" data-catalog-provider="darktable" aria-pressed="false">darktable</button>
+                </div>
+                <div class="settings-cache-meta" id="lr-status-text">Not connected</div>
+                <div class="settings-btn-row lr-btn-row">
+                  <button class="btn btn-secondary btn-xs" id="btn-lr-detect" type="button" title="Auto-detect local Lightroom Classic (.lrcat) catalogs">Auto-Detect</button>
+                  <button class="btn btn-secondary btn-xs" id="btn-lr-connect" type="button">Connect .lrcat&hellip;</button>
+                  <button class="btn btn-secondary btn-xs hidden" id="btn-catalog-refresh" type="button" disabled title="Force reload connected catalog (read-only)">&#8635; Refresh</button>
+                  <button class="btn btn-danger-soft btn-xs hidden" id="btn-lr-disconnect" type="button">Disconnect</button>
+                  <button class="btn btn-ghost btn-xs" id="btn-lr-plugin-folder" type="button" title="Open Lightroom Classic companion plugin folder">Plugin Folder</button>
+                  <button class="btn btn-secondary btn-xs hidden" id="btn-install-dt-bridge" type="button" title="Backs up darktable luarc and registers dupfinder_bridge.lua automatically">Install Lua Bridge</button>
+                </div>
+                <div class="lr-detected-list hidden" id="lr-detected-list"></div>
+                <label class="settings-toggle-row" for="chk-catalog-edited-previews" title="Read-only: display developed JPEG previews from darktable mipmaps or Lightroom Previews.lrdata for catalog-edited photos (originals untouched; Eye 1:1 crop uses original geometry)">
+                  <input type="checkbox" id="chk-catalog-edited-previews" class="file-checkbox" checked />
+                  <span>Show edited catalog previews (LR / darktable cache)</span>
+                </label>
+                <div class="settings-hint hidden" id="catalog-preview-cache-hint"></div>
+              </div>
+
+              <div class="settings-section" id="settings-autotag-section">
+                <div class="settings-section-title">Zero-Clutter Auto-Tagging</div>
+                <div class="settings-autotag-grid">
+                  <div class="settings-autotag-field">
+                    <label class="settings-sub-label" for="select-xmp-naming">XMP Sidecar Naming</label>
+                    <select class="input-select select-compact settings-select" id="select-xmp-naming">
+                      <option value="filename">IMG_1234.JPG.xmp (darktable)</option>
+                      <option value="stem">IMG_1234.xmp (Adobe/LR)</option>
+                    </select>
+                  </div>
+                  <div class="settings-autotag-row">
+                    <div class="settings-autotag-field">
+                      <label class="settings-sub-label" for="select-autotag-lang">Tag Language</label>
+                      <select class="input-select select-compact settings-select" id="select-autotag-lang">
+                        <option value="en">English (EN)</option>
+                        <option value="de">Deutsch (DE)</option>
+                      </select>
+                    </div>
+                    <div class="settings-autotag-field settings-autotag-max-field">
+                      <label class="settings-sub-label" for="input-autotag-max">Max Tags / Photo</label>
+                      <input type="number" class="input-text input-compact" id="input-autotag-max" min="1" max="15" step="1" value="5" />
+                    </div>
+                  </div>
+                </div>
+                <label class="settings-toggle-row" for="chk-autotag-season">
+                  <input type="checkbox" id="chk-autotag-season" class="file-checkbox" />
+                  <span>Include Season Tag (EXIF)</span>
+                </label>
+                <label class="settings-toggle-row" for="chk-autotag-location">
+                  <input type="checkbox" id="chk-autotag-location" class="file-checkbox" checked />
+                  <span>Include Offline GPS Location Tag</span>
+                </label>
+                <label class="settings-toggle-row" for="chk-autotag-people">
+                  <input type="checkbox" id="chk-autotag-people" class="file-checkbox" checked />
+                  <span>Include Named Person Tag (<code>dupfinder|person|Name</code>)</span>
+                </label>
+                <div class="settings-hint">Non-destructive: writes only after your review in the Auto-Tag modal.</div>
+              </div>
+            </div>
+
+            <div class="settings-tab-pane settings-ai-pane hidden" data-settings-pane="ai" role="tabpanel" hidden>
+              <!-- 1. Core Vision & Compute -->
+              <div class="settings-section settings-ai-card">
+                <div class="settings-ai-card-head">
+                  <label class="settings-section-title" for="select-ai-model">Vision &amp; Compute</label>
+                  <span class="compute-badge compute-badge-cpu" id="badge-compute-provider" title="Available providers: CPU">CPU</span>
+                </div>
+                <select class="input-select select-compact settings-select" id="select-ai-model" title="Active ONNX vision embedding model">
+                  <option value="">Loading models...</option>
+                </select>
+                <div class="settings-ai-inline-row">
+                  <select class="input-select select-compact settings-compute-select" id="select-compute-device" aria-label="Compute Device" title="Execution device for ONNX inference">
+                    <option value="auto">Auto (GPU / CPU)</option>
+                    <option value="cpu">CPU Only</option>
+                  </select>
+                  <button class="btn btn-secondary btn-xs settings-ai-inline-btn" id="btn-open-model-manager" type="button" title="Manage ONNX models, Semantic Encoder (CLIP / SigLIP 2) &amp; Offline OCR">AI Models&hellip;</button>
+                </div>
+                <div class="settings-hint settings-ai-meta-line" id="settings-ai-providers">ONNX Runtime vision encoder</div>
+              </div>
+
+              <!-- 2. Local VLM Co-Pilot (Compact Summary + Direct Launch) -->
+              <div class="settings-section settings-ai-card vlm-settings-summary-card" id="settings-vlm-panel">
+                <div class="settings-ai-card-head">
+                  <span class="settings-section-title">Local VLM Co-Pilot</span>
+                  <span class="selection-pill" id="settings-vlm-status-pill">Local 127.0.0.1</span>
+                </div>
+                <div class="settings-ai-vlm-row">
+                  <div class="settings-hint settings-ai-vlm-hint" id="settings-vlm-summary-hint">Optional local Vision-LLM (<code>127.0.0.1</code>) for captions, compare &amp; filters.</div>
+                  <button class="btn btn-primary btn-xs settings-ai-inline-btn" id="btn-open-vlm-manager" type="button" title="Configure Ollama / llama.cpp and download local Vision-LLMs">VLM Setup&hellip;</button>
+                </div>
+              </div>
+
+              <!-- 3. Face Identity (Collapsible Accordion) -->
+              <details class="settings-section settings-ai-accordion" id="face-settings-accordion">
+                <summary class="settings-ai-summary">
+                  <span class="settings-section-title">Face Identity (People)</span>
+                  <span class="settings-ai-summary-right">
+                    <span class="selection-pill" id="face-identity-status-pill">Off</span>
+                    <svg class="settings-ai-chevron" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+                  </span>
+                </summary>
+                <div class="settings-ai-accordion-body">
+                  <label class="settings-toggle-row" for="toggle-face-identity">
+                    <input type="checkbox" id="toggle-face-identity" class="file-checkbox" />
+                    <span>Enable local Face Clustering (SFace)</span>
+                  </label>
+                  <div class="settings-ai-slider-row">
+                    <label class="settings-sub-label" for="slider-face-cluster-threshold">Cluster Similarity</label>
+                    <input type="range" id="slider-face-cluster-threshold" min="0.30" max="0.70" step="0.02" value="0.42" />
+                    <span class="settings-range-val" id="label-face-cluster-threshold">0.42</span>
+                  </div>
+                  <div class="settings-ai-actions">
+                    <button class="btn btn-secondary btn-xs" id="btn-open-people-manager" type="button" title="Cluster, rename, merge, and mark Priority Persons">People Manager&hellip;</button>
+                    <button class="btn btn-danger-soft btn-xs" id="btn-settings-clear-people" type="button" title="Delete all locally stored person labels and face embeddings">Clear Data</button>
+                  </div>
+                </div>
+              </details>
+
+              <!-- 4. Personal Taste ("Cull like Me") (Collapsible Accordion) -->
+              <details class="settings-section settings-ai-accordion taste-settings-card" id="taste-settings-card">
+                <summary class="settings-ai-summary">
+                  <span class="settings-section-title">Personal Taste (&ldquo;Cull like Me&rdquo;)</span>
+                  <span class="settings-ai-summary-right">
+                    <span class="selection-pill" id="taste-status-pill">Not trained</span>
+                    <svg class="settings-ai-chevron" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+                  </span>
+                </summary>
+                <div class="settings-ai-accordion-body">
+                  <div class="settings-hint">Learns locally from catalog picks, 4&#9733;&ndash;5&#9733; ratings &amp; rejects (separate from Sharpness &amp; Aesthetic).</div>
+                  <div class="taste-details-box hidden" id="taste-details-box"></div>
+                  <label class="settings-toggle-row" for="chk-taste-bg-fallback" title="Use unrated, blink, or blurry photos as negative background examples when fewer than 15 explicit rejects exist">
+                    <input type="checkbox" id="chk-taste-bg-fallback" class="file-checkbox" checked />
+                    <span>Auto-fill negatives if &lt;15 rejects exist</span>
+                  </label>
+                  <div class="settings-ai-actions">
+                    <button class="btn btn-primary btn-xs" id="btn-taste-train" type="button" title="Train Personal Taste regression locally from your catalog picks &amp; star ratings">Train Taste Model</button>
+                    <button class="btn btn-danger-soft btn-xs" id="btn-taste-reset" type="button" disabled title="Delete local Personal Taste profile">Reset</button>
+                  </div>
+                </div>
+              </details>
+            </div>
+
+            <div class="settings-tab-pane hidden" data-settings-pane="about" role="tabpanel" hidden>
+              <div class="settings-section">
+                <div class="settings-about-brand">
+                  <span class="settings-section-title">GlassBox Photo</span>
+                  <span class="version-badge" id="settings-about-version">v9.12.1</span>
+                </div>
+                <div class="settings-hint">Local AI-powered duplicate photo, video &amp; audio finder with Recovery Vault and Lightroom / darktable sync.</div>
+              </div>
+              <div class="settings-section">
+                <label class="settings-toggle-row" for="chk-verbose-logging" title="Enable detailed DEBUG logging at runtime for troubleshooting">
+                  <input type="checkbox" id="chk-verbose-logging" class="file-checkbox" />
+                  <span>Verbose Debug Logging</span>
+                </label>
+              </div>
+              <div class="settings-popover-footer">
+                <button class="btn btn-secondary btn-xs" id="btn-copy-diagnostics" type="button" title="Copy system &amp; engine diagnostics to clipboard">Copy Diagnostics</button>
+                <button class="btn btn-secondary btn-xs" id="btn-export-diagnostics" type="button" title="Download full anonymized diagnostics bundle (.txt)">Export Bundle</button>
+                <button class="btn btn-secondary btn-xs" id="btn-open-about" type="button" title="About GlassBox Photo &amp; Third-Party Licenses">About &amp; Licenses</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <button class="icon-btn help-hints-toggle-btn is-active" id="btn-toggle-help-hints" type="button" aria-pressed="true" title="Show / Hide Interactive Help Hints" aria-label="Toggle Help Hints">?</button>
+        <button class="icon-btn" id="btn-theme-toggle" title="Toggle Dark / Light Theme" aria-label="Toggle Theme">
+          <svg id="icon-sun" class="hidden" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+          <svg id="icon-moon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Workspace Body -->
+    <div class="workspace" id="workspace">
+      <!-- Collapsible Left Scan Sidebar -->
+      <aside class="sidebar" id="sidebar">
+        <div class="sidebar-scroll">
+          <!-- Scan Profiles (Collapsible Presets) -->
+          <section class="panel-section">
+            <details class="filters-accordion sidebar-presets-accordion">
+              <summary class="section-header accordion-summary">
+                <h2>Presets</h2>
+                <svg class="chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+              </summary>
+              <div class="filters-body">
+                <div class="profile-bar">
+                  <select class="input-select select-compact profile-select" id="select-profile" title="Load Scan Profile">
+                    <option value="">Load profile...</option>
+                  </select>
+                  <button class="btn btn-secondary btn-xs" id="btn-load-profile" disabled title="Load selected profile">Load</button>
+                  <button class="icon-btn icon-btn-sm" id="btn-delete-profile" disabled title="Delete selected profile" aria-label="Delete Profile">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>
+                  </button>
+                </div>
+                <div class="profile-bar">
+                  <input type="text" class="input-text input-compact" id="input-profile-name" placeholder="Profile name..." autocomplete="off" />
+                  <button class="btn btn-secondary btn-xs" id="btn-save-profile" title="Save current settings as profile">Save</button>
+                </div>
+              </div>
+            </details>
+          </section>
+
+          <!-- Scan Folders -->
+          <section class="panel-section">
+            <div class="section-header">
+              <h2>Scan Folders</h2>
+              <div class="section-header-actions">
+                <button class="link-btn link-btn-accent" id="btn-open-import-check" type="button" title="Compare a new import folder against a protected master archive" data-help-title="Import Check (New Card / Folder)" data-help-body="Checks a new camera card or folder against your archive to see which photos you already imported — your existing archive is never changed.">Import Check</button>
+                <button class="link-btn" id="btn-clear-folders" title="Clear all folders">Clear</button>
+              </div>
+            </div>
+            <div class="folder-list" id="folder-list">
+              <div class="folder-empty">No folders selected yet.</div>
+            </div>
+            <div class="folder-btn-row-wrap">
+              <div class="folder-btn-row">
+                <button class="btn btn-secondary folder-add-main" id="btn-add-folder" type="button">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><line x1="12" y1="11" x2="12" y2="17"/><line x1="9" y1="14" x2="15" y2="14"/></svg>
+                  + Add Folder
+                </button>
+                <button class="btn btn-secondary folder-paste-toggle" id="btn-toggle-paste-folder" type="button" aria-expanded="false" title="Paste one or more folder paths">
+                  Paste
+                </button>
+                <button class="btn btn-secondary folder-recent-toggle" id="btn-recent-folders" type="button" aria-haspopup="true" aria-expanded="false" title="Recently scanned folders">
+                  Recent &#9662;
+                </button>
+              </div>
+              <div class="recent-folders-popover hidden" id="recent-folders-popover" role="menu" aria-label="Recent Folders">
+                <div class="recent-folders-list" id="recent-folders-list">
+                  <div class="recent-folders-empty">No recent folders yet.</div>
+                </div>
+                <div class="recent-folders-footer">
+                  <button type="button" class="link-btn recent-clear-btn" id="btn-clear-recent-folders" disabled>Clear History</button>
+                </div>
+              </div>
+            </div>
+            <div class="paste-folder-box hidden" id="paste-folder-box">
+              <textarea class="input-text paste-folder-input" id="input-paste-folder" rows="2" placeholder="Paste folder path(s), one per line..." spellcheck="false"></textarea>
+              <div class="paste-folder-actions">
+                <span class="paste-folder-hint"><kbd>Enter</kbd> to add &middot; <kbd>Shift</kbd>+<kbd>Enter</kbd> newline</span>
+                <button class="btn btn-primary btn-xs" id="btn-submit-paste-folder" type="button">Add</button>
+              </div>
+            </div>
+          </section>
+
+          <!-- Scan Mode -->
+          <section class="panel-section">
+            <div class="section-header">
+              <h2>Scan Mode</h2>
+            </div>
+            <div class="scan-mode-groups" id="scan-mode-control" role="radiogroup" aria-label="Scan Mode">
+              <div class="scan-mode-group">
+                <span class="scan-mode-group-label">Duplicates</span>
+                <div class="segmented-control scan-mode-row scan-mode-row-duplicates">
+                  <button class="seg-btn active" data-mode="similar" type="button">Similar</button>
+                  <button class="seg-btn" data-mode="exact" type="button">Exact</button>
+                  <button class="seg-btn" data-mode="videos" type="button">Videos</button>
+                  <button class="seg-btn" data-mode="audio" type="button">Audio</button>
+                  <button class="seg-btn" data-mode="empty" type="button">Empty</button>
+                </div>
+              </div>
+              <div class="scan-mode-group">
+                <span class="scan-mode-group-label">Search</span>
+                <div class="segmented-control scan-mode-row scan-mode-row-search">
+                  <button class="seg-btn" id="mode-btn-all-photos" data-mode="all_photos" type="button" title="Browse all photos in selected folders without duplicate filtering (for Auto-Tagging, People &amp; Gear Analytics)">All Photos</button>
+                  <button class="seg-btn" data-mode="reverse" type="button" title="Find images visually similar to one reference image">Reverse</button>
+                  <button class="seg-btn" data-mode="keywords" type="button" title="Hybrid search across People, XMP Tags &amp; CLIP (e.g. Emma +Strand -Menschen)">Keywords</button>
+                  <button class="seg-btn" id="mode-btn-highlights" data-mode="highlights" type="button" title="Pick the Best N diverse, high-quality highlight photos">Highlights</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- AI Keyword Search Box -->
+            <div class="keyword-search-box hidden" id="keyword-search-box">
+              <label class="field-label" for="input-keyword-query">Search Keywords</label>
+              <input type="text" class="input-text input-compact" id="input-keyword-query" placeholder="e.g. Emma +Strand -Menschen, Hochzeit, Hund +Schnee" autocomplete="off" spellcheck="false" />
+              <div class="keyword-parsed-chips hidden" id="keyword-parsed-chips" aria-live="polite"></div>
+              <div class="keyword-quick-chips" id="keyword-quick-chips" role="group" aria-label="Example keywords">
+                <button type="button" class="keyword-chip" data-keyword-chip="Strand">Strand</button>
+                <button type="button" class="keyword-chip" data-keyword-chip="Sonnenuntergang">Sonnenuntergang</button>
+                <button type="button" class="keyword-chip" data-keyword-chip="Hund">Hund</button>
+                <button type="button" class="keyword-chip" data-keyword-chip="Familie">Familie</button>
+                <button type="button" class="keyword-chip" data-keyword-chip="Auto">Auto</button>
+                <button type="button" class="keyword-chip" data-keyword-chip="Essen">Essen</button>
+              </div>
+              <div class="keyword-sensitivity-wrap">
+                <span class="field-label">Sensitivity</span>
+                <div class="segmented-control keyword-sensitivity-control" id="keyword-sensitivity-control" role="radiogroup" aria-label="Keyword Search Sensitivity">
+                  <button class="seg-btn" data-sensitivity="strict" type="button" aria-pressed="false">Strict</button>
+                  <button class="seg-btn active" data-sensitivity="balanced" type="button" aria-pressed="true">Balanced</button>
+                  <button class="seg-btn" data-sensitivity="broad" type="button" aria-pressed="false">Broad</button>
+                </div>
+              </div>
+              <div class="keyword-search-hint">CLIP ViT-B/32 &middot; EN + DE &middot; Instant after 1st index</div>
+            </div>
+
+            <!-- Reverse Image Search Reference Picker -->
+            <div class="reverse-query-box hidden" id="reverse-query-box">
+              <div class="reverse-query-preview-row">
+                <div class="reverse-query-thumb-wrap">
+                  <img class="reverse-query-thumb hidden" id="reverse-query-thumb" alt="Reference image preview" />
+                  <span class="reverse-query-placeholder" id="reverse-query-placeholder" aria-hidden="true">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+                  </span>
+                </div>
+                <div class="reverse-query-meta">
+                  <span class="reverse-query-label">Reference Image</span>
+                  <span class="reverse-query-name" id="reverse-query-name" title="">No image selected</span>
+                </div>
+              </div>
+              <div class="reverse-query-controls">
+                <button class="btn btn-secondary btn-xs reverse-pick-btn" id="btn-pick-query-image" type="button">Choose Image&hellip;</button>
+                <input type="text" class="input-text input-compact reverse-path-input" id="input-query-image-path" placeholder="Paste image path + Enter" autocomplete="off" spellcheck="false" />
+              </div>
+            </div>
+
+            <!-- Similar Options -->
+            <div class="mode-options" id="options-similar">
+              <label class="field-label" for="select-similar-algo">Visual Hash Algorithm</label>
+              <select class="input-select" id="select-similar-algo">
+                <option value="dHash" selected>dHash (Fast, Recommended)</option>
+                <option value="pHash">pHash (Perceptual, Accurate)</option>
+                <option value="wHash">wHash (Wavelet)</option>
+                <option value="aHash">aHash (Average)</option>
+                <option value="AI-Embedding">AI Embedding (ONNX / Visual)</option>
+              </select>
+
+              <div class="ai-model-inline hidden" id="ai-model-inline-info">
+                <span class="ai-model-inline-text"><strong id="ai-model-active-label">Default</strong></span>
+                <span class="compute-badge compute-badge-xs compute-badge-cpu" id="ai-model-compute-badge" title="AI Compute Device">CPU</span>
+                <button class="link-btn ai-model-switch-btn" id="btn-open-ai-settings" type="button" title="Switch AI Vision Model in Settings">Change</button>
+              </div>
+
+              <div class="slider-header">
+                <label class="field-label" for="input-threshold">Hamming Threshold</label>
+                <span class="threshold-pill" id="threshold-value">5</span>
+              </div>
+              <input type="range" id="input-threshold" min="0" max="20" step="1" value="5" class="range-slider" />
+              <div class="slider-hints">
+                <span>Strict (0)</span>
+                <span>Lenient (20)</span>
+              </div>
+
+              <label class="burst-toggle-row" for="input-burst-mode" title="Group consecutive photos taken within 3 seconds (EXIF timestamp)">
+                <input type="checkbox" id="input-burst-mode" class="file-checkbox" />
+                <span>Group Burst Shots (&le; 3s EXIF)</span>
+              </label>
+            </div>
+
+            <!-- Exact Options -->
+            <div class="mode-options hidden" id="options-exact">
+              <label class="field-label" for="select-exact-algo">Exact Hash Algorithm</label>
+              <select class="input-select" id="select-exact-algo">
+                <option value="xxHash" selected>xxHash (Ultra Fast)</option>
+                <option value="SHA-256">SHA-256 (Cryptographic)</option>
+                <option value="MD5">MD5 (Legacy Fast)</option>
+              </select>
+            </div>
+
+            <!-- Video Options -->
+            <div class="mode-options hidden" id="options-videos">
+              <div class="video-backend-info">
+                <span>Video Engine</span>
+                <span class="pill pill-video" id="video-backend-badge">Detecting...</span>
+              </div>
+              <div class="slider-header">
+                <label class="field-label" for="input-video-threshold">Video Similarity Threshold</label>
+                <span class="threshold-pill" id="video-threshold-value">10</span>
+              </div>
+              <input type="range" id="input-video-threshold" min="0" max="20" step="1" value="10" class="range-slider" />
+              <div class="slider-hints">
+                <span>Strict (0)</span>
+                <span>Lenient (20)</span>
+              </div>
+            </div>
+
+            <!-- Audio Options -->
+            <div class="mode-options hidden" id="options-audio">
+              <div class="video-backend-info">
+                <span>Audio Engine</span>
+                <span class="pill pill-audio" id="audio-backend-badge">Detecting...</span>
+              </div>
+              <div class="slider-header">
+                <label class="field-label" for="input-audio-threshold">Audio Similarity Threshold</label>
+                <span class="threshold-pill" id="audio-threshold-value">8</span>
+              </div>
+              <input type="range" id="input-audio-threshold" min="0" max="20" step="1" value="8" class="range-slider" />
+              <div class="slider-hints">
+                <span>Strict (0)</span>
+                <span>Lenient (20)</span>
+              </div>
+            </div>
+
+            <!-- Highlights (Best N) Options -->
+            <div class="mode-options hidden" id="options-highlights">
+              <div class="slider-header">
+                <label class="field-label" for="input-highlight-count">Target Count (N)</label>
+                <span class="threshold-pill" id="highlight-count-value">25</span>
+              </div>
+              <input type="range" id="input-highlight-count" min="5" max="200" step="5" value="25" class="range-slider" />
+              <div class="slider-hints">
+                <span>5</span>
+                <span>200</span>
+              </div>
+
+              <div class="slider-header">
+                <label class="field-label" for="input-highlight-diversity">Scene Diversity</label>
+                <span class="threshold-pill" id="highlight-diversity-value">50%</span>
+              </div>
+              <input type="range" id="input-highlight-diversity" min="0.0" max="1.0" step="0.05" value="0.50" class="range-slider" />
+              <div class="slider-hints">
+                <span>Quality</span>
+                <span>Variety</span>
+              </div>
+
+              <label class="burst-toggle-row" for="chk-highlight-exclude-blinks" title="Skip photos where closed eyes are detected">
+                <input type="checkbox" id="chk-highlight-exclude-blinks" class="file-checkbox" checked />
+                <span>Exclude Blinks (Eyes Closed)</span>
+              </label>
+              <label class="burst-toggle-row" for="chk-highlight-exclude-blurry" title="Skip soft or out-of-focus photos">
+                <input type="checkbox" id="chk-highlight-exclude-blurry" class="file-checkbox" checked />
+                <span>Exclude Blurry Shots</span>
+              </label>
+              <label class="burst-toggle-row" for="chk-highlight-exclude-documents" title="Skip scanned documents, receipts, whiteboards, and screenshots">
+                <input type="checkbox" id="chk-highlight-exclude-documents" class="file-checkbox" checked />
+                <span>Exclude Documents &amp; Screenshots</span>
+              </label>
+            </div>
+          </section>
+
+          <!-- Optional Filters -->
+          <section class="panel-section">
+            <details class="filters-accordion">
+              <summary class="section-header accordion-summary">
+                <h2>Filters (Optional)</h2>
+                <svg class="chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+              </summary>
+              <div class="filters-body">
+                <label class="field-label" for="input-file-types">File Extensions</label>
+                <input type="text" class="input-text" id="input-file-types" placeholder="e.g. .jpg .png .webp" />
+
+                <div class="field-row">
+                  <div>
+                    <label class="field-label" for="input-min-size">Min Size</label>
+                    <input type="text" class="input-text" id="input-min-size" placeholder="e.g. 100KB" />
+                  </div>
+                  <div>
+                    <label class="field-label" for="input-max-size">Max Size</label>
+                    <input type="text" class="input-text" id="input-max-size" placeholder="e.g. 500MB" />
+                  </div>
+                </div>
+
+                <label class="field-label" for="input-min-date">Modified After</label>
+                <input type="date" class="input-text" id="input-min-date" />
+
+                <label class="field-label" for="input-exclude-patterns">Exclude Patterns</label>
+                <input type="text" class="input-text" id="input-exclude-patterns" placeholder="e.g. node_modules, .git, Thumbs.db, Backup*" />
+              </div>
+            </details>
+          </section>
+        </div>
+
+        <!-- Sticky Scan CTA & Live Progress -->
+        <div class="sidebar-footer">
+          <div class="scan-progress-box" id="scan-progress-box">
+            <div class="progress-meta">
+              <span class="progress-status" id="scan-status-text">Ready to scan</span>
+              <span class="progress-pct" id="scan-progress-pct">0%</span>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill" id="scan-progress-fill" style="width: 0%"></div>
+            </div>
+          </div>
+          <button class="btn btn-primary btn-lg btn-full" id="btn-start-scan">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+            Start Scan
+          </button>
+          <button class="btn btn-danger btn-lg btn-full hidden" id="btn-cancel-scan">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+            Cancel Scan
+          </button>
+        </div>
+      </aside>
+
+      <!-- Center Main Stage -->
+      <main class="main-stage">
+        <!-- RESULTS TAB -->
+        <section class="tab-panel active" id="panel-results">
+          <!-- Sticky Action & Filter Toolbar -->
+          <div class="results-toolbar">
+            <div class="toolbar-row">
+              <div class="toolbar-group">
+                <select class="input-select select-compact" id="select-smart-select" title="Smart Select">
+                  <option value="">Smart Select...</option>
+                  <option value="best_quality">Keep Best Quality</option>
+                  <option value="highest_res">Keep Highest Res</option>
+                  <option value="oldest">Keep Oldest</option>
+                  <option value="newest">Keep Newest</option>
+                  <option value="shortest_path">Keep Shortest Path</option>
+                  <option value="unprotected_dupes">Select Unprotected Dupes</option>
+                  <option value="blurry">Select Blurry Photos</option>
+                  <option value="blinks" id="btn-smart-select-blinks" data-smart-select="blinks">Select Blinks (Eyes Closed)</option>
+                  <option value="clutter" id="opt-smart-select-clutter">Select All Clutter (Screenshots / Docs / Memes)</option>
+                  <option value="bad_shots" id="opt-smart-select-bad-shots">Select Bad Shots (Blurry / Blinks / Exposure)</option>
+                  <option value="best_portraits" id="opt-smart-select-best-portraits">Select Best Portraits (Sharp + Eye Contact + Smile)</option>
+                  <option value="deselect">Deselect All</option>
+                </select>
+                <span class="selection-pill" id="selection-count-pill">0 selected</span>
+              </div>
+
+              <div class="toolbar-group" id="file-action-buttons">
+                <button class="btn btn-primary btn-sm" id="btn-review-mode" disabled title="Open Fullscreen Smart Review Triage" data-help-title="Fullscreen Review" data-help-body="View one photo large to check sharpness (E zooms straight to eyes), give 1★–5★ stars or color labels, and edit tags (T).">
+                  Review Mode
+                </button>
+                <button class="btn btn-secondary btn-sm" id="btn-survey-mode" disabled title="Knockout Survey View (4–9 tiles, Eye-Jump, Pop-Out)" data-help-title="Knockout Survey (Pick the Winner)" data-help-body="Compare up to 9 photos side by side and eliminate the weaker ones (press X) until your favorite wins. Right-click any tile for quick actions or pop it out to a 2nd monitor.">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+                  Survey
+                </button>
+                <button class="btn btn-secondary btn-sm" id="btn-open-in-library" disabled title="Open current Session folder(s) in Persistent Library Mode (indexes automatically if needed)" data-help-title="Check in Library" data-help-body="Opens your current Session folder(s) directly in Library Mode (registers &amp; syncs automatically if not yet indexed) for Timeline, AI Search, and Albums.">
+                  Check in Library
+                </button>
+                <button class="btn btn-accent-soft btn-sm" id="btn-auto-tag" disabled title="Zero-Clutter AI Auto-Tagging (review &amp; approve before writing .xmp / Bridge)" data-help-title="AI Auto-Tagging" data-help-body="Automatically suggests keywords for your photos offline. You review and approve every tag before anything is saved — your original photos stay untouched.">
+                  Auto-Tag
+                </button>
+                <button class="btn btn-secondary btn-sm hidden" id="btn-send-lightroom" disabled title="Export selected photos as Reject flags for Lightroom Classic" data-help-title="Send to Lightroom / darktable" data-help-body="Exports your picks, rejects, colors, and tags so you can import them into Lightroom Classic or darktable with one click — without ever modifying your catalog directly.">
+                  Send to LR
+                </button>
+                <span class="toolbar-divider" aria-hidden="true"></span>
+                <button class="btn btn-danger-soft btn-sm" id="btn-action-trash" disabled title="Move selected to Trash (Delete)">
+                  Trash
+                </button>
+                <button class="btn btn-secondary btn-sm" id="btn-action-quarantine" disabled title="Move selected to Quarantine folder">
+                  Quarantine
+                </button>
+                <button class="btn btn-secondary btn-sm" id="btn-action-vault" disabled title="Move selected to Recovery Vault" data-help-title="Move to Recovery Vault" data-help-body="Safely moves selected duplicates out of your folders into the local Vault — nothing is deleted permanently and you can restore any file with one click.">
+                  Vault
+                </button>
+                <button class="btn btn-accent-soft btn-sm hidden" id="btn-action-hardlink" disabled title="Replace selected exact duplicates with NTFS hardlinks (keeps all paths, saves space, Undo supported)" data-help-title="Save Space Without Removing Paths" data-help-body="Merges identical copies on the same drive so they only take up space once, while the file still stays visible in every folder (undoable with Ctrl+Z).">
+                  Hardlink
+                </button>
+                <select class="input-select select-compact" id="select-export" title="Export &amp; More Actions">
+                  <option value="">Export / More...</option>
+                  <option value="people_manager">People Manager&hellip;</option>
+                  <option value="ocr_doc_dups">Find Duplicate Documents (OCR)&hellip;</option>
+                  <option value="copy_selected">Copy Selected to Folder&hellip;</option>
+                  <option value="batch_rename">Batch Rename Selected&hellip;</option>
+                  <option value="gallery_export">Export HTML Gallery / Contact Sheet&hellip;</option>
+                  <option value="html">HTML Report</option>
+                  <option value="csv">CSV Spreadsheet</option>
+                  <option value="json">JSON Data</option>
+                  <option value="consolidate">Consolidate Best to Folder&hellip;</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="result-filter-chips hidden" id="result-filter-chips" role="group" aria-label="Result Filters">
+              <button type="button" class="rf-chip active" id="chip-filter-all" data-result-filter="all" aria-pressed="true">All</button>
+              <div class="culling-menu-wrap hidden" id="culling-menu-wrap">
+                <button type="button" class="rf-chip rf-chip-culling-trigger" id="btn-culling-menu" aria-haspopup="true" aria-expanded="false">Culling &#9662;</button>
+                <div class="culling-dropdown hidden" id="culling-dropdown" role="menu" aria-label="Smart Culling Filters">
+                  <button type="button" class="rf-chip rf-chip-blinks hidden" id="chip-filter-blinks" data-result-filter="blinks" aria-pressed="false" role="menuitem">Blinks (0)</button>
+                  <button type="button" class="rf-chip rf-chip-blurry hidden" id="chip-filter-blurry" data-result-filter="blurry" aria-pressed="false" role="menuitem">Blurry (0)</button>
+                  <button type="button" class="rf-chip rf-chip-smiling hidden" id="chip-filter-smiling" data-result-filter="smiling" aria-pressed="false" role="menuitem">Smiling (0)</button>
+                  <button type="button" class="rf-chip rf-chip-eye-contact hidden" id="chip-filter-eye-contact" data-result-filter="eye_contact" aria-pressed="false" role="menuitem">Eye Contact (0)</button>
+                  <button type="button" class="rf-chip rf-chip-talking hidden" id="chip-filter-talking" data-result-filter="talking" aria-pressed="false" role="menuitem">Talking (0)</button>
+                  <button type="button" class="rf-chip rf-chip-exposure hidden" id="chip-filter-exposure" data-result-filter="exposure" aria-pressed="false" role="menuitem">Exposure (0)</button>
+                  <button type="button" class="rf-chip rf-chip-tilted hidden" id="chip-filter-tilted" data-result-filter="tilted" aria-pressed="false" role="menuitem">Tilted (0)</button>
+                  <button type="button" class="rf-chip rf-chip-clutter hidden" id="chip-filter-clutter" data-result-filter="clutter" aria-pressed="false" role="menuitem">Clutter (0)</button>
+                </div>
+              </div>
+              <button type="button" class="rf-chip rf-chip-catalog hidden" id="chip-filter-catalog" data-result-filter="catalog" aria-pressed="false">Catalog (0)</button>
+              <button type="button" class="rf-chip rf-chip-person hidden" id="chip-filter-person" title="Click to clear person filter" aria-pressed="true">Person &times;</button>
+              <button type="button" class="rf-chip rf-chip-gear hidden" id="chip-filter-gear" title="Click to clear gear filter" aria-pressed="true">Gear &times;</button>
+              <span class="rf-chip-divider hidden" id="rf-chip-divider" aria-hidden="true"></span>
+              <button type="button" class="rf-chip qf-chip hidden" data-quick-filter="selected" id="qf-chip-selected" aria-pressed="false">Selected (0)</button>
+              <button type="button" class="rf-chip qf-chip hidden" data-quick-filter="bursts" id="qf-chip-bursts" aria-pressed="false">Bursts</button>
+              <button type="button" class="rf-chip rf-chip-clutter-action hidden" id="btn-detect-clutter" title="Run local OpenCLIP clutter detection (screenshots, documents, memes, pocket shots, motion blur)">Detect Clutter (CLIP)</button>
+            </div>
+
+            <div class="toolbar-row toolbar-search-row">
+              <div class="search-box">
+                <svg class="search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                <input type="text" class="search-input" id="input-search" placeholder="Filter by file name, folder, or #tag..." autocomplete="off" />
+                <button class="search-clear hidden" id="btn-clear-search" title="Clear filter">&times;</button>
+              </div>
+
+              <div class="toolbar-group">
+                <div class="segmented-control segmented-sm" id="view-mode-control" role="radiogroup" aria-label="Results View Mode" title="Switch between List and Thumbnail Grid view">
+                  <button class="seg-btn active" data-view="list" type="button" aria-pressed="true">List</button>
+                  <button class="seg-btn" data-view="grid" type="button" aria-pressed="false">Grid</button>
+                </div>
+                <select class="input-select select-compact" id="select-sort" title="Sort Duplicate Sets">
+                  <option value="default">Sort: Default</option>
+                  <option value="savings">Sort: Largest Savings</option>
+                  <option value="count">Sort: Most Files</option>
+                  <option value="similarity">Sort: Highest Similarity</option>
+                </select>
+                <span class="results-summary-text" id="results-summary-text">0 sets</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Slim Live Action Progress Bar (Zero-Clutter: hidden when idle) -->
+          <div class="action-progress-bar hidden" id="action-progress-bar" role="status" aria-live="polite">
+            <div class="action-progress-meta">
+              <span class="action-progress-text" id="action-progress-text">Moving files&hellip;</span>
+              <span class="action-progress-file" id="action-progress-file"></span>
+            </div>
+            <div class="action-progress-track">
+              <div class="action-progress-fill" id="action-progress-fill" style="width: 0%"></div>
+            </div>
+          </div>
+
+          <!-- Session Restore Banner -->
+          <div class="session-banner hidden" id="session-banner">
+            <span class="session-banner-text" id="session-banner-text">Previous session available</span>
+            <div class="toolbar-group">
+              <button class="btn btn-primary btn-xs" id="btn-restore-session">Restore Session</button>
+              <button class="btn btn-ghost btn-xs" id="btn-dismiss-session">Dismiss</button>
+            </div>
+          </div>
+
+          <!-- Scrollable Virtualized Results Content -->
+          <div class="results-scroll" id="results-list" tabindex="0">
+            <div class="empty-state empty-state-quickstart" id="results-empty">
+              <div class="empty-state-icon">
+                <svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+              </div>
+              <h3>Ready to Find Duplicates</h3>
+              <p>Add one or more folders to scan for exact, visually similar, burst, video, or audio duplicates.</p>
+              <div class="quickstart-actions">
+                <button type="button" class="btn btn-primary btn-sm" id="btn-empty-add-folder">+ Add Folder</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-empty-import-check">Import Check</button>
+                <button type="button" class="btn btn-secondary btn-sm hidden" id="btn-empty-load-profile">Load Profile</button>
+                <button type="button" class="btn btn-secondary btn-sm hidden" id="btn-empty-restore-session">Restore Session</button>
+              </div>
+              <div class="quickstart-engines">MobileNetV2 &middot; DINOv2 &middot; CLIP &middot; HEIC/RAW &middot; Video &middot; Audio</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- DASHBOARD TAB -->
+        <section class="tab-panel" id="panel-dashboard">
+          <div class="dashboard-subtabs" role="tablist" aria-label="Dashboard Sections">
+            <div class="segmented-control segmented-sm">
+              <button type="button" class="seg-btn active" id="btn-dash-tab-overview" data-dash-tab="overview" role="tab" aria-selected="true">Overview</button>
+              <button type="button" class="seg-btn" id="btn-dash-tab-gear" data-dash-tab="gear" role="tab" aria-selected="false">Gear &amp; Storage</button>
+            </div>
+            <button type="button" class="btn btn-secondary btn-xs hidden" id="btn-refresh-gear-analytics" title="Refresh lens, camera, and storage telemetry">Refresh</button>
+          </div>
+          <div class="dashboard-scroll" id="dashboard-content">
+            <div class="empty-state">
+              <h3>No Analytics Available</h3>
+              <p>Run a duplicate scan to inspect wasted space by folder and file type.</p>
+            </div>
+          </div>
+          <div class="dashboard-scroll hidden" id="dashboard-gear-content">
+            <div class="empty-state">
+              <h3>No Gear &amp; Storage Telemetry</h3>
+              <p>Run a scan first to inspect per-lens sharpness, focal-length/aperture histograms, and storage breakdown.</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- VAULT TAB -->
+        <section class="tab-panel" id="panel-vault">
+          <div class="vault-toolbar">
+            <div class="toolbar-group">
+              <button class="btn btn-secondary btn-sm" id="btn-vault-select-all">Select All</button>
+              <button class="btn btn-ghost btn-sm" id="btn-vault-deselect-all">Deselect All</button>
+              <span class="selection-pill" id="vault-summary-pill">0 files &middot; 0 B</span>
+            </div>
+            <div class="search-box vault-search-box">
+              <svg class="search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+              <input type="text" class="search-input" id="vault-search-input" placeholder="Filter vaulted files..." autocomplete="off" />
+              <button class="search-clear hidden" id="btn-clear-vault-search" type="button" title="Clear filter">&times;</button>
+            </div>
+            <div class="toolbar-group">
+              <button class="btn btn-primary btn-sm" id="btn-vault-restore" disabled>Restore Selected</button>
+              <button class="btn btn-danger btn-sm" id="btn-vault-delete" disabled>Delete Permanently</button>
+              <button class="btn btn-danger-soft btn-sm" id="btn-vault-empty" disabled title="Permanently delete all files in Recovery Vault">Empty Vault</button>
+            </div>
+          </div>
+          <div class="vault-scroll" id="vault-list">
+            <div class="empty-state">
+              <h3>Recovery Vault is Empty</h3>
+              <p>Files moved to the Vault can be restored safely at any time.</p>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <!-- Resizable Splitter -->
+      <div class="inspector-resizer" id="inspector-resizer" title="Drag to resize inspector"></div>
+
+      <!-- Right Inspector / Compare Panel -->
+      <aside class="inspector" id="inspector">
+        <div class="inspector-header">
+          <div class="inspector-header-row">
+            <span class="inspector-title">Inspector</span>
+            <div class="segmented-control segmented-sm" id="compare-mode-control">
+              <button class="seg-btn active" data-compare="side-by-side" data-compare-mode="side-by-side" type="button">Side-by-Side</button>
+              <button class="seg-btn" data-compare="wipe" data-compare-mode="wipe" type="button">Wipe Slider</button>
+              <button class="seg-btn" data-compare="diff" data-compare-mode="diff" type="button">Diff</button>
+            </div>
+          </div>
+          <div class="inspector-video-bar hidden" id="inspector-video-bar">
+            <div class="segmented-control segmented-sm" id="video-mode-control">
+              <button class="seg-btn active" data-video-mode="frame" type="button">Frame</button>
+              <button class="seg-btn" data-video-mode="play" type="button">Play Video</button>
+            </div>
+            <button class="btn btn-secondary btn-xs hidden" id="btn-video-play-both" type="button" title="Synchronized Play / Pause for Video A &amp; B">Play / Pause Both</button>
+          </div>
+          <div class="inspector-ab-bar hidden" id="inspector-ab-bar">
+            <div class="ab-select-wrap">
+              <span class="compare-badge compare-badge-a" title="Image A (Left Reference)">A</span>
+              <select class="input-select ab-select" id="select-compare-a" title="Select Image A (Left Reference)" aria-label="Image A"></select>
+            </div>
+            <button type="button" class="icon-btn icon-btn-sm ab-swap-btn" id="btn-compare-swap" title="Swap A and B" aria-label="Swap A and B">&#8644;</button>
+            <div class="ab-select-wrap">
+              <span class="compare-badge compare-badge-b" title="Image B (Right Comparison)">B</span>
+              <select class="input-select ab-select" id="select-compare-b" title="Select Image B (Right Comparison)" aria-label="Image B"></select>
+            </div>
+          </div>
+          <div class="zoom-toolbar" id="inspector-zoom-controls">
+            <span class="zoom-hint">Zoom &amp; Pan</span>
+            <div class="zoom-btn-group">
+              <button class="btn btn-ghost btn-xs" id="btn-zoom-out" title="Zoom Out">&minus;</button>
+              <span class="zoom-readout" id="zoom-level-text">100%</span>
+              <button class="btn btn-ghost btn-xs" id="btn-zoom-in" title="Zoom In">+</button>
+              <button class="btn btn-ghost btn-xs" id="btn-zoom-reset" title="Reset Zoom &amp; Pan">Reset</button>
+              <button class="btn btn-ghost btn-xs" id="btn-zoom-1to1" type="button" aria-pressed="false" title="Toggle 1:1 (100%) pixel loupe (Z)">1:1</button>
+              <button class="btn btn-ghost btn-xs" id="btn-eye-jump" type="button" disabled title="Jump to 1:1 Eye Focus (E) — click again to cycle faces">Eye 1:1</button>
+              <button class="btn btn-ghost btn-xs" id="btn-face-overlay" type="button" aria-pressed="false" disabled title="Toggle Face &amp; Eye bounding box overlay">Faces</button>
+              <button class="btn btn-ghost btn-xs" id="btn-toggle-peaking" type="button" aria-pressed="false" title="Highlight sharp in-focus edges (Focus Peaking)">Peaking</button>
+              <button class="btn btn-ghost btn-xs" id="btn-toggle-histogram" type="button" aria-pressed="false" title="Toggle RGB Histogram &amp; Exposure Check">Histogram</button>
+              <button class="btn btn-ghost btn-xs" id="btn-inspector-ocr-quick" type="button" title="Extract Text (OCR) from active photo">OCR</button>
+              <button class="btn btn-ghost btn-xs" id="btn-inspector-xmp-quick" type="button" title="Edit Non-Destructive XMP Metadata (Rating, Color Label, Title, Description)">XMP</button>
+            </div>
+          </div>
+        </div>
+        <div class="inspector-body" id="inspector-body">
+          <div id="inspector-ocr-overlay" class="inspector-ocr-overlay hidden" aria-hidden="true"></div>
+          <div class="empty-state compact">
+            <div class="empty-state-icon">
+              <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="12" y1="3" x2="12" y2="21"/></svg>
+            </div>
+            <h3>Visual Compare</h3>
+            <p>Click any file or use <kbd>&uarr;</kbd> <kbd>&darr;</kbd> to compare against the best version in its set.</p>
+          </div>
+        </div>
+        <div class="inspector-ocr-panel hidden" id="inspector-ocr-panel" aria-label="Extracted OCR Text">
+          <div class="inspector-ocr-head">
+            <div class="inspector-ocr-title-group">
+              <span class="inspector-ocr-title">OCR Text</span>
+              <span class="inspector-ocr-meta" id="inspector-ocr-meta"></span>
+            </div>
+            <div class="inspector-ocr-actions">
+              <button type="button" class="btn btn-secondary btn-xs" id="btn-inspector-ocr" title="Run / re-run offline OCR on active photo">Extract OCR</button>
+              <button type="button" class="btn btn-ghost btn-xs" id="btn-inspector-ocr-boxes" aria-pressed="false" disabled title="Toggle OCR text bounding-box overlay on photo">Boxes</button>
+              <button type="button" class="btn btn-ghost btn-xs" id="btn-inspector-ocr-copy" disabled title="Copy extracted OCR text to clipboard">Copy Text</button>
+              <button type="button" class="icon-btn icon-btn-sm" id="btn-inspector-ocr-close" title="Hide OCR panel" aria-label="Hide OCR panel">&times;</button>
+            </div>
+          </div>
+          <pre id="inspector-ocr-text" class="inspector-ocr-text"></pre>
+        </div>
+      </aside>
+    </div>
+
+    <!-- Persistent Library Workspace (v9.12.1) -->
+    <section id="library-workspace" class="library-workspace hidden" aria-label="Persistent Library Workspace">
+      <div class="library-topbar">
+        <div class="library-topbar-search">
+          <div class="search-box lib-search-box">
+            <svg class="search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <input type="text" class="search-input" id="lib-search-input" placeholder="Search keywords, EXIF, faces, people, OCR (e.g. kid, eyecontact, &lt;50mm, 2024, text:marathon)..." autocomplete="off" spellcheck="false" />
+          </div>
+          <label class="lib-semantic-wrap" for="lib-semantic-toggle" data-help-title="AI Search (Search by Photo Content)" data-help-body="Find photos by what is shown in them — even without tags (e.g. 'sunset', 'dog on beach', or 'boy, -flower' to exclude flowers). Also supports camera, year, and text inside images (text:word).">
+            <input type="checkbox" id="lib-semantic-toggle" class="file-checkbox" />
+            <span>AI Search</span>
+          </label>
+          <select class="input-select select-compact" id="lib-sensitivity-select" title="How strict AI Search matches your query: Strict = fewer, closer matches · Balanced = recommended · Broad = more exploratory results" aria-label="Search Sensitivity">
+            <option value="strict">Strict</option>
+            <option value="balanced" selected>Balanced</option>
+            <option value="broad">Broad</option>
+          </select>
+          <select class="input-select select-compact" id="lib-sort-select" title="Sort Library Photos">
+            <option value="date_desc">Newest First</option>
+            <option value="date_asc">Oldest First</option>
+            <option value="sharpness_desc">Sharpest First</option>
+            <option value="quality_desc">Best Quality</option>
+            <option value="aesthetic_desc">Aesthetic (Best)</option>
+            <option value="taste_desc">Taste Match (Best)</option>
+            <option value="name_asc">Name A&ndash;Z</option>
+          </select>
+        </div>
+        <div class="library-topbar-actions">
+          <div class="segmented-control segmented-sm" id="lib-view-switch" role="radiogroup" aria-label="Library View">
+            <button type="button" class="seg-btn active" id="btn-lib-view-grid" aria-pressed="true" title="Photo Grid View">Grid</button>
+            <button type="button" class="seg-btn" id="btn-lib-view-map" aria-pressed="false" title="Interactive Offline World Map" data-help-title="Offline World Map &amp; Spot Time Travel" data-help-body="Displays geotagged photos on a 100% offline vector map (opt-in Street Map layers available). Right-click any map cluster for Then &amp; Now Spot Time Travel.">Map</button>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-lib-add-folder">+ Add Folder</button>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-lib-sync" disabled data-help-title="Sync Library" data-help-body="Checks your Library folders for new or updated photos. Unchanged photos are skipped so syncing stays fast, and unplugged drives remain searchable.">Sync Library</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-lib-auto-watch" aria-pressed="false" title="Automatically detect new photos added to online Library folders (opt-in)" data-help-title="Auto-Sync" data-help-body="When turned on, new photos added to your connected Library folders are automatically detected and indexed in the background.">Auto-Sync: Off</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-lib-ocr-scan" disabled title="Extract offline OCR text for selected or visible Library photos (enables text:word FTS5 search)">Scan OCR</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-lib-video-index" disabled title="Analyze video scenes so AI Search can find specific moments inside videos (local, offline)">Index Videos</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-lib-reverse-face" title="Reverse Face Search: find all photos of a person by dropping a reference photo">Find Person</button>
+          <button type="button" class="btn btn-secondary btn-xs" id="btn-lib-vlm-copilot" title="Verify complex logical conditions on Library photos with Local VLM Co-Pilot (127.0.0.1)">Ask VLM</button>
+          <button type="button" class="btn btn-secondary btn-xs" id="btn-lib-highlights" title="Pick Best N diverse, high-quality Smart Highlights from the current Library view" data-help-title="Smart Highlights" data-help-body="Automatically picks your sharpest, best-looking, most varied photos from this view — skipping blinks, blurry shots, and near-identical repeats.">Highlights</button>
+          <button type="button" class="btn btn-secondary btn-xs" id="btn-lib-stack-similar" aria-pressed="false" title="Group visually similar photos or time-burst series into collapsible stacks" data-help-title="Stack Similar Photos" data-help-body="Groups near-identical photos or quick photo bursts into collapsible stacks with the sharpest photo on top. Click a stack badge to expand and edit the whole set at once.">Stack Similar</button>
+          <button type="button" class="btn btn-danger btn-sm hidden" id="btn-lib-sync-cancel">Cancel Sync</button>
+          <span class="toolbar-divider" aria-hidden="true"></span>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-lib-survey" disabled title="Open selected library photos in Knockout Survey View" data-help-title="Knockout Survey (Pick the Winner)" data-help-body="Compare 9 photos at a time and eliminate weaker shots (press X) until your favorite wins. Right-click any photo for quick options or pop it out to a 2nd screen.">Survey Page</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-lib-copy-folder" disabled title="Copy selected library photos (or current album/page) to a folder without touching originals">Copy to Folder&hellip;</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-lib-batch-rename" disabled title="Batch rename selected Library photos using EXIF date, camera, and sequence tokens (Ctrl+Z Undo)" data-help-title="Batch Rename" data-help-body="Rename many photos at once using patterns like Date + Camera + Number (e.g. 2026-06-15_Nikon_001.jpg). Shows a live preview first and supports Ctrl+Z Undo.">Batch Rename&hellip;</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-lib-photobook" disabled title="Build a color-harmonized Photobook &amp; 300 DPI Print Sequence from selected photos or current album" data-help-title="Photobook &amp; Print Check" data-help-body="Arranges selected photos into visually harmonious book pages and warns you if any photo is too low-resolution for crisp printing.">Photobook&hellip;</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-lib-gallery-export" disabled title="Export Offline HTML Proofing Gallery or Print Contact Sheet (A4 / PDF)" data-help-title="Shareable Offline Gallery &amp; Contact Sheet" data-help-body="Saves a single offline web page you can send to family or clients to pick favorites — or a clean printable contact sheet (A4 / PDF). No cloud or internet needed.">Gallery / Print&hellip;</button>
+          <button type="button" class="btn btn-accent-soft btn-sm" id="btn-lib-send-session" disabled title="Add selected photo folders to Session Mode for duplicate scanning">Check in Session</button>
+          <button type="button" class="btn btn-secondary btn-sm hidden" id="btn-lib-send-catalog" disabled title="Export selected library photos to Lightroom / darktable">Send to LR</button>
+          <span class="toolbar-divider" aria-hidden="true"></span>
+          <button type="button" class="btn btn-secondary btn-sm active" id="btn-lib-edited-preview" aria-pressed="true" title="Toggle read-only darktable / Lightroom developed previews vs. original/RAW previews">Edited View</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-lib-inspector-toggle" aria-pressed="false" title="Toggle collapsible Library Inspector (Preview, RGB Histogram, Focus Peaking &amp; Metadata)">Inspector</button>
+        </div>
+      </div>
+
+      <div class="keyword-parsed-chips lib-parsed-chips hidden" id="lib-parsed-chips" aria-live="polite"></div>
+
+      <div class="lib-sync-bar hidden" id="lib-sync-bar" role="status" aria-live="polite"></div>
+
+      <div class="library-timeline-wrap" id="lib-timeline-wrap"></div>
+
+      <div class="library-body">
+        <aside class="library-facets" id="lib-facets-sidebar" aria-label="Library Facets"></aside>
+        <div class="library-main">
+          <div class="lib-stack-bar hidden" id="lib-stack-bar" role="region" aria-label="Similar Photo Stacks Controls">
+            <div class="lib-stack-bar-group">
+              <span class="lib-stack-bar-title">&#128218; Stack Mode:</span>
+              <div class="lib-stack-mode-switch" role="group" aria-label="Stacking Mode">
+                <button type="button" class="btn btn-xs lib-stack-mode-btn active" id="btn-lib-stack-mode-visual" data-stack-mode="visual" aria-pressed="true" title="Group visually similar photos across the current filter">Visual Similar</button>
+                <button type="button" class="btn btn-xs lib-stack-mode-btn" id="btn-lib-stack-mode-burst" data-stack-mode="burst" aria-pressed="false" title="Group visually similar burst series captured within a time window">Time-Burst Series</button>
+              </div>
+            </div>
+            <div class="lib-stack-bar-group">
+              <label class="lib-stack-label" for="lib-stack-sensitivity">Similarity:</label>
+              <select class="input-select select-compact" id="lib-stack-sensitivity" title="How closely photos must match to be stacked">
+                <option value="strict">Strict</option>
+                <option value="balanced" selected>Balanced</option>
+                <option value="loose">Loose</option>
+              </select>
+            </div>
+            <div class="lib-stack-bar-group hidden" id="lib-stack-window-wrap">
+              <label class="lib-stack-label" for="lib-stack-window">Window:</label>
+              <select class="input-select select-compact" id="lib-stack-window" title="Maximum capture time gap within a burst stack">
+                <option value="30">30s</option>
+                <option value="120">2 min</option>
+                <option value="300" selected>5 min</option>
+                <option value="900">15 min</option>
+                <option value="3600">1 hr</option>
+              </select>
+            </div>
+            <label class="lib-stack-check" title="Hide unstacked single photos so you can focus purely on similar sets">
+              <input type="checkbox" id="chk-lib-stack-only" />
+              <span>Stacks Only</span>
+            </label>
+            <div class="lib-stack-bar-actions">
+              <span class="lib-stack-summary" id="lib-stack-summary"></span>
+              <button type="button" class="btn btn-ghost btn-xs" id="btn-lib-stack-expand-all" title="Expand all stacks">Expand All</button>
+              <button type="button" class="btn btn-ghost btn-xs" id="btn-lib-stack-collapse-all" title="Collapse all stacks">Collapse All</button>
+              <button type="button" class="btn btn-ghost btn-xs" id="btn-lib-stack-exit" title="Exit Stack Similar view">&times;</button>
+            </div>
+          </div>
+          <div class="lib-status-bar" id="lib-status-bar"></div>
+          <div class="library-grid-scroll" id="lib-grid"></div>
+          <div id="lib-map-wrap" class="lib-map-wrap hidden"></div>
+          <div class="lib-pagination" id="lib-pagination"></div>
+        </div>
+        <div class="inspector-resizer lib-inspector-resizer hidden" id="lib-inspector-resizer" title="Drag to resize Library Inspector"></div>
+        <aside class="library-inspector hidden" id="lib-inspector-panel" aria-label="Library Photo Inspector"></aside>
+      </div>
+    </section>
+  </div>
+
+  <!-- Custom Right-Click Context Menu -->
+  <div class="context-menu hidden" id="context-menu" role="menu">
+    <button class="ctx-item" data-ctx="open-file" role="menuitem">Open File</button>
+    <button class="ctx-item" data-ctx="open-folder" role="menuitem">Open Containing Folder</button>
+    <button class="ctx-item" data-ctx="copy-path" role="menuitem">Copy Path</button>
+    <button class="ctx-item" data-ctx="rename-file" role="menuitem">Rename File&hellip;</button>
+    <button class="ctx-item" data-ctx="batch-rename" role="menuitem">Batch Rename&hellip;</button>
+    <button class="ctx-item" data-ctx="fix-exif-date" role="menuitem">Fix Date from EXIF / Video Metadata</button>
+    <button class="ctx-item" data-ctx="find-similar" role="menuitem">Find Similar Images&hellip;</button>
+    <button class="ctx-item" data-ctx="auto-tag" role="menuitem">Auto-Tag This Photo&hellip;</button>
+    <button class="ctx-item" data-ctx="identify-faces" role="menuitem">Assign / Train Faces&hellip;</button>
+    <button class="ctx-item" data-ctx="extract-ocr" role="menuitem">Extract Text (OCR)&hellip;</button>
+    <button class="ctx-item" data-ctx="edit-xmp" role="menuitem">Edit XMP Metadata&hellip;</button>
+    <button class="ctx-item" data-ctx="vlm-caption" role="menuitem">Generate AI Captions (.xmp)&hellip;</button>
+    <button class="ctx-item" data-ctx="vlm-compare" role="menuitem">Compare Selected with Local VLM&hellip;</button>
+    <button class="ctx-item" data-ctx="add-to-album" role="menuitem">Add to Album&hellip;</button>
+    <button class="ctx-item" data-ctx="export-gallery" role="menuitem">Export HTML Gallery / Sheet&hellip;</button>
+    <button class="ctx-item" data-ctx="open-survey" role="menuitem">Open in Survey View&hellip;</button>
+    <button class="ctx-item" data-ctx="toggle-winner" role="menuitem">&#9733; Mark as Winner</button>
+    <button class="ctx-item" data-ctx="toggle-loser" role="menuitem">Mark as Rejected</button>
+    <div class="ctx-sep"></div>
+    <button class="ctx-item" data-ctx="toggle-select" role="menuitem">Toggle Selection</button>
+  </div>
+
+  <!-- Fullscreen Smart-Review Triage Overlay -->
+  <div class="review-overlay hidden" id="review-overlay" role="dialog" aria-modal="true" aria-label="Smart Review Mode">
+    <div class="rev-topbar" id="rev-topbar">
+      <div class="rev-title">
+        <strong>Smart Review</strong>
+      </div>
+      <div class="rev-controls">
+        <button class="btn btn-ghost btn-xs" id="btn-review-eye-jump" type="button" disabled title="Jump to 1:1 Eye Focus (E) — click again to cycle faces">Eye 1:1</button>
+        <button class="btn btn-ghost btn-xs" id="btn-review-face-overlay" type="button" aria-pressed="false" disabled title="Toggle Face &amp; Eye overlay">Faces</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Fullscreen Knockout Survey View Overlay (v9.12.1) -->
+  <div class="survey-overlay hidden" id="survey-overlay" role="dialog" aria-modal="true" aria-label="Knockout Survey View"></div>
+
+  <!-- In-App Confirmation Modal (PyWebView-safe replacement for window.confirm) -->
+  <div class="modal-backdrop hidden" id="confirm-modal" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <h3 class="modal-title" id="confirm-modal-title">Confirm Action</h3>
+      <p class="modal-message" id="confirm-modal-message"></p>
+      <div class="modal-actions">
+        <button class="btn btn-ghost btn-sm" id="confirm-modal-cancel">Cancel</button>
+        <button class="btn btn-danger btn-sm" id="confirm-modal-ok">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- In-App Rename Modal (PyWebView-safe replacement for window.prompt) -->
+  <div class="modal-backdrop hidden" id="rename-modal" role="dialog" aria-modal="true" aria-labelledby="rename-modal-title">
+    <div class="modal-card">
+      <h3 class="modal-title" id="rename-modal-title">Rename File</h3>
+      <p class="modal-subtitle rename-modal-path" id="rename-modal-path"></p>
+      <div class="rename-field">
+        <label class="field-label" for="input-rename-name">New File Name</label>
+        <input type="text" class="input-text" id="input-rename-name" autocomplete="off" spellcheck="false" />
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost btn-sm" id="btn-rename-cancel">Cancel</button>
+        <button type="button" class="btn btn-primary btn-sm" id="btn-rename-confirm">Rename</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Command Palette Overlay (Ctrl+K) -->
+  <div class="cmd-palette-backdrop hidden" id="cmd-palette-modal" role="dialog" aria-modal="true" aria-label="Command Palette">
+    <div class="cmd-palette-card">
+      <div class="cmd-palette-header">
+        <svg class="cmd-palette-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <input type="text" class="cmd-palette-input" id="cmd-palette-input" placeholder="Type a command, switch AI model, or load a profile..." autocomplete="off" spellcheck="false" />
+        <kbd class="cmd-esc-kbd">Esc</kbd>
+      </div>
+      <div class="cmd-palette-list" id="cmd-palette-list" role="listbox"></div>
+      <div class="cmd-palette-footer">
+        <span><kbd>&uarr;</kbd> <kbd>&darr;</kbd> Navigate</span>
+        <span><kbd>Enter</kbd> Run</span>
+        <span><kbd>Esc</kbd> Close</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Smart Consolidate Modal (Merge Best into Clean Folder) -->
+  <div class="modal-backdrop hidden" id="consolidate-modal" role="dialog" aria-modal="true" aria-labelledby="consolidate-modal-title">
+    <div class="modal-card modal-card-wide">
+      <div class="modal-header-row">
+        <h3 class="modal-title" id="consolidate-modal-title">Consolidate Best Files</h3>
+        <button type="button" class="icon-btn icon-btn-sm" id="btn-consolidate-close" title="Close" aria-label="Close">&times;</button>
+      </div>
+      <p class="modal-subtitle">Collect the best file from every duplicate set into a single clean destination folder.</p>
+
+      <div class="consolidate-form">
+        <div class="consolidate-field">
+          <label class="field-label" for="consolidate-target-dir">Target Folder</label>
+          <div class="consolidate-path-row">
+            <input type="text" class="input-text" id="consolidate-target-dir" placeholder="Choose destination folder..." autocomplete="off" />
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-consolidate-browse">Browse</button>
+          </div>
+        </div>
+
+        <div class="consolidate-field">
+          <span class="field-label">Mode</span>
+          <div class="consolidate-modes">
+            <label class="consolidate-mode-opt">
+              <input type="radio" name="consolidate-action" id="consolidate-action-copy" value="copy_best" checked />
+              <span class="consolidate-mode-text">
+                <strong>Copy Best Only (Safe)</strong>
+                <span>Copies best files to target folder; originals remain untouched.</span>
+              </span>
+            </label>
+            <label class="consolidate-mode-opt">
+              <input type="radio" name="consolidate-action" id="consolidate-action-move" value="move_best_vault_dupes" />
+              <span class="consolidate-mode-text">
+                <strong>Move Best + Vault Duplicates</strong>
+                <span>Moves best files to target folder and moves duplicates to Recovery Vault (Undo supported).</span>
+              </span>
+            </label>
+          </div>
+        </div>
+
+        <label class="settings-toggle-row" for="consolidate-organize-date">
+          <input type="checkbox" id="consolidate-organize-date" class="file-checkbox" checked />
+          <span>Organize by Year / Month (<code>YYYY/MM</code>)</span>
+        </label>
+
+        <div class="consolidate-preview hidden" id="consolidate-preview"></div>
+      </div>
+
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost btn-sm" id="btn-consolidate-cancel">Cancel</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-consolidate-preview">Preview (Dry Run)</button>
+        <button type="button" class="btn btn-primary btn-sm" id="btn-consolidate-run" disabled>Run Consolidate</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Keyboard Shortcuts Cheatsheet Modal (?) -->
+  <div class="modal-backdrop hidden" id="shortcuts-modal" role="dialog" aria-modal="true" aria-labelledby="shortcuts-modal-title">
+    <div class="modal-card modal-card-shortcuts">
+      <div class="modal-header-row">
+        <h3 class="modal-title" id="shortcuts-modal-title">Keyboard Shortcuts</h3>
+        <button type="button" class="icon-btn icon-btn-sm" id="btn-shortcuts-close" title="Close (Esc)" aria-label="Close">&times;</button>
+      </div>
+      <div class="shortcuts-grid">
+        <div class="shortcuts-group">
+          <div class="shortcuts-group-title">Navigation &amp; Selection</div>
+          <div class="shortcut-row"><span>Move focus</span><span class="shortcut-keys"><kbd>&uarr;</kbd> <kbd>&darr;</kbd></span></div>
+          <div class="shortcut-row"><span>Toggle selection</span><span class="shortcut-keys"><kbd>Space</kbd></span></div>
+          <div class="shortcut-row"><span>Run default cleanup</span><span class="shortcut-keys"><kbd>Delete</kbd></span></div>
+          <div class="shortcut-row"><span>Open file externally</span><span class="shortcut-keys"><kbd>Dbl-Click</kbd> thumb</span></div>
+        </div>
+        <div class="shortcuts-group">
+          <div class="shortcuts-group-title">A / B Compare</div>
+          <div class="shortcut-row"><span>Compare as Image B</span><span class="shortcut-keys"><kbd>Click</kbd> row</span></div>
+          <div class="shortcut-row"><span>Pin as Image A (Left)</span><span class="shortcut-keys"><kbd>Shift</kbd>+<kbd>Click</kbd></span></div>
+          <div class="shortcut-row"><span>Zoom &amp; pan inspector</span><span class="shortcut-keys"><kbd>Wheel</kbd> / <kbd>Drag</kbd></span></div>
+          <div class="shortcut-row"><span>Toggle 1:1 pixel loupe</span><span class="shortcut-keys"><kbd>Z</kbd></span></div>
+          <div class="shortcut-row"><span>Jump to 1:1 Eye Focus</span><span class="shortcut-keys"><kbd>E</kbd></span></div>
+        </div>
+        <div class="shortcuts-group">
+          <div class="shortcuts-group-title">Review Mode</div>
+          <div class="shortcut-row"><span>Previous / next set</span><span class="shortcut-keys"><kbd>&larr;</kbd> <kbd>&rarr;</kbd></span></div>
+          <div class="shortcut-row"><span>Keep A / Keep B</span><span class="shortcut-keys"><kbd>1</kbd> / <kbd>2</kbd></span></div>
+          <div class="shortcut-row"><span>Cleanup marked (Trash / Vault)</span><span class="shortcut-keys"><kbd>D</kbd></span></div>
+          <div class="shortcut-row"><span>Ignore Set</span><span class="shortcut-keys"><kbd>I</kbd></span></div>
+          <div class="shortcut-row"><span>Toggle Wipe / Side-by-Side</span><span class="shortcut-keys"><kbd>W</kbd></span></div>
+          <div class="shortcut-row"><span>Jump to 1:1 Eye Focus</span><span class="shortcut-keys"><kbd>E</kbd></span></div>
+          <div class="shortcut-row"><span>Exit Review Mode</span><span class="shortcut-keys"><kbd>Esc</kbd></span></div>
+        </div>
+        <div class="shortcuts-group">
+          <div class="shortcuts-group-title">Knockout Survey &amp; v9 Workflows</div>
+          <div class="shortcut-row"><span>Knockout weakest photo</span><span class="shortcut-keys"><kbd>X</kbd></span></div>
+          <div class="shortcut-row"><span>Undo knockout</span><span class="shortcut-keys"><kbd>U</kbd> / <kbd>Ctrl</kbd>+<kbd>Z</kbd></span></div>
+          <div class="shortcut-row"><span>Synchronized 1:1 Eye-Jump</span><span class="shortcut-keys"><kbd>Z</kbd></span></div>
+          <div class="shortcut-row"><span>Focus Peaking overlay</span><span class="shortcut-keys"><kbd>P</kbd></span></div>
+          <div class="shortcut-row"><span>Focus survey tile</span><span class="shortcut-keys"><kbd>1</kbd>&ndash;<kbd>9</kbd></span></div>
+          <div class="shortcut-row"><span>Library, Map, OCR, Docs &amp; Faces</span><span class="shortcut-keys"><kbd>Ctrl</kbd>+<kbd>K</kbd></span></div>
+        </div>
+        <div class="shortcuts-group">
+          <div class="shortcuts-group-title">Global</div>
+          <div class="shortcut-row"><span>Command Palette</span><span class="shortcut-keys"><kbd>Ctrl</kbd>+<kbd>K</kbd></span></div>
+          <div class="shortcut-row"><span>Undo / Redo</span><span class="shortcut-keys"><kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Y</kbd></span></div>
+          <div class="shortcut-row"><span>Keyboard Shortcuts</span><span class="shortcut-keys"><kbd>?</kbd></span></div>
+          <div class="shortcut-row"><span>Close modal / menu</span><span class="shortcut-keys"><kbd>Esc</kbd></span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 1-Click Import-Check Wizard Modal -->
+  <div class="modal-backdrop hidden" id="import-check-modal" role="dialog" aria-modal="true" aria-labelledby="import-check-modal-title">
+    <div class="modal-card modal-card-wide">
+      <div class="modal-header-row">
+        <h3 class="modal-title" id="import-check-modal-title">Import Check</h3>
+        <button type="button" class="icon-btn icon-btn-sm" id="btn-import-check-close" title="Close (Esc)" aria-label="Close">&times;</button>
+      </div>
+      <p class="modal-subtitle">Compare a new import folder against your Master Archive. The archive is automatically marked <strong>&#128274; Protected</strong> so its files can never be selected or deleted.</p>
+
+      <div class="consolidate-form">
+        <div class="consolidate-field">
+          <label class="field-label" for="input-import-new-folder">New Import Folder</label>
+          <div class="consolidate-path-row">
+            <input type="text" class="input-text" id="input-import-new-folder" placeholder="e.g. D:\SD_Card_Import or C:\Users\...\NewPhotos" autocomplete="off" spellcheck="false" />
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-import-browse-new">Browse</button>
+          </div>
+        </div>
+
+        <div class="consolidate-field">
+          <label class="field-label" for="input-import-archive-folder">Protected Master Archive</label>
+          <div class="consolidate-path-row">
+            <input type="text" class="input-text" id="input-import-archive-folder" placeholder="e.g. E:\Photo_Archive (automatically 🔒 Protected)" autocomplete="off" spellcheck="false" />
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-import-browse-archive">Browse</button>
+          </div>
+        </div>
+
+        <div class="consolidate-field">
+          <span class="field-label">Scan Mode</span>
+          <div class="import-check-modes" role="radiogroup" aria-label="Import Check Scan Mode">
+            <label class="consolidate-mode-opt">
+              <input type="radio" name="import-check-mode" id="import-check-mode-exact" value="exact" checked />
+              <span class="consolidate-mode-text">
+                <strong>Exact (Fast Byte-Identical)</strong>
+                <span>Finds exact copies already present in your Master Archive.</span>
+              </span>
+            </label>
+            <label class="consolidate-mode-opt">
+              <input type="radio" name="import-check-mode" id="import-check-mode-similar" value="similar" />
+              <span class="consolidate-mode-text">
+                <strong>Similar (Visual / Perceptual)</strong>
+                <span>Also catches resized, re-encoded, or edited versions of archive photos.</span>
+              </span>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost btn-sm" id="btn-import-check-cancel">Cancel</button>
+        <button type="button" class="btn btn-primary btn-sm" id="btn-import-check-start">Start Import Check</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- About & Third-Party Licenses Modal -->
+  <div class="modal-backdrop hidden" id="about-modal" role="dialog" aria-modal="true" aria-labelledby="about-modal-title">
+    <div class="modal-card modal-card-about">
+      <div class="modal-header-row">
+        <div class="about-title-group">
+          <h3 class="modal-title" id="about-modal-title">GlassBox Photo</h3>
+          <span class="version-badge" id="about-version-badge">v9.12.1</span>
+        </div>
+        <button type="button" class="icon-btn icon-btn-sm" id="btn-about-close-x" title="Close (Esc)" aria-label="Close">&times;</button>
+      </div>
+
+      <div class="about-meta-line" id="about-meta-line">Loading runtime diagnostics&hellip;</div>
+
+      <div class="about-section">
+        <div class="about-section-title">Active Engines &amp; Runtime</div>
+        <div class="about-pills-grid" id="about-engines-pills"></div>
+      </div>
+
+      <div class="about-section">
+        <div class="about-section-title">Third-Party Licenses</div>
+        <div class="about-licenses-wrap">
+          <table class="about-licenses-table">
+            <thead>
+              <tr>
+                <th scope="col">Component</th>
+                <th scope="col">License</th>
+              </tr>
+            </thead>
+            <tbody id="about-licenses-list"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="modal-actions about-modal-actions">
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-about-copy-diagnostics">Copy Diagnostics</button>
+        <button type="button" class="btn btn-primary btn-sm" id="btn-about-close">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- On-Demand AI Model Manager Modal -->
+  <div class="modal-backdrop hidden" id="models-modal" role="dialog" aria-modal="true" aria-labelledby="models-modal-title">
+    <div class="modal-card modal-card-models">
+      <div class="modal-header-row">
+        <div class="models-title-group">
+          <h3 class="modal-title" id="models-modal-title">AI Model Manager</h3>
+          <span class="models-summary-pill" id="models-summary-pill">Loading&hellip;</span>
+        </div>
+        <button type="button" class="icon-btn icon-btn-sm" id="btn-models-close-x" title="Close (Esc)" aria-label="Close">&times;</button>
+      </div>
+      <p class="modal-subtitle">Manage local ONNX models, optional Local VLM Vision-LLMs (Ollama / llama.cpp), and OCR / Semantic engines.</p>
+
+      <div class="segmented-control segmented-sm models-tabs-bar" id="models-tabs-bar" role="tablist" aria-label="AI Model Manager Sections">
+        <button type="button" class="seg-btn active" role="tab" aria-selected="true" data-models-tab="onnx">ONNX Models</button>
+        <button type="button" class="seg-btn" role="tab" aria-selected="false" data-models-tab="vlm">Local VLM (Ollama / LLMs)</button>
+        <button type="button" class="seg-btn" role="tab" aria-selected="false" data-models-tab="engines">Engines (OCR &amp; Semantic)</button>
+      </div>
+
+      <div class="models-tab-pane" data-models-pane="onnx" role="tabpanel">
+        <div class="models-catalog-list" id="models-catalog-list" role="list">
+          <div class="models-catalog-status">Loading model catalog&hellip;</div>
+        </div>
+      </div>
+
+      <div class="models-tab-pane hidden" data-models-pane="vlm" role="tabpanel" hidden>
+        <div class="models-vlm-panel vlm-settings-panel" id="models-vlm-panel">
+          <div class="models-catalog-status">Loading Local VLM Co-Pilot &amp; Ollama catalog&hellip;</div>
+        </div>
+      </div>
+
+      <div class="models-tab-pane hidden" data-models-pane="engines" role="tabpanel" hidden>
+        <div class="models-engines-grid">
+          <div class="models-ocr-card" id="models-ocr-card">
+            <div class="models-ocr-head">
+              <div>
+                <div class="models-ocr-title">Offline OCR Engine</div>
+                <div class="models-ocr-desc" id="models-ocr-desc">Choose between built-in Windows 10/11 OCR (0 MB) and optional RapidOCR (ONNX).</div>
+              </div>
+              <span class="model-status-badge model-status-installed" id="models-ocr-badge">Windows OCR</span>
+            </div>
+            <div class="models-ocr-controls">
+              <div class="segmented-control segmented-sm" id="models-ocr-selector" role="radiogroup" aria-label="Offline OCR Engine">
+                <button type="button" class="seg-btn active" data-ocr-engine="auto">Auto</button>
+                <button type="button" class="seg-btn" data-ocr-engine="windows_ocr">Windows OCR</button>
+                <button type="button" class="seg-btn" data-ocr-engine="rapidocr">RapidOCR (ONNX)</button>
+              </div>
+              <div class="models-ocr-actions">
+                <button type="button" class="btn btn-primary btn-xs hidden" id="btn-models-ocr-install" title="One-click install RapidOCR (PaddleOCR ONNX) without using a terminal">Install RapidOCR</button>
+                <button type="button" class="btn btn-ghost btn-xs hidden" id="btn-models-ocr-win-langs" title="Open Windows Language Settings to add German or other offline OCR languages">Windows Languages&hellip;</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="models-ocr-card models-semantic-card" id="models-semantic-card">
+            <div class="models-ocr-head">
+              <div>
+                <div class="models-ocr-title">Semantic Search &amp; Auto-Tagging Engine</div>
+                <div class="models-ocr-desc" id="models-semantic-desc">Library &amp; video vectors are isolated per model (<code>library_vec_&lt;model&gt;.npy</code>) so switching between CLIP and SigLIP 2 never mixes incompatible embeddings.</div>
+              </div>
+              <span class="model-status-badge model-status-installed" id="models-semantic-badge">Active: CLIP ViT-B/32 (512-D)</span>
+            </div>
+            <div class="models-ocr-controls">
+              <div class="segmented-control segmented-sm" id="models-semantic-selector" role="radiogroup" aria-label="Semantic Search Engine">
+                <button type="button" class="seg-btn active" data-semantic-encoder="auto">Auto</button>
+                <button type="button" class="seg-btn" data-semantic-encoder="clip">CLIP ViT-B/32</button>
+                <button type="button" class="seg-btn" data-semantic-encoder="siglip2" disabled title="Download 'SigLIP 2 Base Multilingual' in ONNX Models tab to enable">SigLIP 2 (DE/EN)</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-actions models-modal-actions">
+        <button type="button" class="btn btn-ghost btn-sm" id="btn-models-refresh">Refresh</button>
+        <button type="button" class="btn btn-primary btn-sm" id="btn-models-close">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bidirectional Photo Catalog Export Modal (Lightroom Classic / darktable) -->
+  <div class="modal-backdrop hidden" id="catalog-export-modal" role="dialog" aria-modal="true" aria-labelledby="catalog-export-modal-title">
+    <div class="modal-card modal-card-catalog-export">
+      <div class="modal-header-row">
+        <h3 class="modal-title" id="catalog-export-modal-title">Export Actions to Lightroom Classic</h3>
+        <button type="button" class="icon-btn icon-btn-sm" id="btn-cat-export-close" title="Close (Esc)" aria-label="Close">&times;</button>
+      </div>
+      <p class="modal-subtitle">Choose which non-destructive catalog actions to queue for your connected photo catalog.</p>
+
+      <div class="cat-export-options">
+        <label class="cat-export-option" for="chk-cat-export-rejects">
+          <input type="checkbox" id="chk-cat-export-rejects" class="file-checkbox" />
+          <div class="cat-export-option-body">
+            <div class="cat-export-option-head">
+              <span class="cat-export-option-title">Mark selected duplicates as Reject / Red</span>
+              <span class="cat-export-count-pill" id="cat-export-rejects-count">0 files</span>
+            </div>
+            <div class="cat-export-option-sub">Flags currently selected duplicates for safe review inside your catalog.</div>
+          </div>
+        </label>
+
+        <label class="cat-export-option" for="chk-cat-export-picks">
+          <input type="checkbox" id="chk-cat-export-picks" class="file-checkbox" />
+          <div class="cat-export-option-body">
+            <div class="cat-export-option-head">
+              <span class="cat-export-option-title">Mark BEST winners as Pick / Green</span>
+              <span class="cat-export-count-pill" id="cat-export-picks-count">0 files</span>
+            </div>
+            <div class="cat-export-option-sub">Highlights the highest-quality keeper from each duplicate or burst set.</div>
+          </div>
+        </label>
+
+        <label class="cat-export-option" for="chk-cat-export-groups">
+          <input type="checkbox" id="chk-cat-export-groups" class="file-checkbox" />
+          <div class="cat-export-option-body">
+            <div class="cat-export-option-head">
+              <span class="cat-export-option-title">Group duplicate/burst sets</span>
+              <span class="cat-export-count-pill" id="cat-export-groups-count">0 sets</span>
+            </div>
+            <div class="cat-export-option-sub" id="cat-export-groups-subtitle">Collection Set &ldquo;GlassBox Photo &mdash; Review Sets&rdquo;</div>
+          </div>
+        </label>
+
+        <div class="cat-export-option cat-export-option-tags">
+          <label class="cat-export-option-row" for="chk-cat-export-tags">
+            <input type="checkbox" id="chk-cat-export-tags" class="file-checkbox" />
+            <div class="cat-export-option-body">
+              <div class="cat-export-option-head">
+                <span class="cat-export-option-title">Export AI Keyword Tags</span>
+                <span class="cat-export-count-pill" id="cat-export-tags-count">0 files</span>
+              </div>
+            </div>
+          </label>
+          <div class="cat-export-tag-field">
+            <input type="text" class="input-text input-compact" id="input-cat-export-tag" placeholder="Keyword tag (e.g. Strand, Sunset)..." autocomplete="off" spellcheck="false" aria-label="AI Keyword Tag" />
+            <div class="cat-export-tag-hint" id="cat-export-tag-hint">Format: <code>GlassBox Photo &gt; &lt;term&gt;</code></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost btn-sm" id="btn-cat-export-cancel">Cancel</button>
+        <button type="button" class="btn btn-primary btn-sm" id="btn-cat-export-confirm">Export to Catalog</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- People Manager Modal -->
+  <div class="modal-backdrop hidden" id="people-modal" role="dialog" aria-modal="true" aria-labelledby="people-modal-title">
+    <div class="modal-card modal-card-wide">
+      <div class="modal-header-row">
+        <div class="people-modal-title-group">
+          <h3 class="modal-title" id="people-modal-title">People Manager (Local Face Identity)</h3>
+          <span class="selection-pill" id="people-status-pill">0 people</span>
+        </div>
+        <button type="button" class="icon-btn icon-btn-sm" id="btn-people-close-x" title="Close" aria-label="Close">&times;</button>
+      </div>
+      <p class="modal-subtitle">100% offline CPU clustering via OpenCV SFace. Mark <strong>&#9733; Priority</strong> persons to prioritize their open eyes and sharpness in bursts &amp; Highlights, or name clusters to emit <code>dupfinder|person|&lt;Name&gt;</code> Auto-Tags.</p>
+
+      <div class="people-filter-bar hidden" id="people-filter-bar">
+        <div class="search-box people-search-box">
+          <svg class="search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <input type="text" class="search-input" id="input-people-search" placeholder="Filter people by name..." autocomplete="off" spellcheck="false" />
+          <button type="button" class="search-clear hidden" id="btn-clear-people-search" title="Clear search">&times;</button>
+        </div>
+        <label class="people-unnamed-toggle" for="chk-people-unnamed-only" title="Show only unnamed Person clusters">
+          <input type="checkbox" id="chk-people-unnamed-only" class="file-checkbox" />
+          <span>Unnamed Only</span>
+        </label>
+      </div>
+
+      <div class="people-modal-body" id="people-modal-body"></div>
+
+      <div class="modal-actions people-modal-actions">
+        <div class="toolbar-group">
+          <button type="button" class="btn btn-primary btn-sm" id="btn-people-cluster">Cluster Active Scan</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-people-reverse-face" title="Find all photos matching a face from any reference photo">Find Person by Photo&hellip;</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-people-rebuild-protos" title="Rebuild 3–5 multi-prototype sub-centroids per named person (angles, glasses, lighting, age)">Rebuild Face Models</button>
+          <button type="button" class="btn btn-danger-soft btn-sm" id="btn-people-clear-all">Clear All People Data</button>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-people-close">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Assign / Train Faces Modal -->
+  <div class="modal-backdrop hidden" id="face-assign-modal" role="dialog" aria-modal="true" aria-labelledby="face-assign-title">
+    <div class="modal-card modal-card-wide">
+      <div class="modal-header-row">
+        <div class="people-modal-title-group">
+          <h3 class="modal-title" id="face-assign-title">Assign &amp; Train Faces</h3>
+          <span class="selection-pill" id="face-assign-subtitle">0 faces</span>
+        </div>
+        <button type="button" class="icon-btn icon-btn-sm" id="btn-face-assign-close-x" title="Close" aria-label="Close">&times;</button>
+      </div>
+      <div class="face-assign-options-bar">
+        <label class="people-unnamed-toggle" title="Save &amp; Train adds a dedicated multi-prototype sub-centroid for this angle, lighting, or age so one correction improves future recognition immediately">
+          <input type="checkbox" id="chk-face-assign-propagate" checked />
+          <span>Also re-assign similar faces in other photos</span>
+        </label>
+        <div class="face-assign-proto-hint">Save &amp; Train adds a multi-prototype sub-centroid for this angle, lighting, or age — one correction immediately improves future recognition.</div>
+      </div>
+      <div class="face-assign-body" id="face-assign-body"></div>
+      <div class="modal-actions people-modal-actions">
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-face-assign-open-people">Open People Manager&hellip;</button>
+        <button type="button" class="btn btn-primary btn-sm" id="btn-face-assign-close">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Zero-Clutter Auto-Tagging Review Modal -->
+  <div class="modal-backdrop hidden" id="autotag-modal" role="dialog" aria-modal="true" aria-labelledby="autotag-modal-title">
+    <div class="modal-card modal-card-autotag">
+      <div class="modal-header-row">
+        <div class="autotag-title-group">
+          <h3 class="modal-title" id="autotag-modal-title">Zero-Clutter Auto-Tagging</h3>
+          <span class="autotag-engine-pill hidden" id="autotag-engine-pill">CLIP + EXIF</span>
+        </div>
+        <button type="button" class="icon-btn icon-btn-sm" id="btn-autotag-close" title="Close (Esc)" aria-label="Close">&times;</button>
+      </div>
+      <div class="autotag-toolbar">
+        <p class="modal-subtitle autotag-subtitle">Review and customize tags per photo. Nothing is written until you click <strong>Apply Selected Tags</strong>.</p>
+        <div class="autotag-toolbar-actions">
+          <button type="button" class="btn btn-secondary btn-xs" id="btn-autotag-select-all">Select All Auto</button>
+          <button type="button" class="btn btn-ghost btn-xs" id="btn-autotag-clear-all">Clear All</button>
+        </div>
+      </div>
+
+      <div class="autotag-loading hidden" id="autotag-loading" role="status" aria-live="polite">
+        <span class="autotag-spinner" aria-hidden="true"></span>
+        <span>Analyzing photos with local AI &amp; EXIF&hellip;</span>
+      </div>
+
+      <div class="autotag-list" id="autotag-list" role="list"></div>
+
+      <div class="autotag-footer">
+        <span class="autotag-summary" id="autotag-summary">0 tags selected</span>
+        <div class="modal-actions autotag-modal-actions">
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-autotag-cancel">Cancel</button>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-autotag-apply" disabled>Apply Selected Tags</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Document Deduplication (OCR) Modal (v9.12.1) -->
+  <div class="modal-backdrop hidden" id="ocr-doc-modal" role="dialog" aria-modal="true" aria-labelledby="ocr-doc-modal-title">
+    <div class="modal-card modal-card-wide">
+      <div class="modal-header-row">
+        <div class="people-modal-title-group">
+          <h3 class="modal-title" id="ocr-doc-modal-title">Duplicate Documents (Offline OCR)</h3>
+          <span class="selection-pill" id="ocr-doc-summary-pill">0 groups</span>
+        </div>
+        <button type="button" class="icon-btn icon-btn-sm" id="btn-ocr-doc-close-x" title="Close (Esc)" aria-label="Close">&times;</button>
+      </div>
+      <p class="modal-subtitle">Groups receipts, whiteboards, slides, and scanned pages with overlapping text (Jaccard token similarity &ge; 55%).</p>
+      <div class="ocr-doc-modal-body" id="ocr-doc-modal-body"></div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-ocr-doc-refresh">Re-Scan</button>
+        <button type="button" class="btn btn-primary btn-sm" id="btn-ocr-doc-close">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Library Video Player & Frame Grab Modal (v9.12.1) -->
+  <div class="modal-backdrop hidden" id="lib-video-modal" role="dialog" aria-modal="true" aria-labelledby="lib-video-modal-title">
+    <div class="modal-card modal-card-wide">
+      <div class="modal-header-row">
+        <div class="people-modal-title-group">
+          <h3 class="modal-title" id="lib-video-modal-title">Video Scene Preview</h3>
+          <span class="selection-pill" id="lib-video-ts-pill">0:00</span>
+        </div>
+        <button type="button" class="icon-btn icon-btn-sm" id="btn-lib-video-close-x" title="Close (Esc)" aria-label="Close">&times;</button>
+      </div>
+      <div class="lib-video-stage">
+        <video class="lib-video-player" id="lib-video-player" controls preload="metadata"></video>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-primary btn-sm btn-grab-frame" id="btn-lib-video-grab" title="Save current video frame as a full-resolution JPEG next to the video">Save Frame as JPG</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-lib-video-close">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Reverse Face Search Modal ("Find Person by Photo…") -->
+  <div class="modal-backdrop hidden" id="reverse-face-modal" role="dialog" aria-modal="true" aria-labelledby="rev-face-modal-title">
+    <div class="modal-card modal-card-wide">
+      <div class="modal-header-row">
+        <div class="people-modal-title-group">
+          <h3 class="modal-title" id="rev-face-modal-title">Reverse Face Search &mdash; Find Person by Photo</h3>
+        </div>
+        <button type="button" class="icon-btn icon-btn-sm" id="btn-rev-face-close-x" title="Close (Esc)" aria-label="Close">&times;</button>
+      </div>
+      <p class="modal-subtitle">Drop or pick any reference photo to find every photo of that person across your indexed archive (100% local, never uploaded).</p>
+
+      <div class="rev-face-controls-row">
+        <div class="rev-face-dropzone" id="rev-face-dropzone" role="button" tabindex="0" aria-label="Drop a reference photo or click to browse">
+          <input type="file" id="rev-face-file-input" class="hidden" accept="image/*" />
+          <span class="rev-face-drop-title">Drop a reference photo here, or <strong>click to browse</strong></span>
+          <span class="rev-face-drop-sub">Supports JPG, PNG, WebP &middot; Multi-face photos let you pick the target person</span>
+        </div>
+        <div class="rev-face-threshold-box">
+          <div class="slider-header">
+            <label class="field-label" for="rev-face-threshold">Similarity Threshold</label>
+            <span class="threshold-pill" id="rev-face-threshold-val">0.42</span>
+          </div>
+          <input type="range" id="rev-face-threshold" class="range-slider" min="0.30" max="0.70" step="0.02" value="0.42" />
+          <div class="slider-hints">
+            <span>Broader (0.30)</span>
+            <span>Stricter (0.70)</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="rev-face-picker hidden" id="rev-face-picker"></div>
+      <div class="rev-face-results" id="rev-face-results"></div>
+
+      <div class="modal-actions">
+        <button type="button" class="btn btn-primary btn-sm" id="btn-rev-face-close">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Virtual Collections / Smart Albums Modal -->
+  <div class="modal-backdrop hidden" id="album-modal" role="dialog" aria-modal="true" aria-labelledby="album-modal-title">
+    <div class="modal-card">
+      <div class="modal-header-row">
+        <h3 class="modal-title" id="album-modal-title">New Album</h3>
+        <button type="button" class="icon-btn icon-btn-sm" id="btn-album-close-x" title="Close (Esc)" aria-label="Close">&times;</button>
+      </div>
+      <p class="modal-subtitle" id="album-modal-subtitle">Organize photos into virtual albums without moving files on disk.</p>
+      <div class="album-modal-body">
+        <div class="album-field hidden" id="album-existing-wrap">
+          <label class="field-label" for="select-album-existing">Add to Existing Manual Album</label>
+          <select class="input-select" id="select-album-existing">
+            <option value="">&mdash; Or create a new album below &mdash;</option>
+          </select>
+        </div>
+        <div class="album-field">
+          <label class="field-label" for="input-album-name">Album Name</label>
+          <input type="text" class="input-text" id="input-album-name" placeholder="e.g. Best 2024, Zurich Trip, Portfolio..." maxlength="100" autocomplete="off" />
+        </div>
+        <div class="album-summary-box hidden" id="album-summary-box"></div>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost btn-sm" id="btn-album-cancel">Cancel</button>
+        <button type="button" class="btn btn-primary btn-sm" id="btn-album-save">Save Album</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Non-Destructive XMP Metadata Editor Modal -->
+  <div class="modal-backdrop hidden" id="xmp-editor-modal" role="dialog" aria-modal="true" aria-labelledby="xmp-editor-title">
+    <div class="modal-card">
+      <div class="modal-header-row">
+        <div class="people-modal-title-group">
+          <h3 class="modal-title" id="xmp-editor-title">Edit XMP Metadata</h3>
+          <span class="selection-pill" id="xmp-editor-filename">photo.jpg</span>
+        </div>
+        <button type="button" class="icon-btn icon-btn-sm" id="btn-xmp-close-x" title="Close (Esc)" aria-label="Close">&times;</button>
+      </div>
+      <p class="modal-subtitle">Non-destructive sidecar write (<code>.xmp</code> only &mdash; original photo file stays untouched; Ctrl+Z Undo supported).</p>
+      <div class="xmp-catalog-hint hidden" id="xmp-editor-catalog-hint">This photo is in your connected Lightroom / darktable catalog &mdash; use Read Metadata from File in your catalog to sync.</div>
+
+      <div class="xmp-editor-form">
+        <div class="xmp-field">
+          <span class="field-label">Star Rating</span>
+          <div class="xmp-stars-row" id="xmp-rating-stars" role="group" aria-label="Star Rating">
+            <button type="button" class="xmp-star-btn" data-xmp-rating="-1" title="Reject (-1)">Reject</button>
+            <button type="button" class="xmp-star-btn" data-xmp-rating="0" title="Clear rating">0&#9734;</button>
+            <button type="button" class="xmp-star-btn" data-xmp-rating="1" title="1 Star">1&#9733;</button>
+            <button type="button" class="xmp-star-btn" data-xmp-rating="2" title="2 Stars">2&#9733;</button>
+            <button type="button" class="xmp-star-btn" data-xmp-rating="3" title="3 Stars">3&#9733;</button>
+            <button type="button" class="xmp-star-btn" data-xmp-rating="4" title="4 Stars">4&#9733;</button>
+            <button type="button" class="xmp-star-btn" data-xmp-rating="5" title="5 Stars">5&#9733;</button>
+          </div>
+        </div>
+
+        <div class="xmp-field">
+          <span class="field-label">Color Label</span>
+          <div class="xmp-label-row" id="xmp-label-picker" role="group" aria-label="Color Label">
+            <button type="button" class="xmp-label-chip active" data-xmp-label="">None</button>
+            <button type="button" class="xmp-label-chip" data-xmp-label="Red"><span class="lib-color-dot is-red"></span>Red</button>
+            <button type="button" class="xmp-label-chip" data-xmp-label="Yellow"><span class="lib-color-dot is-yellow"></span>Yellow</button>
+            <button type="button" class="xmp-label-chip" data-xmp-label="Green"><span class="lib-color-dot is-green"></span>Green</button>
+            <button type="button" class="xmp-label-chip" data-xmp-label="Blue"><span class="lib-color-dot is-blue"></span>Blue</button>
+            <button type="button" class="xmp-label-chip" data-xmp-label="Purple"><span class="lib-color-dot is-purple"></span>Purple</button>
+          </div>
+        </div>
+
+        <div class="xmp-field">
+          <label class="field-label" for="xmp-title-input">Title</label>
+          <input type="text" class="input-text" id="xmp-title-input" placeholder="Photo title..." maxlength="200" autocomplete="off" />
+        </div>
+
+        <div class="xmp-field">
+          <label class="field-label" for="xmp-location-input">Location (IPTC)</label>
+          <input type="text" class="input-text" id="xmp-location-input" placeholder="City, venue, or landmark..." maxlength="300" autocomplete="off" />
+        </div>
+
+        <div class="xmp-field">
+          <label class="field-label" for="xmp-desc-input">Description / Caption</label>
+          <textarea class="input-text xmp-desc-textarea" id="xmp-desc-input" rows="3" placeholder="Caption or notes..."></textarea>
+        </div>
+
+        <div class="xmp-field">
+          <div class="xmp-tags-label-row">
+            <label class="field-label" for="xmp-tag-add-input">Tags &amp; AI Keywords</label>
+            <span class="xmp-tags-hint" id="xmp-tags-hint"></span>
+          </div>
+          <div class="xmp-tags-chips" id="xmp-tags-chips" aria-label="XMP Tags"></div>
+          <div class="xmp-tags-input-row">
+            <input type="text" class="input-text input-compact" id="xmp-tag-add-input" placeholder="Add or edit tag (Enter or comma)..." maxlength="120" autocomplete="off" />
+            <button type="button" class="btn btn-secondary btn-xs" id="btn-xmp-tag-add">+ Add</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-actions xmp-modal-actions">
+        <button type="button" class="btn btn-autotag btn-sm" id="btn-xmp-autotag" title="Run AI Auto-Tagging (OpenCLIP / Face / EXIF / Geo) on this photo">Auto-Tag&hellip;</button>
+        <div class="xmp-modal-actions-right">
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-xmp-cancel">Cancel</button>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-xmp-save">Save to .xmp</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Smart Photobook & Print Sequencer Modal -->
+  <div class="modal-backdrop hidden" id="photobook-modal" role="dialog" aria-modal="true" aria-labelledby="photobook-modal-title">
+    <div class="modal-card modal-card-wide photobook-modal-card">
+      <div class="modal-header-row">
+        <div class="people-modal-title-group">
+          <h3 class="modal-title" id="photobook-modal-title">Smart Photobook &amp; Print Sequencer</h3>
+          <span class="selection-pill" id="photobook-summary-pill">0 photos &middot; 0 spreads</span>
+        </div>
+        <button type="button" class="icon-btn icon-btn-sm" id="btn-photobook-close-x" title="Close (Esc)" aria-label="Close">&times;</button>
+      </div>
+      <p class="modal-subtitle">Color-harmonized double-page spreads with 300 DPI print-size checks. Drag spreads to reorder, swap pairs, then export a numbered sequence (<code>001_</code>, <code>002_</code>&hellip;) without modifying originals.</p>
+      <div class="photobook-modal-body" id="photobook-modal-body"></div>
+      <div class="modal-actions people-modal-actions">
+        <div class="toolbar-group">
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-photobook-resequence" disabled>Re-Sequence</button>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-photobook-export" disabled>Export Numbered Sequence (001_&hellip;)</button>
+        </div>
+        <button type="button" class="btn btn-ghost btn-sm" id="btn-photobook-close">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Local VLM Co-Pilot Modal (Compare / AI Captions / Logical Filter) -->
+  <div class="modal-backdrop hidden" id="vlm-modal" role="dialog" aria-modal="true" aria-labelledby="vlm-modal-title">
+    <div class="modal-card modal-card-wide vlm-modal-card">
+      <div class="modal-header-row">
+        <div class="people-modal-title-group">
+          <h3 class="modal-title" id="vlm-modal-title">Local VLM Co-Pilot</h3>
+        </div>
+        <button type="button" class="icon-btn icon-btn-sm" id="btn-vlm-modal-close-x" title="Close (Esc)" aria-label="Close">&times;</button>
+      </div>
+      <p class="modal-subtitle" id="vlm-modal-subtitle">100% local Vision-LLM via 127.0.0.1.</p>
+      <div class="vlm-modal-body" id="vlm-modal-body"></div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-vlm-modal-close">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Library Smart Highlights Modal -->
+  <div class="modal-backdrop hidden" id="lib-highlights-modal" role="dialog" aria-modal="true" aria-labelledby="lib-hl-modal-title">
+    <div class="modal-card modal-card-wide">
+      <div class="modal-header-row">
+        <div class="people-modal-title-group">
+          <h3 class="modal-title" id="lib-hl-modal-title">Library Smart Highlights (Pick Best N)</h3>
+        </div>
+        <button type="button" class="icon-btn icon-btn-sm" id="btn-lib-hl-close-x" title="Close (Esc)" aria-label="Close">&times;</button>
+      </div>
+      <p class="modal-subtitle">Select the best, visually diverse photos from your current Library filters (combines Quality, Sharpness, Aesthetic &amp; optional Personal Taste).</p>
+
+      <div class="lib-hl-form">
+        <div class="lib-hl-row">
+          <label class="field-label" for="input-lib-hl-count">Target Highlight Count (N)</label>
+          <div class="lib-hl-count-group">
+            <button type="button" class="btn btn-secondary btn-xs" data-lib-hl-preset="10">10</button>
+            <button type="button" class="btn btn-secondary btn-xs" data-lib-hl-preset="25">25</button>
+            <button type="button" class="btn btn-secondary btn-xs" data-lib-hl-preset="50">50</button>
+            <input type="number" class="input-text input-compact lib-hl-num-input" id="input-lib-hl-count" min="1" max="200" step="1" value="25" />
+          </div>
+        </div>
+
+        <div class="lib-hl-row">
+          <div class="slider-header">
+            <label class="field-label" for="input-lib-hl-diversity">Scene Diversity</label>
+            <span class="threshold-pill" id="lib-hl-diversity-val">50%</span>
+          </div>
+          <input type="range" id="input-lib-hl-diversity" class="range-slider" min="0.00" max="1.00" step="0.05" value="0.50" />
+          <div class="slider-hints"><span>Pure Quality</span><span>Max Variety</span></div>
+        </div>
+
+        <div class="lib-hl-row">
+          <div class="slider-header">
+            <label class="field-label" for="input-lib-hl-taste">Personal Taste Weight (&ldquo;Cull like Me&rdquo;)</label>
+            <span class="threshold-pill" id="lib-hl-taste-val">0%</span>
+          </div>
+          <input type="range" id="input-lib-hl-taste" class="range-slider" min="0" max="50" step="5" value="0" />
+          <div class="slider-hints"><span>Off (0%)</span><span>Strong (50%)</span></div>
+        </div>
+
+        <label class="settings-toggle-row" for="chk-lib-hl-exclude-blinks">
+          <input type="checkbox" id="chk-lib-hl-exclude-blinks" class="file-checkbox" checked />
+          <span>Exclude Blinks (Eyes Closed)</span>
+        </label>
+        <label class="settings-toggle-row" for="chk-lib-hl-exclude-blurry">
+          <input type="checkbox" id="chk-lib-hl-exclude-blurry" class="file-checkbox" checked />
+          <span>Exclude Blurry Shots</span>
+        </label>
+        <label class="settings-toggle-row" for="chk-lib-hl-exclude-documents">
+          <input type="checkbox" id="chk-lib-hl-exclude-documents" class="file-checkbox" checked />
+          <span>Exclude Documents &amp; Screenshots</span>
+        </label>
+      </div>
+
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost btn-sm" id="btn-lib-hl-cancel">Cancel</button>
+        <button type="button" class="btn btn-primary btn-sm" id="btn-lib-hl-run">Pick Highlights</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Phone / Tablet Pairing (QR Mobile Companion) Modal -->
+  <div class="modal-backdrop hidden" id="mobile-pairing-modal" role="dialog" aria-modal="true" aria-labelledby="mobile-pairing-title">
+    <div class="modal-card modal-card-mobile-pair">
+      <div class="modal-header">
+        <div class="mobile-pair-head-title">
+          <h3 id="mobile-pairing-title">Phone &amp; Tablet Pairing (Offline QR)</h3>
+          <span class="selection-pill" id="mobile-pair-status-pill">Off (127.0.0.1 only)</span>
+        </div>
+        <button type="button" class="icon-btn icon-btn-sm" id="btn-mobile-pair-close-x" aria-label="Close">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      <div class="mobile-pair-body">
+        <div class="mobile-pair-controls-row">
+          <div class="mobile-pair-ip-wrap">
+            <label class="settings-sub-label" for="select-mobile-pair-ip">Local Wi-Fi / LAN Adapter</label>
+            <select class="input-select select-compact" id="select-mobile-pair-ip">
+              <option value="">Detecting local IP&hellip;</option>
+            </select>
+          </div>
+          <div class="mobile-pair-toggle-btns">
+            <button type="button" class="btn btn-primary btn-sm" id="btn-mobile-pair-start">Start LAN Pairing</button>
+            <button type="button" class="btn btn-danger-soft btn-sm hidden" id="btn-mobile-pair-stop">Stop Server</button>
+          </div>
+        </div>
+
+        <div class="mobile-pair-qr-stage hidden" id="mobile-pair-qr-stage">
+          <div class="mobile-pair-qr-frame">
+            <img id="mobile-pair-qr-img" class="mobile-pair-qr-img" alt="Offline QR Code for Phone Pairing" />
+            <div class="mobile-pair-qr-expired hidden" id="mobile-pair-qr-expired">
+              <span>One-time QR token used or expired.</span>
+              <button type="button" class="btn btn-primary btn-xs" id="btn-mobile-pair-regen-inline">Generate New QR</button>
+            </div>
+          </div>
+          <div class="mobile-pair-qr-info">
+            <div class="mobile-pair-step-title">Scan with Phone or Tablet Camera</div>
+            <p class="settings-hint">Opens the touch-optimized Couch-Culling &amp; Download companion in your mobile browser (same Wi-Fi). Add to Home Screen for full-screen app mode.</p>
+            <div class="mobile-pair-url-row">
+              <input type="text" class="input-text input-compact" id="input-mobile-pair-url" readonly aria-label="Pairing URL" />
+              <button type="button" class="btn btn-secondary btn-xs" id="btn-mobile-pair-copy">Copy</button>
+              <button type="button" class="btn btn-secondary btn-xs" id="btn-mobile-pair-regen" title="Issue a fresh one-time pairing token">New QR</button>
+            </div>
+            <div class="mobile-pair-ttl" id="mobile-pair-ttl">One-time token &middot; expires in 10:00</div>
+          </div>
+        </div>
+
+        <div class="mobile-pair-devices-box">
+          <div class="mobile-pair-devices-head">
+            <span class="settings-section-title">Phone &rarr; PC Wi-Fi Import Folder</span>
+            <span class="selection-pill" id="mobile-import-stats-pill">0 imported</span>
+          </div>
+          <div class="mobile-pair-url-row">
+            <input type="text" class="input-text input-compact" id="input-mobile-import-dir" readonly aria-label="Phone Import Target Folder" />
+            <button type="button" class="btn btn-secondary btn-xs" id="btn-mobile-import-browse">Choose&hellip;</button>
+          </div>
+          <div class="settings-hint">Uploaded phone photos &amp; videos are checked instantly via <code>xxHash64</code> &mdash; duplicates already in your Library or import folder are automatically skipped.</div>
+        </div>
+
+        <div class="mobile-pair-devices-box">
+          <div class="mobile-pair-devices-head">
+            <span class="settings-section-title">Connected Devices <span class="count-pill" id="mobile-pair-device-count">0</span></span>
+            <button type="button" class="btn btn-danger-soft btn-xs" id="btn-mobile-pair-disconnect-all" disabled>Disconnect All</button>
+          </div>
+          <div class="mobile-pair-devices-list" id="mobile-pair-devices-list">
+            <div class="settings-hint">No phones or tablets connected yet.</div>
+          </div>
+        </div>
+
+        <div class="mobile-pair-security-note">
+          <strong>Safe-Scope &amp; Firewall:</strong> Off by default. Mobile sessions can only browse Library previews, mark &#9733; Winners / Rejects, write non-destructive 1&#9733;&ndash;5&#9733; XMP ratings, download photos, and upload new phone photos into the import folder &mdash; <strong>zero delete or system access</strong>. Allow Windows Firewall for <em>Private Networks</em> if prompted on first start.<br />
+          <strong>Local Wi-Fi Notice:</strong> Your phone browser may display <em>&ldquo;Not Secure&rdquo;</em> for local <code>http://192.168.x.x</code> addresses &mdash; this is normal for private LAN devices and protected by your home Wi-Fi (WPA2/WPA3) + one-time token. Use only on trusted private Wi-Fi.
+        </div>
+      </div>
+
+      <div class="modal-actions">
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-mobile-pair-close">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Batch Rename Modal (EXIF / Camera / Sequence Tokens + Ctrl+Z Undo) -->
+  <div class="modal-backdrop hidden" id="batch-rename-modal" role="dialog" aria-modal="true" aria-labelledby="batch-rename-modal-title">
+    <div class="modal-card modal-card-wide batch-rename-card">
+      <div class="modal-header-row">
+        <div class="batch-rename-title-wrap">
+          <h3 class="modal-title" id="batch-rename-modal-title">Batch Rename Files</h3>
+          <span class="selection-pill" id="batch-rename-count-pill">0 files</span>
+        </div>
+        <button type="button" class="icon-btn icon-btn-sm" id="btn-batch-rename-close" title="Close" aria-label="Close">&times;</button>
+      </div>
+      <p class="modal-subtitle">Rename selected files using EXIF date, camera model, original stem, and sequence tokens. Protected folders are automatically skipped.</p>
+
+      <div class="batch-rename-controls">
+        <label class="batch-rename-field batch-rename-field-template">
+          <span class="field-label">Filename Template</span>
+          <input type="text" class="input-text" id="input-batch-rename-template" value="{YYYY}-{MM}-{DD}_{Orig}" autocomplete="off" spellcheck="false" />
+        </label>
+        <label class="batch-rename-field batch-rename-field-seq">
+          <span class="field-label">Start Seq</span>
+          <input type="number" class="input-text" id="input-batch-rename-seq" value="1" min="0" step="1" />
+        </label>
+      </div>
+
+      <div class="batch-rename-tokens" id="batch-rename-token-chips" aria-label="Insert Template Token">
+        <span class="field-label">Insert Token:</span>
+        <button type="button" class="btn btn-ghost btn-xs batch-rename-token-chip" data-rename-token="{YYYY}-{MM}-{DD}">{YYYY}-{MM}-{DD}</button>
+        <button type="button" class="btn btn-ghost btn-xs batch-rename-token-chip" data-rename-token="{Camera}">{Camera}</button>
+        <button type="button" class="btn btn-ghost btn-xs batch-rename-token-chip" data-rename-token="{Orig}">{Orig}</button>
+        <button type="button" class="btn btn-ghost btn-xs batch-rename-token-chip" data-rename-token="{Seq:03}">{Seq:03}</button>
+      </div>
+
+      <div class="batch-rename-summary" id="batch-rename-summary" aria-live="polite">Ready to preview.</div>
+
+      <div class="batch-rename-preview-wrap">
+        <table class="batch-rename-table">
+          <thead>
+            <tr>
+              <th>Before</th>
+              <th class="batch-rename-th-arrow" aria-hidden="true"></th>
+              <th>After</th>
+              <th class="batch-rename-th-status">Status</th>
+            </tr>
+          </thead>
+          <tbody id="batch-rename-preview-body"></tbody>
+        </table>
+      </div>
+
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost btn-sm" id="btn-batch-rename-cancel">Cancel</button>
+        <button type="button" class="btn btn-primary btn-sm" id="btn-batch-rename-apply" disabled>Rename Files (Ctrl+Z Undo)</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Offline HTML Proofing Gallery & Print Contact Sheet Export Modal -->
+  <div class="modal-backdrop hidden" id="gallery-export-modal" role="dialog" aria-modal="true" aria-labelledby="gallery-export-modal-title">
+    <div class="modal-card modal-card-gallery-export">
+      <div class="modal-header-row">
+        <div class="gallery-export-title-wrap">
+          <h3 class="modal-title" id="gallery-export-modal-title">Offline HTML Gallery &amp; Contact Sheet</h3>
+          <span class="selection-pill" id="gallery-export-scope-pill">0 selected photos</span>
+        </div>
+        <button type="button" class="icon-btn icon-btn-sm" id="btn-gallery-export-close" title="Close (Esc)" aria-label="Close">&times;</button>
+      </div>
+      <p class="modal-subtitle">Generate a single self-contained offline <code>.html</code> file with embedded thumbnails &mdash; no external server or internet required.</p>
+
+      <div class="gallery-export-form">
+        <div class="gallery-export-field">
+          <label class="field-label" for="input-gallery-title">Gallery / Sheet Title</label>
+          <input type="text" class="input-text" id="input-gallery-title" value="Photo Selection" maxlength="120" autocomplete="off" />
+        </div>
+
+        <div class="gallery-export-field">
+          <span class="field-label">Layout Mode</span>
+          <div class="segmented-control gallery-layout-control" id="gallery-layout-select" role="radiogroup" aria-label="Gallery Export Layout">
+            <button type="button" class="seg-btn active" data-layout="gallery" aria-pressed="true">Interactive Proofing Gallery (.html)</button>
+            <button type="button" class="seg-btn" data-layout="contact_sheet" aria-pressed="false">Print Contact Sheet (A4 / PDF)</button>
+          </div>
+          <div class="gallery-export-hint" id="gallery-layout-hint">Self-contained offline HTML proofing gallery with lightbox, keyboard navigation, and client pick export.</div>
+        </div>
+
+        <div class="gallery-export-row">
+          <div class="gallery-export-field">
+            <label class="field-label" for="select-gallery-maxdim">Image Size</label>
+            <select class="input-select" id="select-gallery-maxdim">
+              <option value="800">800px (Compact)</option>
+              <option value="1200" selected>1200px (Balanced)</option>
+              <option value="1600">1600px (High Quality)</option>
+            </select>
+          </div>
+          <div class="gallery-export-field">
+            <label class="field-label" for="select-gallery-cols">Columns</label>
+            <select class="input-select" id="select-gallery-cols">
+              <option value="3">3 Columns</option>
+              <option value="4" selected>4 Columns</option>
+              <option value="5">5 Columns</option>
+            </select>
+          </div>
+        </div>
+
+        <label class="settings-toggle-row" for="chk-gallery-exif">
+          <input type="checkbox" id="chk-gallery-exif" class="file-checkbox" checked />
+          <span>Include Camera / EXIF &amp; Star Ratings</span>
+        </label>
+
+        <div class="gallery-export-result hidden" id="gallery-export-result" role="status" aria-live="polite"></div>
+      </div>
+
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost btn-sm" id="btn-gallery-export-cancel">Cancel</button>
+        <button type="button" class="btn btn-primary btn-sm" id="btn-gallery-export-run">Export HTML Gallery</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Floating Interactive Help Hint Tooltip -->
+  <div class="gb-hint-tooltip hidden" id="gb-hint-tooltip" role="tooltip"></div>
+
+  <!-- Toast Container -->
+  <div class="toast-container" id="toast-container" aria-live="polite"></div>
+
+  <script src="/static/boot_guard.js"></script>
+  <script type="module" src="/static/app.js"></script>
+</body>
+</html>

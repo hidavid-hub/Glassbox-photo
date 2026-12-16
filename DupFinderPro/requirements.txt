@@ -1,0 +1,27 @@
+# GlassBox Photo v9.12.1 Runtime Dependencies
+
+# Core Image, Hashing & File Operations
+Pillow>=10.0.0
+imagehash>=4.3.1
+xxhash>=3.4.0
+numpy>=1.26.0
+send2trash>=1.8.2
+
+# Modern Desktop Web-UI
+fastapi>=0.115.0
+uvicorn>=0.30.0
+pydantic>=2.0.0
+pywebview>=5.0
+
+# AI Embeddings, HEIC/RAW Images & Video/Audio Deduplication
+# Note (Windows GPU acceleration): For DirectML GPU support (AMD/Intel/NVIDIA),
+# replace `onnxruntime` with `onnxruntime-directml>=1.18.0` (mutually exclusive).
+onnxruntime>=1.18.0
+pillow-heif>=0.18.0
+rawpy>=0.21.0
+av>=12.0.0
+
+# Optional Add-Ons (auto-detected if installed; not required for core app)
+# - rapidocr-onnxruntime  (optional cross-platform OCR fallback; installed isolated via AI Models UI)
+# - tokenizers            (optional Rust SentencePiece accelerator for SigLIP 2; pure-Python Viterbi built-in)
+# - Ollama / llama.cpp    (optional 127.0.0.1 Local VLM Co-Pilot; pure stdlib urllib, 0 extra Python deps)
