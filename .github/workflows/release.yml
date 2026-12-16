@@ -46,6 +46,35 @@ jobs:
           pip install -r requirements-dev.txt
           pip install pyinstaller
 
+      - name: Cache ONNX Test Models
+        uses: actions/cache@v4
+        with:
+          path: DupFinderPro/models/*.onnx
+          key: onnx-core-models-v1
+
+      - name: Download Core ONNX Models for Full Test Suite
+        run: |
+          @'
+          import os, sys
+          sys.path.insert(0, ".")
+          from backend.text_search import download_catalog_model, get_model_catalog
+          wanted = (
+              "mobilenetv2-12",
+              "dinov2-small-int8",
+              "clip-vit-b32-vision-int8",
+              "clip-vit-b32-text-int8",
+              "face-culling-onnx",
+          )
+          status = {e["id"]: e.get("installed", False) for e in get_model_catalog()}
+          for mid in wanted:
+              if status.get(mid):
+                  print(f"[cached] {mid}")
+              else:
+                  print(f"[downloading] {mid} ...")
+                  download_catalog_model(mid)
+                  print(f"[ok] {mid}")
+          '@ | python -
+
       - name: Run Contract Audit
         run: python tools/audit_contracts.py
 
