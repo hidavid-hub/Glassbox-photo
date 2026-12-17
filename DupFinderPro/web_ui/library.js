@@ -2877,8 +2877,14 @@ export class LibraryView {
       if (this.stackMode && this.stackData) {
         const sc = Number(this.stackData.stack_count || 0);
         const si = Number(this.stackData.stacked_items || 0);
+        const tot = Number(this.stackData.total_items || 0);
+        const usedEmb = Number(this.stackData.used_embeddings || 0);
         const ms = Math.round(Number(this.stackData.took_ms || 0));
-        this.el.stackSummary.textContent = `${sc} stack${sc === 1 ? "" : "s"} · ${si} similar photos · ${ms} ms`;
+        if (sc === 0 && tot > 0 && usedEmb === 0) {
+          this.el.stackSummary.textContent = "0 stacks · No AI vectors indexed yet — click Sync Library";
+        } else {
+          this.el.stackSummary.textContent = `${sc} stack${sc === 1 ? "" : "s"} · ${si} similar photos · ${ms} ms`;
+        }
       } else {
         this.el.stackSummary.textContent = "";
       }

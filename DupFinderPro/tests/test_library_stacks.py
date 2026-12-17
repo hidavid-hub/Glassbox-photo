@@ -168,3 +168,72 @@ def test_api_library_stacks_endpoint(tmp_path) -> None:
     bbody = resp_burst.json()
     assert bbody["stack_count"] == 1
     assert len(bbody["entries"]) == 1
+
+
+def test_siglip2_and_lite_mobilenet_vector_resolution_and_stack_fallback(tmp_path) -> None:
+    import base64
+    from backend.hashing_utils import HashCache
+    from backend.library_sync import (
+        LibrarySyncWorker,
+        resolve_active_library_vector_model,
+        resolve_library_vision_model,
+    )
+
+    assert resolve_library_vision_model("siglip2-base-multilingual") == "siglip2-base-vision-int8.onnx"
+    assert resolve_library_vision_model("mobilenetv2-12") == "mobilenetv2-12.onnx"
+    assert resolve_library_vision_model("clip-vit-b32") == "clip-vit-b32-vision-int8.onnx"
+
+    # Lite directory with only mobilenetv2-12.onnx -> resolves to mobilenetv2-12
+    lite_models = tmp_path / "lite_models"
+    lite_models.mkdir()
+    (lite_models / "mobilenetv2-12.onnx").write_bytes(b"fake-onnx")
+    assert resolve_active_library_vector_model("auto", models_dir=str(lite_models)) == "mobilenetv2-12"
+
+    # Sync worker builds isolated siglip2-base-multilingual index from cached SigLIP 2 embeddings
+    db_path = tmp_path / "lib_sig.db"
+    store = LibraryStore(db_path)
+    cache = HashCache(str(tmp_path / "cache_sig.db"))
+    photos = tmp_path / "sig_photos"
+    photos.mkdir()
+    f1 = photos / "s1.jpg"
+    f2 = photos / "s2.jpg"
+    from PIL import Image
+
+    Image.new("RGB", (16, 16), (120, 80, 40)).save(str(f1), format="JPEG")
+    Image.new("RGB", (16, 16), (122, 82, 42)).save(str(f2), format="JPEG")
+
+    v1 = _unit([1.0] + [0.0] * 767).astype(np.float16)
+    v2 = _unit([0.99, 0.05] + [0.0] * 766).astype(np.float16)
+    st1, st2 = f1.stat(), f2.stat()
+    cache.set(
+        str(f1),
+        st1.st_size,
+        st1.st_mtime_ns,
+        "embed:onnx:siglip2-base-vision-int8.onnx",
+        "16x16|" + base64.b64encode(v1.tobytes()).decode("ascii"),
+    )
+    cache.set(
+        str(f2),
+        st2.st_size,
+        st2.st_mtime_ns,
+        "embed:onnx:siglip2-base-vision-int8.onnx",
+        "16x16|" + base64.b64encode(v2.tobytes()).decode("ascii"),
+    )
+
+    store.add_root(str(photos))
+    worker = LibrarySyncWorker(store=store, hash_cache=cache)
+    summary = worker.sync(compute_clip=False, model_id="siglip2-base-multilingual", models_dir=str(lite_models))
+    assert summary["vectors_indexed"] == 2
+    assert summary["model_id"] == "siglip2-base-multilingual"
+    assert store.get_vector_index("siglip2-base-multilingual").count() == 2
+
+    # Stack endpoint finds stacks via fallback even when CLIP index is empty
+    app = create_app()
+    app.state.ctx._library_store = store
+    client = TestClient(app)
+    resp = client.post("/api/library/stacks", json={"mode": "visual", "stack_sensitivity": "balanced"})
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["stack_count"] == 1
+    assert body["model_id"] == "siglip2-base-multilingual"
+    cache.close()

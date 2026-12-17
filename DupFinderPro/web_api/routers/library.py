@@ -34,7 +34,10 @@ import numpy as np
 
 from backend.highlight_picker import select_highlights_mmr as _default_select_highlights_mmr
 from backend.library_stacks import cluster_library_stacks
-from backend.library_sync import LibrarySyncWorker
+from backend.library_sync import (
+    LibrarySyncWorker,
+    resolve_active_library_vector_model,
+)
 from backend.text_search import ClipTextEncoder, normalize_sensitivity
 from backend.xmp_writer import normalize_xmp_naming
 from utils.helpers import win_long_path
@@ -150,6 +153,10 @@ def build_library_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
         def _run_sync() -> None:
             try:
                 store = ctx.get_library_store()
+                m_dir = get_models_dir()
+                with ctx.lock:
+                    pref_sem = str(ctx.settings.get("semantic_encoder") or "auto")
+                target_model_id = resolve_active_library_vector_model(pref_sem, models_dir=m_dir)
                 worker_cls = get_library_sync_worker_cls()
                 worker = worker_cls(
                     store=store,
@@ -160,6 +167,8 @@ def build_library_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
                     root_id=req.root_id,
                     force_reindex=bool(req.force_reindex),
                     compute_clip=bool(req.compute_clip),
+                    model_id=target_model_id,
+                    models_dir=m_dir,
                     cancel_event=ctx._library_sync_cancel,
                     progress_cb=_on_progress,
                 )
@@ -857,7 +866,19 @@ def build_library_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
             }
 
         # Batch-load cached normalized embeddings without re-decoding any images
-        vec_ids, vec_mat = store.get_vector_index(active_model_id).load_all()
+        # (falls back gracefully across SigLIP 2 -> CLIP -> MobileNetV2 lite index)
+        chosen_model_id = active_model_id
+        vec_ids, vec_mat = store.get_vector_index(chosen_model_id).load_all()
+        if vec_mat.ndim != 2 or vec_mat.shape[0] == 0:
+            for fb_model_id in ("siglip2-base-multilingual", "clip-vit-b32", "mobilenetv2-12"):
+                if fb_model_id == chosen_model_id:
+                    continue
+                fb_ids, fb_mat = store.get_vector_index(fb_model_id).load_all()
+                if fb_mat.ndim == 2 and fb_mat.shape[0] > 0:
+                    chosen_model_id = fb_model_id
+                    vec_ids, vec_mat = fb_ids, fb_mat
+                    break
+        active_model_id = chosen_model_id
         row_by_id = {int(mid): idx for idx, mid in enumerate(vec_ids)}
         vec_dim = int(vec_mat.shape[1]) if (vec_mat.ndim == 2 and vec_mat.shape[0] > 0) else 0
 
@@ -996,7 +1017,18 @@ def build_library_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
                 "model_id": active_model_id,
             }
 
-        vec_ids, vec_mat = store.get_vector_index(active_model_id).load_all()
+        chosen_model_id = active_model_id
+        vec_ids, vec_mat = store.get_vector_index(chosen_model_id).load_all()
+        if vec_mat.ndim != 2 or vec_mat.shape[0] == 0:
+            for fb_model_id in ("siglip2-base-multilingual", "clip-vit-b32", "mobilenetv2-12"):
+                if fb_model_id == chosen_model_id:
+                    continue
+                fb_ids, fb_mat = store.get_vector_index(fb_model_id).load_all()
+                if fb_mat.ndim == 2 and fb_mat.shape[0] > 0:
+                    chosen_model_id = fb_model_id
+                    vec_ids, vec_mat = fb_ids, fb_mat
+                    break
+        active_model_id = chosen_model_id
         row_by_id = {int(mid): idx for idx, mid in enumerate(vec_ids)}
         vec_dim = int(vec_mat.shape[1]) if (vec_mat.ndim == 2 and vec_mat.shape[0] > 0) else 0
 

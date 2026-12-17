@@ -2069,7 +2069,7 @@ def _https_download_to_file(
             conn.request(
                 "GET",
                 path_query,
-                headers={"User-Agent": "GlassBoxPhoto-ModelManager/9.12.1"},
+                headers={"User-Agent": "GlassBoxPhoto-ModelManager/9.12.2"},
             )
             resp = conn.getresponse()
             if resp.status in (301, 302, 303, 307, 308):

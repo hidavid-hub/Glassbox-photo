@@ -123,7 +123,10 @@ from backend.gear_analytics import (
 )
 from backend.hashing_utils import get_hash_cache
 from backend.library_store import LibraryStore
-from backend.library_sync import LibrarySyncWorker
+from backend.library_sync import (
+    LibrarySyncWorker,
+    resolve_active_library_vector_model,
+)
 from backend.ocr_engine import (
     OCR_PACKAGES_DIR,
     ensure_ocr_packages_on_path,
@@ -2267,6 +2270,9 @@ class AppContext:
         def _run_sync() -> None:
             try:
                 store = self.get_library_store()
+                with self.lock:
+                    pref_sem = str(self.settings.get("semantic_encoder") or "auto")
+                target_model_id = resolve_active_library_vector_model(pref_sem, models_dir=MODELS_DIR)
                 worker = LibrarySyncWorker(
                     store=store,
                     hash_cache=get_hash_cache(),
@@ -2276,6 +2282,8 @@ class AppContext:
                     root_id=None,
                     force_reindex=False,
                     compute_clip=False,
+                    model_id=target_model_id,
+                    models_dir=MODELS_DIR,
                     cancel_event=self._library_sync_cancel,
                     progress_cb=_on_progress,
                 )

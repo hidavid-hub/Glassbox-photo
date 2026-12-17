@@ -99,8 +99,11 @@ def _extract_signature_pyav(path: str) -> Optional[dict[str, Any]]:
             duration = float(stream.duration * stream.time_base)
 
         resolution: Optional[tuple[int, int]] = None
-        if stream.width and stream.height:
-            resolution = (int(stream.width), int(stream.height))
+        cctx = getattr(stream, "cctx", None) or getattr(stream, "codec_context", stream)
+        sw = getattr(cctx, "width", None)
+        sh = getattr(cctx, "height", None)
+        if sw and sh:
+            resolution = (int(sw), int(sh))
 
         frames: list[Image.Image] = []
         fallback_frame: Optional[Image.Image] = None

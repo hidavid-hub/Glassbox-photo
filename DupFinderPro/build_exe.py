@@ -16,6 +16,11 @@ from config import APP_NAME, APP_SLUG, APP_VERSION
 DIST_DIR = os.path.join(HERE, "dist")
 BUILD_DIR = os.path.join(HERE, "build")
 LITE_ONNX_MODEL = "mobilenetv2-12.onnx"
+LITE_EXTRA_ASSETS = (
+    "world_countries_110m.geojson",
+    "clip-vit-b32-vocab.json",
+    "clip-vit-b32-merges.txt",
+)
 
 EXPECTED_ONNX_MODELS = (
     "mobilenetv2-12.onnx",
@@ -222,7 +227,8 @@ def build(
         tokenizer_assets = [f for f in dir_entries if f.lower().endswith(TOKENIZER_ASSET_EXTENSIONS)]
         if models_mode == "lite":
             selected_models = [m for m in available_models if m.lower() == LITE_ONNX_MODEL]
-            selected_assets: list[str] = []
+            lite_asset_set = {a.lower() for a in LITE_EXTRA_ASSETS}
+            selected_assets = [f for f in tokenizer_assets if f.lower() in lite_asset_set]
             if not selected_models:
                 print(f"WARNING: Lite model '{LITE_ONNX_MODEL}' not found in models/.")
         else:
@@ -413,7 +419,7 @@ def verify_bundle(dist_app_dir: str, models_mode: str = "all") -> list[str]:
             missing.append(f"web_ui/{ui_fname}")
 
     expected_models = (
-        (LITE_ONNX_MODEL,) if models_mode == "lite" else EXPECTED_ALL_MODEL_FILES
+        (LITE_ONNX_MODEL, *LITE_EXTRA_ASSETS) if models_mode == "lite" else EXPECTED_ALL_MODEL_FILES
     )
     bundled_models_dir = os.path.join(resource_root, "models")
     for fname in expected_models:
@@ -431,7 +437,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--models",
         choices=("all", "lite"),
         default="all",
-        help="Model bundle mode: 'all' (default, bundle all ONNX models) or 'lite' (bundle only mobilenetv2-12.onnx).",
+        help="Model bundle mode: 'all' (default, bundle all ONNX models) or 'lite' (bundle mobilenetv2-12.onnx + offline map/tokenizer assets).",
     )
     parser.add_argument(
         "--zip",

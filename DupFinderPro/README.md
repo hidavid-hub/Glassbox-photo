@@ -1,4 +1,4 @@
-# GlassBox Photo v9.12.1
+# GlassBox Photo v9.12.2
 
 [![Latest Release](https://img.shields.io/github/v/release/hidavid-hub/Glassbox-photo?style=flat-square)](https://github.com/hidavid-hub/Glassbox-photo/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/hidavid-hub/Glassbox-photo/total?style=flat-square&color=brightgreen)](https://github.com/hidavid-hub/Glassbox-photo/releases)
@@ -17,7 +17,7 @@
 ---
 
 ## Table of Contents
-1. [What's New in v9.12.1](#whats-new-in-v9121)
+1. [What's New in v9.12.2](#whats-new-in-v9122)
 2. [Two Clean Workspaces: Session vs. Library](#two-clean-workspaces-session-vs-library)
 3. [Session Mode — 9 Scan & Search Engines](#session-mode--9-scan--search-engines)
 4. [Persistent Library Mode, World Map & Time Travel](#persistent-library-mode-world-map--time-travel)
@@ -34,17 +34,16 @@
 
 ---
 
-## What's New in v9.12.1
+## What's New in v9.12.2
 
 | Feature | Highlights |
 | :--- | :--- |
+| **SigLIP 2 Multilingual & Lite-Bundle Library Vector Sync** | Library Sync now natively builds isolated **768-D SigLIP 2** (`siglip2-base-multilingual`), **512-D CLIP**, or **1000-D MobileNetV2** (`--models lite` out-of-the-box fallback) vector indexes depending on installed models, with automatic fallback across `Stack Similar`, `Smart Highlights`, and *"Cull like Me"*. |
+| **Out-of-the-Box Offline World Map in Lite Releases** | `--models lite` standalone Windows builds now bundle `world_countries_110m.geojson` and CLIP BPE tokenizer assets (`~2.2 MB`) alongside `mobilenetv2-12.onnx`, plus PyAV `codec_context` modernization and fresh-clone `pytest` skip guards (`524/524` passing tests). |
 | **GlassBox Photo Identity, Custom Icon & Seamless Migration** | Rebranded from *DupFinder Pro* to **GlassBox Photo** with a custom translucent glass-cube & lens app icon (`glassbox_photo.ico` + `web_ui/glassbox_icon.png` across Desktop, Topbar, Browser Favicons, Mobile PWA Home Screen & Windows Explorer menu) and automatic, fail-safe `~/.DupFinderPro` → `~/.GlassBoxPhoto` migration (including Lightroom & darktable Lua bridge fallbacks). |
 | **Library Similar Photo & Time-Burst Stacks (`Stack Similar`)** | Collapsible photo stacks right inside the Library grid with a live mode switcher (**Visual Similar** ↔ **Time-Burst Series** with configurable time window), Strict/Balanced/Loose similarity, **`Stacks Only`** focus filter, inline Set Action Bar (**`★ Pick Best (Reject Rest)`**, **Survey**, **A/B Compare**, **Select Set**, **Cover** pinning), and persisted preferences in `settings.json`. |
 | **Compare A/B Knockout, Auto-Next & `A`/`B` XMP Switcher** | Reject Photo A (`A`) or Photo B (`X`) directly inside Compare A/B (with `U` Undo) to automatically slide in the next active photo from the stack, sync marks across Library & Session, and crown the sole survivor as `★ Winner`. A color-coded **`A` (blue) / `B` (green)** switcher in the XMP bar makes it unmistakable which photo's stars, color labels, and **`Edit A/B XMP…`** are being edited. |
-| **Session ↔ Library Card Parity & Direct Set Navigation** | Session Grid Cards now share the Library **Hover Quick-Bar** (`1★–5★`, Color Labels, `Tag`) and **`⛶` Fullscreen Loupe** button with bidirectional live XMP sync; click any Session **Set Header** or use **`← Prev Set` / `Next Set →`** inside the inline Compare Inspector (`★ Winner A`, `XMP A 5★`) to step directly between duplicate sets. |
-| **Global `?` Help Hints & Right-Click Context Menus Everywhere** | Click **`?`** in the top-right header (`show_help_hints`) to toggle plain-language, cursor-following hover cards across Topbar, Session, Library, Save Smart Album, Vault, and Dashboard tools. Added native right-click context menus to **Knockout Survey tiles** (main & Pop-Out), **Library sidebar folders & albums**, and **Compare A/B stages**. |
-| **Highlights `Exclude Documents`, People Unassign & AI Search `-exclude`** | Both Session and Library Smart Highlights skip documents, receipts, and screenshots by default (`exclude_documents=True`); People Unassign with *Also re-assign similar faces* cleans up duplicate misassignments live in `library.db`; full `-term` exclusion in Library AI Search & SQL, complete Smart Album persistence, per-face People stats, and Dashboard **`↻ Refresh`**. |
-| **Safer First-Run Defaults & Deep-Audit Hardening** | Fresh installs now default to **`Vault`** (`Ctrl+Z` Undo), **RAW+JPEG pair protection**, **XMP sidecar sync**, **Face Culling**, **Library AI Search**, and a `480px` Inspector; backed by `523/523` passing tests, `0` Bandit findings, OpenBLAS thread capping, and low-RAM tile decoding stability. |
+| **Session ↔ Library Card Parity, `?` Help Hints & Safer Defaults** | Session Grid Hover Quick-Bar & `⛶` Loupe, clickable Set Headers, global **`?`** plain-language hover hints, right-click context menus across Survey/Library/Compare, `Exclude Documents` in Highlights, and safe first-run defaults (**`Vault`**, RAW+JPEG protection, XMP sync, Face Culling & AI Search). |
 
 ### Highlights from v9.12.0, v9.11.0, v9.10.x & v9.9.0
 - **v9.12.0:** Offline HTML Proofing Gallery & Print Contact Sheet Export (`backend/gallery_export.py`), Template-Driven Batch Rename with `Ctrl+Z` Undo (`backend/batch_rename.py`), Opt-In Library Auto-Sync Folder Watcher (`backend/folder_watcher.py`), Pop-Out Inspector Pro (HiDPI Histogram, Sobel Focus Peaking, inline XMP/Tag editing), Persistent UI & Workflow Settings, DirectML GPU hint, and `routers/` + `results_view.js` modularization.
@@ -157,7 +156,7 @@ Switch instantaneously between workspaces in the top header (`[ Session ] | [ Li
 - **Localhost-Only & Strict Path-Scoping (`403`):** Binds strictly to `127.0.0.1`, enforces `realpath` + `commonpath` checks on every file endpoint, blocks non-localhost `Origin` headers on mutating requests, and sets strict CSP (`script-src 'self'`, `0` inline `onclick=`/`onerror=`, `0` `window.alert/confirm/prompt`).
 - **Safe Parsing & Downloads:** Explicit XXE rejection (`<!DOCTYPE` / `<!ENTITY`) before XML parsing, `allow_pickle=False` on all `.npz` loads, HTTPS allowlist + SHA-256 verification on model downloads, `shell=False` on all subprocesses, and end-to-end Windows Long-Path (`\\?\`) support.
 - **SQLite Self-Healing & Compaction:** Startup integrity checks + automatic `.corrupt.<ts>` quarantine & rebuild across `hash_cache.db`, `library.db`, and `people.db`, plus `POST /api/cache/compact` (`WAL TRUNCATE` + `VACUUM`).
-- **Verified Quality:** `523/523` automated `pytest` tests (covering corrupt-media/XXE/long-path fuzzing, read-only darktable & Lightroom edited preview caches, Similar & Time-Burst Stacks, interactive XMP AI-tag editing & Undo, persistent UI/workflow settings, JS syntax/class-body/duplicate-declaration/ES-module & bootstrap integrity, Offline 3-2-1 Backup & Redundancy Auditor, Mobile Companion, Batch Rename, Gallery Export, Branding/Migration, and VLM workflows), `0` Medium/High `bandit` findings, `0` known `pip-audit` CVEs, `0` SQL full-table scans on 50k–250k benchmarks, and `tools/audit_contracts.py` contract enforcement (`38` UI assets, `APP_VERSION=9.12.1`, block-scoped duplicate `const`/`let` detection, and comment/string-aware local ES module import/export verification).
+- **Verified Quality:** `524/524` automated `pytest` tests (covering corrupt-media/XXE/long-path fuzzing, read-only darktable & Lightroom edited preview caches, Similar & Time-Burst Stacks, interactive XMP AI-tag editing & Undo, persistent UI/workflow settings, JS syntax/class-body/duplicate-declaration/ES-module & bootstrap integrity, Offline 3-2-1 Backup & Redundancy Auditor, Mobile Companion, Batch Rename, Gallery Export, Branding/Migration, and VLM workflows), `0` Medium/High `bandit` findings, `0` known `pip-audit` CVEs, `0` SQL full-table scans on 50k–250k benchmarks, and `tools/audit_contracts.py` contract enforcement (`38` UI assets, `APP_VERSION=9.12.1`, block-scoped duplicate `const`/`let` detection, and comment/string-aware local ES module import/export verification).
 
 ---
 

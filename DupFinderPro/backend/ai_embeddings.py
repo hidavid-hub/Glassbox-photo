@@ -279,7 +279,11 @@ class AIEmbeddingEngine:
         self.model_name = fname
         self.backend_name = f"onnx:{fname}"
         low = fname.lower()
-        if "dinov2" in low:
+        if "siglip2" in low or "siglip" in low:
+            self._preset = "siglip2"
+            self._mean = _SIGLIP2_MEAN
+            self._std = _SIGLIP2_STD
+        elif "dinov2" in low:
             self._preset = "dinov2"
             self._mean = _IMAGENET_MEAN
             self._std = _IMAGENET_STD

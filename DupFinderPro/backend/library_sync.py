@@ -231,6 +231,51 @@ def _decode_cached_clip_vec(raw_val: str) -> Optional[np.ndarray]:
     return None
 
 
+def resolve_library_vision_model(model_id: str = "clip-vit-b32") -> str:
+    """Maps a Library vector index `model_id` to its paired ONNX vision model filename."""
+    clean = str(model_id or "clip-vit-b32").strip().lower()
+    if clean == "siglip2-base-multilingual":
+        return "siglip2-base-vision-int8.onnx"
+    if clean == "mobilenetv2-12":
+        return "mobilenetv2-12.onnx"
+    if clean == "dinov2-small-int8":
+        return "dinov2-small-int8.onnx"
+    return "clip-vit-b32-vision-int8.onnx"
+
+
+def resolve_active_library_vector_model(
+    preferred_encoder: str = "auto",
+    models_dir: Optional[str] = None,
+) -> str:
+    """Resolves the best available Library vector `model_id` (`siglip2` -> `clip` -> `mobilenetv2-12` lite fallback)."""
+    from config import MODELS_DIR
+    from backend.ai_embeddings import resolve_model_path
+
+    eff_dir = models_dir or MODELS_DIR
+    pref = str(preferred_encoder or "auto").strip().lower()
+    try:
+        from backend.text_search import get_semantic_encoder_info
+
+        sem_info = get_semantic_encoder_info(pref, models_dir=eff_dir)
+        active = str(sem_info.get("active") or "none")
+    except Exception:
+        active = "none"
+
+    if active == "siglip2":
+        return "siglip2-base-multilingual"
+    if active == "clip":
+        return "clip-vit-b32"
+    if pref == "siglip2" and resolve_model_path("siglip2-base-vision-int8.onnx", eff_dir):
+        return "siglip2-base-multilingual"
+    if resolve_model_path("clip-vit-b32-vision-int8.onnx", eff_dir):
+        return "clip-vit-b32"
+    if resolve_model_path("siglip2-base-vision-int8.onnx", eff_dir):
+        return "siglip2-base-multilingual"
+    if resolve_model_path("mobilenetv2-12.onnx", eff_dir):
+        return "mobilenetv2-12"
+    return "clip-vit-b32"
+
+
 class LibrarySyncWorker:
     """Incremental filesystem-to-LibraryStore sync worker with offline-drive safety."""
 
@@ -260,10 +305,14 @@ class LibrarySyncWorker:
         *,
         compute_clip: bool = False,
         model_id: str = "clip-vit-b32",
+        models_dir: Optional[str] = None,
         cancel_event: Optional[threading.Event] = None,
         progress_cb: Optional[Callable[[dict[str, Any]], None]] = None,
     ) -> int:
         """Rebuilds the model-isolated vector index from cached (or newly computed) embeddings."""
+        from config import MODELS_DIR
+
+        eff_models_dir = models_dir or MODELS_DIR
         vec_index = self.store.get_vector_index(model_id)
         if self.hash_cache is None:
             return vec_index.count()
@@ -272,13 +321,8 @@ class LibrarySyncWorker:
         if not online_pairs:
             return vec_index.save([], np.zeros((0, 0), dtype=np.float16))
 
-        try:
-            from backend.text_search import ClipTextEncoder
-
-            clip_model = ClipTextEncoder.paired_vision_model
-        except Exception:
-            clip_model = "clip-vit-b32-vision-int8.onnx"
-        clip_algo = f"embed:onnx:{clip_model}"
+        vision_model = resolve_library_vision_model(model_id)
+        embed_algo = f"embed:onnx:{vision_model}"
 
         stat_keys: list[tuple[str, int, int]] = []
         id_by_key: dict[tuple[str, int, int], int] = {}
@@ -286,7 +330,7 @@ class LibrarySyncWorker:
 
         for mid, cpath in online_pairs:
             if cancel_event is not None and cancel_event.is_set():
-                return self.store.vectors.count()
+                return vec_index.count()
             ext = os.path.splitext(cpath)[1].lower()
             if ext not in _IMAGE_EXT_SET:
                 continue
@@ -300,12 +344,12 @@ class LibrarySyncWorker:
                 continue
 
         if not stat_keys:
-            return self.store.vectors.save([], np.zeros((0, 0), dtype=np.float16))
+            return vec_index.save([], np.zeros((0, 0), dtype=np.float16))
 
-        cached_map = self.hash_cache.get_many(clip_algo, stat_keys)
+        cached_map = self.hash_cache.get_many(embed_algo, stat_keys)
         media_ids: list[int] = []
         vecs: list[np.ndarray] = []
-        missing_for_clip: list[tuple[int, dict[str, Any]]] = []
+        missing_for_embed: list[tuple[int, dict[str, Any]]] = []
 
         for mid, cpath, sz, mt_ns in img_entries:
             raw_val = cached_map.get((cpath, sz, mt_ns))
@@ -314,23 +358,27 @@ class LibrarySyncWorker:
                 media_ids.append(mid)
                 vecs.append(vec)
             elif compute_clip:
-                missing_for_clip.append((mid, {"path": cpath, "size": sz, "mtime_ns": mt_ns}))
+                missing_for_embed.append((mid, {"path": cpath, "size": sz, "mtime_ns": mt_ns}))
 
-        if compute_clip and missing_for_clip and not (cancel_event is not None and cancel_event.is_set()):
+        if compute_clip and missing_for_embed and not (cancel_event is not None and cancel_event.is_set()):
             try:
                 from backend.ai_embeddings import AIEmbeddingEngine, resolve_model_path
 
-                if resolve_model_path(clip_model):
+                if resolve_model_path(vision_model, eff_models_dir):
                     chunk_sz = 32
-                    for start in range(0, len(missing_for_clip), chunk_sz):
+                    for start in range(0, len(missing_for_embed), chunk_sz):
                         if cancel_event is not None and cancel_event.is_set():
                             break
-                        chunk = missing_for_clip[start : start + chunk_sz]
+                        chunk = missing_for_embed[start : start + chunk_sz]
                         mid_by_path = {
                             os.path.normcase(os.path.normpath(meta["path"])): mid
                             for mid, meta in chunk
                         }
-                        engine = AIEmbeddingEngine(model_name=clip_model, compute_device="auto")
+                        engine = AIEmbeddingEngine(
+                            model_name=vision_model,
+                            models_dir=eff_models_dir,
+                            compute_device="auto",
+                        )
                         try:
                             valid_metas, valid_vecs = engine.compute_embeddings_batch(
                                 [meta for _, meta in chunk],
@@ -352,15 +400,15 @@ class LibrarySyncWorker:
                             progress_cb,
                             {
                                 "phase": "vectors",
-                                "processed": min(start + chunk_sz, len(missing_for_clip)),
-                                "total": len(missing_for_clip),
+                                "processed": min(start + chunk_sz, len(missing_for_embed)),
+                                "total": len(missing_for_embed),
                             },
                         )
             except Exception as e:
-                logger.debug("Library CLIP vector compute skipped: %s", e)
+                logger.debug("Library vector compute (%s) skipped: %s", vision_model, e)
 
         if not media_ids or not vecs:
-            return self.store.vectors.save([], np.zeros((0, 0), dtype=np.float16))
+            return vec_index.save([], np.zeros((0, 0), dtype=np.float16))
 
         dim = vecs[0].shape[0]
         filtered_ids: list[int] = []
@@ -382,6 +430,7 @@ class LibrarySyncWorker:
         force_reindex: bool = False,
         compute_clip: bool = False,
         model_id: str = "clip-vit-b32",
+        models_dir: Optional[str] = None,
         cancel_event: Optional[threading.Event] = None,
         progress_cb: Optional[Callable[[dict[str, Any]], None]] = None,
     ) -> dict[str, Any]:
@@ -708,6 +757,7 @@ class LibrarySyncWorker:
             vectors_indexed = self._refresh_vector_index(
                 compute_clip=compute_clip,
                 model_id=model_id,
+                models_dir=models_dir,
                 cancel_event=cancel_event,
                 progress_cb=progress_cb,
             )
@@ -720,6 +770,7 @@ class LibrarySyncWorker:
             "removed": removed,
             "offline_roots": offline_roots,
             "vectors_indexed": vectors_indexed,
+            "model_id": model_id,
             "cancelled": cancelled,
             "duration_sec": duration_sec,
         }
@@ -730,4 +781,6 @@ class LibrarySyncWorker:
 __all__ = [
     "CLUTTER_CACHE_ALGO",
     "LibrarySyncWorker",
+    "resolve_active_library_vector_model",
+    "resolve_library_vision_model",
 ]

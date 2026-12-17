@@ -1,4 +1,4 @@
-# GlassBox Photo v9.12.1 — Complete User Manual
+# GlassBox Photo v9.12.2 — Complete User Manual
 
 Welcome to **GlassBox Photo** *(formerly DupFinder Pro)*, a **100% Local, Privacy-First Photo Archive, Glass-Box AI Culling & Integrity Suite** for Windows. Everything runs offline on your own hardware — no cloud uploads, no subscriptions, and no telemetry.
 

@@ -1,7 +1,38 @@
 ================================================================================
 GLASSBOX PHOTO — RELEASE NOTES
-Version: 9.12.1
-Date:    2026-12-14
+Version: 9.12.2
+Date:    2026-12-17
+================================================================================
+
+v9.12.2 — SIGLIP 2 LIBRARY VECTOR SYNC, LITE BUNDLE POLISH, PYAV MODERNIZATION & FRESH-CLONE TEST GUARDS
+--------------------------------------------------------------------------------
+1. SigLIP 2 Multilingual & Lite-Bundle Library Vector Sync (`backend/library_sync.py`,
+   `backend/ai_embeddings.py`, `web_api/routers/library.py`, `web_api/server.py`,
+   `web_ui/library.js`):
+   - Fixed `LibrarySyncWorker` to index vectors into the active model-isolated
+     `LibraryVectorIndex` (`siglip2-base-multilingual` 768-D, `clip-vit-b32` 512-D,
+     or automatic `mobilenetv2-12` 1000-D fallback when running the `--models lite`
+     release bundle before downloading CLIP/SigLIP 2).
+   - Fixed lazy preset initialization for SigLIP 2 in `AIEmbeddingEngine._probe_onnx_lazy`.
+   - Added automatic fallback across `siglip2-base-multilingual` -> `clip-vit-b32` ->
+     `mobilenetv2-12` in Library `Stack Similar` (`POST /api/library/stacks`) and
+     `Smart Highlights` (`POST /api/library/highlights`), plus a clear status hint in
+     the Stack toolbar when no AI vectors have been indexed yet.
+
+2. Out-of-the-Box Offline World Map & Tokenizer Assets in Lite Builds (`build_exe.py`):
+   - Included `world_countries_110m.geojson`, `clip-vit-b32-vocab.json`, and
+     `clip-vit-b32-merges.txt` (`~2.2 MB`) in `--models lite` standalone Windows
+     builds so Offline World Map country outlines render immediately on first launch.
+
+3. PyAV Codec-Context Modernization & Fresh-Clone Test Suite Guards:
+   - Replaced deprecated `VideoStream.width` / `height` / `pix_fmt` accesses with
+     `codec_context` (`cctx`) across `backend/video_utils.py` and video unit tests
+     (eliminating PyAV deprecation warnings).
+   - Added clean `pytest.skip` guards to optional ONNX model tests so `pytest` runs
+     cleanly out-of-the-box on a fresh `git clone` even before downloading model
+     weights (`524/524` passing tests when models are present; `CONTRACT AUDIT PASSED
+     (APP_VERSION=9.12.2)`).
+
 ================================================================================
 
 v9.12.1 — GLASSBOX PHOTO ICON, INTERACTIVE HELP HINTS, RIGHT-CLICK WORKFLOWS & SMART ALBUM / AI SEARCH FIXES

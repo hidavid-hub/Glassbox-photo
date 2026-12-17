@@ -32,10 +32,11 @@ def _make_synthetic_video(
     """Creates a tiny deterministic MP4 video (< 0.1s) using PyAV."""
     with av.open(str(out_path), mode="w") as container:
         stream = container.add_stream("mpeg4", rate=fps)
-        stream.width = width
-        stream.height = height
-        stream.pix_fmt = "yuv420p"
-        stream.bit_rate = bit_rate
+        cctx = getattr(stream, "cctx", None) or getattr(stream, "codec_context", stream)
+        cctx.width = width
+        cctx.height = height
+        cctx.pix_fmt = "yuv420p"
+        cctx.bit_rate = bit_rate
 
         for i in range(frames):
             img = Image.new("RGB", (width, height), (235, 235, 235))

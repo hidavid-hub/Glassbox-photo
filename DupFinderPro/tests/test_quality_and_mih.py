@@ -397,6 +397,11 @@ class TestAIEmbeddingEngineAndScanner:
         assert engine.compute_embeddings_batch(items_copy, cancel_event=cancel) == ([], [])
 
     def test_list_available_models_resolve_and_onnx_clip_and_mobilenet(self, synthetic_images_dir):
+        if not (
+            resolve_model_path("mobilenetv2-12.onnx")
+            and resolve_model_path("clip-vit-b32-vision-int8.onnx")
+        ):
+            pytest.skip("Core vision ONNX models (MobileNetV2 / CLIP) not installed")
         models = list_available_models()
         by_name = {m["name"]: m for m in models}
         assert "mobilenetv2-12.onnx" in by_name
@@ -447,6 +452,8 @@ class TestAIEmbeddingEngineAndScanner:
         assert abs(float(np.linalg.norm(mobilenet_vec)) - 1.0) < 1e-4
 
     def test_dinov2_single_batch_and_close(self, synthetic_images_dir):
+        if not resolve_model_path("dinov2-small-int8.onnx"):
+            pytest.skip("DINOv2 ONNX model not installed")
         engine = AIEmbeddingEngine(
             model_name="dinov2-small-int8.onnx", compute_device="cpu"
         )
