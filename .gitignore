@@ -22,6 +22,7 @@ DupFinderPro/build/
 *.spec
 *.exe
 *.zip
+*.[Pp][Dd][Ff]
 
 # Large local ONNX AI models & tokenizers (downloaded on demand via Model Manager)
 DupFinderPro/models/*.onnx
@@ -100,6 +101,8 @@ replay_pid*.log
 !docs/
 !docs/screenshots/
 !docs/screenshots/*.png
+!DupFinderPro/manual_images/
+!DupFinderPro/manual_images/*.png
 
 # IDE & OS artifacts
 .vscode/

@@ -42,6 +42,7 @@ EXPECTED_ALL_MODEL_FILES = (*EXPECTED_ONNX_MODELS, *EXPECTED_TOKENIZER_ASSETS)
 DIST_DOC_FILES = (
     "README.md",
     "USER_MANUAL.md",
+    "USER_MANUAL.html",
     "RELEASE_NOTES.txt",
     "THIRD_PARTY_LICENSES.txt",
 )
@@ -364,6 +365,17 @@ def build(
                     break
             else:
                 print(f"WARNING: Documentation file not found for bundle: {doc_name}")
+
+        manual_imgs_src = os.path.join(HERE, "manual_images")
+        if os.path.isdir(manual_imgs_src):
+            manual_imgs_dst = os.path.join(dist_app_dir, "manual_images")
+            os.makedirs(manual_imgs_dst, exist_ok=True)
+            for fname in sorted(os.listdir(manual_imgs_src)):
+                if fname.lower().endswith(".png"):
+                    shutil.copy2(
+                        os.path.join(manual_imgs_src, fname),
+                        os.path.join(manual_imgs_dst, fname),
+                    )
 
         missing_items = verify_bundle(dist_app_dir, models_mode=models_mode)
         if missing_items:

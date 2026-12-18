@@ -12,7 +12,7 @@
 - **Glass-Box AI:** Every quality, aesthetic, face, and personal-taste score is displayed separately and explained transparently — never hidden behind a black-box number.
 - **Zero Cloud, Zero Telemetry, Zero Preview Bloat:** Everything runs offline on your machine; SQLite stores only compact metadata/indexes and vectors stay in memory-mapped `float16` matrices (`24 MB` / `8 MB` LRU thumbnail caps).
 
-> **Need step-by-step instructions?** See the full **[User Manual (`USER_MANUAL.md`)](USER_MANUAL.md)** for walkthroughs of every feature, AI workflow, and troubleshooting guide.
+> **Need step-by-step instructions?** Read the **[Complete Illustrated User Manual (`USER_MANUAL.md`)](USER_MANUAL.md)** inline on GitHub, or open the **[Interactive Offline HTML Manual (`USER_MANUAL.html`)](USER_MANUAL.html)** in any browser for live search, clickable UI hotspot tours, interactive workflow checklists, and 1-click **Print / Save as PDF** export.
 
 ![GlassBox Photo — Library Mode, AI Visual Stacking & Live RGB Histogram Inspector](../docs/screenshots/01_library_stacks_and_inspector.png)
 
