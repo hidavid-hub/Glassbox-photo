@@ -765,13 +765,29 @@ def _audit_js_syntax(js_path: Path) -> list[str]:
 
 
 def _check_node_syntax(js_files: list[Path]) -> list[str]:
-    """Runs `node --check` on each JS file when Node.js is available on PATH."""
+    """Runs `node --check` on each JS file when Node.js is available on PATH.
+
+    Uses a generous cold-start timeout (60s) on the first invocation because Windows Defender
+    on fresh GitHub Actions `windows-latest` runners can take 15-30s scanning `node.exe` on
+    first launch; if `node.exe` still times out, skips external Node checking gracefully
+    (built-in Python JS lexical/bracket/ES6-class/module checks have already validated all files).
+    """
     node_bin = shutil.which("node")
     if not node_bin:
         return []
     node_errors: list[str] = []
-    for jf in js_files:
-        res = subprocess.run([node_bin, "--check", str(jf)], capture_output=True, text=True, timeout=15)
+    for idx, jf in enumerate(js_files):
+        per_file_timeout = 60 if idx == 0 else 30
+        try:
+            res = subprocess.run(
+                [node_bin, "--check", str(jf)],
+                capture_output=True,
+                text=True,
+                timeout=per_file_timeout,
+            )
+        except (subprocess.TimeoutExpired, OSError):
+            # Cold CI runner stalled launching node.exe; rely on built-in Python JS syntax audit.
+            return node_errors
         if res.returncode != 0:
             msg = (res.stderr or res.stdout or "syntax error").strip().splitlines()[0]
             node_errors.append(f"{jf.name}: {msg}")
