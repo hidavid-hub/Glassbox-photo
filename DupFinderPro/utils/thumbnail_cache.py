@@ -75,15 +75,17 @@ class ThumbnailLoader:
                 return None
 
         try:
-            with open_image_safe(path) as img:
-                if img.format == "JPEG":
-                    img.draft("RGB", (size[0] * 2, size[1] * 2))
-
+            max_edge = max(int(size[0]), int(size[1]))
+            with open_image_safe(path, max_dim=max_edge) as img:
                 exif = img.getexif()
-                if exif and exif.get(274, 1) != 1:
-                    img = ImageOps.exif_transpose(img)
+                orientation = int(exif.get(274, 1) or 1) if exif else 1
+                if img.format == "JPEG":
+                    img.draft("RGB", (max_edge * 2, max_edge * 2))
 
-                img.thumbnail(size, Image.Resampling.LANCZOS)
+                thumb_target = (size[1], size[0]) if orientation in (5, 6, 7, 8) else size
+                img.thumbnail(thumb_target, Image.Resampling.LANCZOS)
+                if orientation != 1:
+                    img = ImageOps.exif_transpose(img)
 
                 if img.mode in ("RGBA", "LA") or (
                     img.mode == "P" and "transparency" in img.info

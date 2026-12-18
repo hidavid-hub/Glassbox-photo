@@ -11,7 +11,7 @@ import imagehash
 
 from config import HASH_CACHE_DB, PARTIAL_HASH_CHUNK_SIZE
 from utils.helpers import win_long_path
-from utils.image_io import open_image_safe
+from utils.image_io import get_native_image_size, open_image_safe
 
 logger = logging.getLogger(__name__)
 
@@ -689,8 +689,8 @@ def perceptual_hash_image_fast(
     Returns (filepath, 64-bit int perceptual hash, (width, height)).
     """
     try:
-        with open_image_safe(win_long_path(filepath)) as img:
-            resolution = (img.width, img.height)
+        with open_image_safe(win_long_path(filepath), max_dim=256) as img:
+            resolution = get_native_image_size(img)
             if img.format == "JPEG":
                 img.draft("L", (64, 64))
             if "dHash" in algorithm:
@@ -723,8 +723,8 @@ def perceptual_hash_image(
                 pass
 
     try:
-        with open_image_safe(win_long_path(filepath)) as img:
-            resolution = (img.width, img.height)
+        with open_image_safe(win_long_path(filepath), max_dim=256) as img:
+            resolution = get_native_image_size(img)
             if img.format == "JPEG":
                 img.draft("L", (64, 64))
             if "dHash" in algorithm:

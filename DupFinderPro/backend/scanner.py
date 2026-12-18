@@ -55,7 +55,8 @@ from config import (
     SUPPORTED_RAW_EXTENSIONS,
     SUPPORTED_VIDEO_EXTENSIONS,
 )
-from utils.image_io import open_image_safe
+from utils.helpers import win_long_path
+from utils.image_io import open_image_header_safe, open_image_safe
 
 logger = logging.getLogger(__name__)
 
@@ -238,9 +239,9 @@ def filter_companion_pairs_in_set(
 def _extract_capture_timestamp(meta: dict) -> float:
     """Extracts EXIF DateTimeOriginal (36867) or DateTime (306) as Unix timestamp, falling back to mtime."""
     path = meta.get("path", "")
-    if path and path.lower().endswith(SUPPORTED_IMAGE_EXTENSIONS) and os.path.isfile(path):
+    if path and path.lower().endswith(SUPPORTED_IMAGE_EXTENSIONS) and os.path.isfile(win_long_path(path)):
         try:
-            with open_image_safe(path) as img:
+            with open_image_header_safe(win_long_path(path)) as img:
                 exif = img.getexif()
                 if exif:
                     sub_exif = {}
@@ -1643,7 +1644,7 @@ class DuplicateFinderBackend:
 
         if not target_images:
             try:
-                with open_image_safe(query_abs) as q_img:
+                with open_image_header_safe(win_long_path(query_abs)) as q_img:
                     query_meta["resolution"] = (q_img.width, q_img.height)
             except Exception as e:
                 logger.debug("Could not read reference image resolution for %s: %s", query_abs, e)

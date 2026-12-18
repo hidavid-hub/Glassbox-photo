@@ -47,6 +47,7 @@ import {
 } from "/static/utils.js";
 
 const VIDEO_EXTS = new Set(["MP4", "MKV", "MOV", "AVI", "WEBM", "WMV", "M4V", "FLV", "MPG", "MPEG"]);
+const DEFAULT_GITHUB_RELEASES_URL = "https://github.com/hidavid-hub/Glassbox-photo/releases";
 const FALLBACK_THIRD_PARTY_LICENSES = [
   { name: "CLIP", license: "MIT" },
   { name: "DINOv2", license: "Apache-2.0" },
@@ -134,7 +135,15 @@ const state = {
   preserveEarliestDate: false,
   faceCullingEnabled: false,
   blinkEarThreshold: 0.20,
-  capabilities: { face_culling: false, face_culling_ready: false },
+  capabilities: {
+    face_culling: false,
+    face_culling_ready: false,
+    text_encoder_ready: false,
+    siglip2_ready: false,
+  },
+  dismissedAiSetupBanner: false,
+  aiSetupBootstrapped: false,
+  loupeAutoAdvance: true,
   ignoreCompanionPairs: false,
   protectDerivativeCopies: false,
   syncXmpSidecars: false,
@@ -175,6 +184,8 @@ const state = {
   canUndo: false,
   undoLabel: "",
   redoLabel: "",
+  latestReleaseUrl: DEFAULT_GITHUB_RELEASES_URL,
+  updateCheckBusy: false,
 };
 
 const virtualList = {
@@ -192,6 +203,11 @@ const virtualList = {
 // DOM References
 const el = {
   appShell: document.getElementById("app-shell"),
+  aiSetupBanner: document.getElementById("ai-setup-banner"),
+  aiSetupBannerText: document.getElementById("ai-setup-banner-text"),
+  btnAiSetupInstall: document.getElementById("btn-ai-setup-install"),
+  btnAiSetupManage: document.getElementById("btn-ai-setup-manage"),
+  btnAiSetupDismiss: document.getElementById("btn-ai-setup-dismiss"),
   workspace: document.getElementById("workspace"),
   appName: document.getElementById("app-name"),
   appVersion: document.getElementById("app-version"),
@@ -282,6 +298,9 @@ const el = {
   btnCopyDiagnostics: document.getElementById("btn-copy-diagnostics"),
   btnExportDiagnostics: document.getElementById("btn-export-diagnostics"),
   btnOpenAbout: document.getElementById("btn-open-about"),
+  btnSettingsCheckUpdates: document.getElementById("btn-settings-check-updates"),
+  btnSettingsOpenRelease: document.getElementById("btn-settings-open-release"),
+  settingsUpdateStatus: document.getElementById("settings-update-status"),
 
   selectProfile: document.getElementById("select-profile"),
   btnLoadProfile: document.getElementById("btn-load-profile"),
@@ -587,9 +606,13 @@ const el = {
   aboutModal: document.getElementById("about-modal"),
   aboutVersionBadge: document.getElementById("about-version-badge"),
   aboutMetaLine: document.getElementById("about-meta-line"),
+  aboutUpdateRow: document.getElementById("about-update-row"),
+  aboutUpdateStatus: document.getElementById("about-update-status"),
   aboutEnginesPills: document.getElementById("about-engines-pills"),
   aboutLicensesList: document.getElementById("about-licenses-list"),
   btnAboutCloseX: document.getElementById("btn-about-close-x"),
+  btnAboutCheckUpdates: document.getElementById("btn-about-check-updates"),
+  btnAboutOpenRelease: document.getElementById("btn-about-open-release"),
   btnAboutCopyDiagnostics: document.getElementById("btn-about-copy-diagnostics"),
   btnAboutClose: document.getElementById("btn-about-close"),
 
@@ -707,6 +730,32 @@ const inspector = new CompareInspector(el.inspectorBody, el.compareModeControl, 
 
 const reviewOverlay = new ReviewOverlay(el.reviewOverlay, {
   getDefaultAction: () => (state.defaultAction === "vault" ? "vault" : "trash"),
+  getAutoAdvance: () => Boolean(state.loupeAutoAdvance),
+  onSetAutoAdvance: (enabled) => {
+    state.loupeAutoAdvance = Boolean(enabled);
+    apiFetch("/api/settings", {
+      method: "PATCH",
+      body: { loupe_auto_advance: state.loupeAutoAdvance },
+    }).catch(() => {});
+  },
+  onToggleWinner: (path) => {
+    if (path) toggleWinnerMark(path);
+  },
+  onToggleLoser: (path) => {
+    if (path) toggleLoserMark(path);
+  },
+  onUnflagPhoto: (path) => {
+    if (!path) return;
+    if (state.surveyWinners?.has(path)) toggleWinnerMark(path);
+    if (state.surveyLosers?.has(path)) toggleLoserMark(path);
+  },
+  onFocusSinglePhoto: (path) => {
+    if (!path) return;
+    state.focusedPath = path;
+    if (state.workspace === "library" && typeof libraryView !== "undefined" && libraryView) {
+      libraryView.setFocusedPath(path);
+    }
+  },
   onRejectPhoto: (rejectedPath, remainingWinnerPath = null) => {
     if (!rejectedPath) return;
     if (!state.surveyLosers) state.surveyLosers = new Set();
@@ -1175,6 +1224,13 @@ function applyBootstrapSettings(settings) {
   if (typeof settings.show_help_hints === "boolean") {
     applyHelpHintsEnabled(settings.show_help_hints, false);
   }
+  if (typeof settings.dismissed_ai_setup_banner === "boolean") {
+    state.dismissedAiSetupBanner = settings.dismissed_ai_setup_banner;
+  }
+  if (typeof settings.loupe_auto_advance === "boolean") {
+    state.loupeAutoAdvance = settings.loupe_auto_advance;
+    reviewOverlay?.setAutoAdvance?.(state.loupeAutoAdvance, { notify: false });
+  }
   if (typeof settings.inspector_width === "number" && Number.isFinite(settings.inspector_width) && settings.inspector_width > 0) {
     applyInspectorWidth(settings.inspector_width, false);
   }
@@ -1581,7 +1637,17 @@ function applyCapabilities(caps) {
   if (typeof caps.face_culling_ready === "boolean") {
     state.capabilities.face_culling_ready = caps.face_culling_ready;
   }
+  if (typeof caps.text_encoder_ready === "boolean") {
+    state.capabilities.text_encoder_ready = caps.text_encoder_ready;
+  }
+  if (typeof caps.siglip2_ready === "boolean") {
+    state.capabilities.siglip2_ready = caps.siglip2_ready;
+  }
+  state.aiSetupBootstrapped = true;
   updateFaceCullingStatusUI();
+  if (typeof syncAiSetupBanner === "function") {
+    syncAiSetupBanner();
+  }
 }
 
 function updateFaceCullingStatusUI() {
@@ -6823,8 +6889,22 @@ function _libraryItemsToReviewMetas(items) {
 function openLibrarySinglePreview(targetPath) {
   const cleanTarget = String(targetPath || "").trim();
   if (!cleanTarget) return;
-  const items = Array.isArray(libraryView?.items) ? libraryView.items : [];
-  let metas = _libraryItemsToReviewMetas(items.filter((it) => it && it.path));
+  let metas = [];
+  if (state.workspace === "library" && Array.isArray(libraryView?.items) && libraryView.items.length > 0) {
+    metas = _libraryItemsToReviewMetas(libraryView.items.filter((it) => it && it.path));
+  } else if (Array.isArray(state.sets) && state.sets.length > 0) {
+    const seen = new Set();
+    for (const s of state.sets) {
+      for (const m of s.metas || []) {
+        if (m?.path && !seen.has(m.path)) {
+          seen.add(m.path);
+          metas.push({ ...m });
+        }
+      }
+    }
+  } else if (Array.isArray(libraryView?.items) && libraryView.items.length > 0) {
+    metas = _libraryItemsToReviewMetas(libraryView.items.filter((it) => it && it.path));
+  }
   if (!metas.some((m) => m.path === cleanTarget)) {
     metas.unshift({
       path: cleanTarget,
@@ -6844,6 +6924,9 @@ function openLibrarySinglePreview(targetPath) {
     defaultAction: state.defaultAction === "vault" ? "vault" : "trash",
     singleImageMode: true,
     focusedPath: cleanTarget,
+    autoAdvance: Boolean(state.loupeAutoAdvance),
+    winnerPaths: [...(state.surveyWinners || [])],
+    rejectedPaths: [...(state.surveyLosers || [])],
   });
 }
 
@@ -7242,6 +7325,7 @@ const {
   switchModelsTab: setModelsTab,
   loadModelCatalog: fetchModelCatalog,
   loadTasteStatus: fetchTasteStatus,
+  syncAiSetupBanner,
 } = modelManagerController;
 
 // Hydrate persisted Knockout Survey winners & losers across restarts (Session + Library).
@@ -7926,6 +8010,16 @@ function buildCommandPaletteItems() {
       run: () => openAboutModal(),
     },
     {
+      id: "check-updates",
+      category: "Help",
+      title: "Check for Updates (GitHub Releases)",
+      keywords: "check updates upgrade version release github latest download",
+      run: () => {
+        openAboutModal();
+        checkForAppUpdates();
+      },
+    },
+    {
       id: "copy-diagnostics",
       category: "Help",
       title: "Copy Diagnostics to Clipboard",
@@ -8266,6 +8360,116 @@ async function openAboutModal() {
 function closeAboutModal() {
   if (!el.aboutModal) return;
   el.aboutModal.classList.add("hidden");
+}
+
+function syncUpdateCheckUI({
+  checking = false,
+  tone = "",
+  message = "",
+  showReleaseBtn = false,
+  releaseBtnStyle = "btn-primary",
+  releaseLabel = "Download Update \u2197",
+} = {}) {
+  for (const checkBtn of [el.btnSettingsCheckUpdates, el.btnAboutCheckUpdates]) {
+    if (!checkBtn) continue;
+    checkBtn.disabled = Boolean(checking);
+    checkBtn.textContent = checking ? "Checking\u2026" : "Check for Updates";
+  }
+
+  for (const statusEl of [el.settingsUpdateStatus, el.aboutUpdateStatus]) {
+    if (!statusEl) continue;
+    statusEl.classList.remove("hidden", "is-up-to-date", "is-update-available", "is-error");
+    if (tone === "up-to-date") statusEl.classList.add("is-up-to-date");
+    else if (tone === "update-available") statusEl.classList.add("is-update-available");
+    else if (tone === "error") statusEl.classList.add("is-error");
+    statusEl.textContent = message;
+  }
+
+  el.aboutUpdateRow?.classList.remove("hidden");
+
+  for (const relBtn of [el.btnSettingsOpenRelease, el.btnAboutOpenRelease]) {
+    if (!relBtn) continue;
+    if (showReleaseBtn) {
+      relBtn.classList.remove("hidden", "btn-primary", "btn-secondary", "btn-ghost");
+      relBtn.classList.add(releaseBtnStyle || "btn-primary");
+      relBtn.textContent = releaseLabel;
+    } else {
+      relBtn.classList.add("hidden");
+    }
+  }
+}
+
+async function checkForAppUpdates() {
+  if (state.updateCheckBusy) return;
+  state.updateCheckBusy = true;
+  syncUpdateCheckUI({
+    checking: true,
+    tone: "",
+    message: "Checking GitHub Releases\u2026",
+    showReleaseBtn: false,
+  });
+
+  try {
+    const res = await apiFetch("/api/system/update-check");
+    if (res?.release_url) {
+      state.latestReleaseUrl = String(res.release_url).trim() || DEFAULT_GITHUB_RELEASES_URL;
+    }
+    if (res?.ok && res?.update_available) {
+      const latestTag = formatVersionBadge(res.tag_name || res.latest_version || "");
+      const currentVer = formatVersionBadge(res.current_version || el.appVersion?.textContent || "");
+      syncUpdateCheckUI({
+        checking: false,
+        tone: "update-available",
+        message: `Update available: ${latestTag} (installed: ${currentVer})`,
+        showReleaseBtn: true,
+        releaseBtnStyle: "btn-primary",
+        releaseLabel: `Download ${latestTag} \u2197`,
+      });
+    } else if (res?.ok) {
+      const currentClean = String(res.current_version || el.appVersion?.textContent || "")
+        .trim()
+        .replace(/^v+/i, "");
+      syncUpdateCheckUI({
+        checking: false,
+        tone: "up-to-date",
+        message: `You are up to date (v${currentClean}).`,
+        showReleaseBtn: true,
+        releaseBtnStyle: "btn-ghost",
+        releaseLabel: "GitHub Releases \u2197",
+      });
+    } else {
+      syncUpdateCheckUI({
+        checking: false,
+        tone: "error",
+        message: String(res?.error || "Could not check GitHub Releases."),
+        showReleaseBtn: Boolean(res?.release_url),
+        releaseBtnStyle: "btn-ghost",
+        releaseLabel: "GitHub Releases \u2197",
+      });
+    }
+  } catch (err) {
+    syncUpdateCheckUI({
+      checking: false,
+      tone: "error",
+      message: String(err?.message || "Could not check GitHub Releases."),
+      showReleaseBtn: false,
+    });
+  } finally {
+    state.updateCheckBusy = false;
+  }
+}
+
+async function openGitHubReleasePage(url = "") {
+  const targetUrl = String(url || state.latestReleaseUrl || DEFAULT_GITHUB_RELEASES_URL).trim() || DEFAULT_GITHUB_RELEASES_URL;
+  try {
+    await apiFetch("/api/system/open-release-url", {
+      method: "POST",
+      body: { url: targetUrl },
+    });
+    showToast("Opened GitHub Releases in your browser.", "info");
+  } catch (err) {
+    showToast(`Could not open release page: ${err?.message || "Unknown error"}`, "warning");
+  }
 }
 
 function handleKeyboard(e) {
@@ -8683,6 +8887,14 @@ function wireEvents() {
     closeSettingsPopover();
     openAboutModal();
   });
+  el.btnSettingsCheckUpdates?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    checkForAppUpdates();
+  });
+  el.btnSettingsOpenRelease?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    openGitHubReleasePage(state.latestReleaseUrl);
+  });
   // On-Demand AI Model Manager Modal & Personal Taste
   modelManagerController.bindEvents();
   // Phone / Tablet Pairing (QR Mobile Companion)
@@ -8697,6 +8909,12 @@ function wireEvents() {
   // About & Third-Party Licenses Modal
   el.btnAboutCloseX?.addEventListener("click", closeAboutModal);
   el.btnAboutClose?.addEventListener("click", closeAboutModal);
+  el.btnAboutCheckUpdates?.addEventListener("click", () => {
+    checkForAppUpdates();
+  });
+  el.btnAboutOpenRelease?.addEventListener("click", () => {
+    openGitHubReleasePage(state.latestReleaseUrl);
+  });
   el.btnAboutCopyDiagnostics?.addEventListener("click", copyDiagnostics);
   el.aboutModal?.addEventListener("click", (e) => {
     if (e.target === el.aboutModal) closeAboutModal();

@@ -14,7 +14,8 @@ from PIL import Image, ImageOps
 
 from backend.hashing_utils import get_hash_cache
 from config import MAX_IO_WORKERS, MODELS_DIR
-from utils.image_io import open_image_safe
+from utils.helpers import win_long_path
+from utils.image_io import get_native_image_size, open_image_safe
 
 logger = logging.getLogger(__name__)
 
@@ -458,8 +459,9 @@ class AIEmbeddingEngine:
         self, path: str
     ) -> tuple[str, Optional[np.ndarray], Optional[tuple[int, int]]]:
         try:
-            with open_image_safe(path) as img:
-                resolution = (int(img.width), int(img.height))
+            req_dim = max(512, int(max(self._input_hw)) * 2)
+            with open_image_safe(win_long_path(path), max_dim=req_dim) as img:
+                resolution = get_native_image_size(img)
                 if getattr(img, "format", None) == "JPEG":
                     try:
                         img.draft("RGB", (self._input_hw[0] * 2, self._input_hw[1] * 2))
@@ -534,8 +536,9 @@ class AIEmbeddingEngine:
                     pass
 
         try:
-            with open_image_safe(path) as img:
-                resolution = (int(img.width), int(img.height))
+            req_dim = max(512, int(max(self._input_hw)) * 2)
+            with open_image_safe(win_long_path(path), max_dim=req_dim) as img:
+                resolution = get_native_image_size(img)
                 if getattr(img, "format", None) == "JPEG":
                     try:
                         img.draft("RGB", (self._input_hw[0] * 2, self._input_hw[1] * 2))

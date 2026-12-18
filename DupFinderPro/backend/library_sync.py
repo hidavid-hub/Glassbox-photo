@@ -42,7 +42,7 @@ from config import (
     SUPPORTED_VIDEO_EXTENSIONS,
 )
 from utils.helpers import win_long_path
-from utils.image_io import open_image_safe
+from utils.image_io import open_image_header_safe, open_image_safe
 
 logger = logging.getLogger(__name__)
 
@@ -120,7 +120,7 @@ def _extract_basic_image_meta(filepath: str) -> dict[str, Any]:
         "place_tag": "",
     }
     try:
-        with open_image_safe(win_long_path(filepath)) as img:
+        with open_image_header_safe(win_long_path(filepath)) as img:
             out["width"] = int(img.width)
             out["height"] = int(img.height)
             base_exif, sub_exif = _collect_exif_dicts(img)

@@ -15,6 +15,7 @@ const dom = {
   btnHist: document.getElementById("btn-pop-insp-hist"),
   btnPeaking: document.getElementById("btn-pop-insp-peaking"),
   btnXmp: document.getElementById("btn-pop-insp-xmp"),
+  btnAutoAdv: document.getElementById("btn-pop-insp-auto-adv"),
   btnPrev: document.getElementById("btn-pop-insp-prev"),
   counter: document.getElementById("pop-insp-counter"),
   btnNext: document.getElementById("btn-pop-insp-next"),
@@ -43,6 +44,8 @@ let lastServerSeq = -1;
 let showHistogram = false;
 let showPeaking = false;
 let showXmpEditor = false;
+let autoAdvance = true;
+const preloadRing = new Map();
 let xmpFetchSeq = 0;
 let xmpSaving = false;
 const channel = typeof BroadcastChannel !== "undefined" ? new BroadcastChannel(CHANNEL_NAME) : null;
@@ -329,13 +332,39 @@ function renderItem(item, { updateList = true, preserveXmpInputs = false } = {})
     hydrateXmpEditorForCurrent();
   }
 
-  // Preload next photo for instant arrow-key stepping
-  if (currentIndex >= 0 && currentIndex + 1 < itemList.length) {
-    const nextIt = itemList[currentIndex + 1];
-    if (nextIt?.path) {
+  // Preload next 3 photos (+ previous 1) for zero-flash Fast-Cull stepping
+  if (currentIndex >= 0 && itemList.length > 1) {
+    for (const offset of [1, 2, 3, -1]) {
+      const idx = currentIndex + offset;
+      if (idx < 0 || idx >= itemList.length) continue;
+      const nextIt = itemList[idx];
+      if (!nextIt?.path) continue;
+      const url = `/api/image?path=${encodeURIComponent(nextIt.path)}&max_dim=1600&_pv=${Number(nextIt.previewRev || 0)}`;
+      if (preloadRing.has(url)) continue;
+      if (preloadRing.size >= 8) {
+        const oldest = preloadRing.keys().next().value;
+        if (oldest) preloadRing.delete(oldest);
+      }
       const pre = new Image();
-      pre.src = `/api/image?path=${encodeURIComponent(nextIt.path)}&max_dim=1600&_pv=${Number(nextIt.previewRev || 0)}`;
+      pre.decoding = "async";
+      pre.src = url;
+      preloadRing.set(url, pre);
     }
+  }
+}
+
+function setAutoAdvance(enabled, { persist = true } = {}) {
+  autoAdvance = Boolean(enabled);
+  if (dom.btnAutoAdv) {
+    dom.btnAutoAdv.classList.toggle("active", autoAdvance);
+    dom.btnAutoAdv.setAttribute("aria-pressed", String(autoAdvance));
+    dom.btnAutoAdv.textContent = autoAdvance ? "Auto-Advance: On" : "Auto-Advance";
+  }
+  if (persist) {
+    apiFetch("/api/settings", {
+      method: "PATCH",
+      body: { loupe_auto_advance: autoAdvance },
+    }).catch(() => {});
   }
 }
 
@@ -350,21 +379,37 @@ function stepPhoto(delta) {
   }
 }
 
-async function applyQuickXmp(patch) {
+async function applyQuickXmp(patch, { advanceIfPositive = false } = {}) {
   if (!currentItem?.path) return;
-  const path = currentItem.path;
+  const targetItem = currentItem;
+  const path = targetItem.path;
+  const prevRating = targetItem.xmp_rating;
+  const prevLabel = targetItem.xmp_label;
+  if ("rating" in patch) targetItem.xmp_rating = patch.rating;
+  if ("label" in patch) targetItem.xmp_label = patch.label;
+  if (currentIndex >= 0 && itemList[currentIndex]?.path === path) {
+    if ("rating" in patch) itemList[currentIndex].xmp_rating = patch.rating;
+    if ("label" in patch) itemList[currentIndex].xmp_label = patch.label;
+  }
+
+  const shouldStep =
+    Boolean(advanceIfPositive) &&
+    autoAdvance &&
+    itemList.length > 1 &&
+    currentIndex >= 0 &&
+    currentIndex < itemList.length - 1;
+
+  if (shouldStep) {
+    stepPhoto(1);
+  } else {
+    renderItem(targetItem, { updateList: false, preserveXmpInputs: true });
+  }
+
   try {
     await apiFetch("/api/xmp/metadata", {
       method: "POST",
       body: { paths: [path], ...patch },
     });
-    if ("rating" in patch) currentItem.xmp_rating = patch.rating;
-    if ("label" in patch) currentItem.xmp_label = patch.label;
-    if (currentIndex >= 0 && itemList[currentIndex]?.path === path) {
-      if ("rating" in patch) itemList[currentIndex].xmp_rating = patch.rating;
-      if ("label" in patch) itemList[currentIndex].xmp_label = patch.label;
-    }
-    renderItem(currentItem, { updateList: false, preserveXmpInputs: true });
     const msg = { type: "xmp_updated", path, patch };
     channel?.postMessage(msg);
     showToast(
@@ -374,6 +419,11 @@ async function applyQuickXmp(patch) {
       "success"
     );
   } catch (err) {
+    if ("rating" in patch) targetItem.xmp_rating = prevRating;
+    if ("label" in patch) targetItem.xmp_label = prevLabel;
+    if (currentItem?.path === path) {
+      renderItem(targetItem, { updateList: false, preserveXmpInputs: true });
+    }
     showToast(`XMP update failed: ${err.message}`, "error");
   }
 }
@@ -392,6 +442,10 @@ dom.btnPeaking?.addEventListener("click", () => {
 
 dom.btnXmp?.addEventListener("click", () => {
   setXmpEditorVisible(!showXmpEditor, { focus: !showXmpEditor });
+});
+
+dom.btnAutoAdv?.addEventListener("click", () => {
+  setAutoAdvance(!autoAdvance);
 });
 
 dom.btnXmpSave?.addEventListener("click", () => {
@@ -415,7 +469,7 @@ dom.stars.addEventListener("click", (e) => {
   if (!btn || !currentItem) return;
   const val = Number(btn.dataset.popStar || 0);
   const next = Number(currentItem.xmp_rating || 0) === val ? 0 : val;
-  applyQuickXmp({ rating: next });
+  applyQuickXmp({ rating: next }, { advanceIfPositive: next > 0 });
 });
 
 dom.dots.addEventListener("click", (e) => {
@@ -424,7 +478,7 @@ dom.dots.addEventListener("click", (e) => {
   const val = String(btn.dataset.popLabel || "");
   const cur = String(currentItem.xmp_label || "").trim().toLowerCase();
   const next = cur === val.toLowerCase() ? "" : val;
-  applyQuickXmp({ label: next });
+  applyQuickXmp({ label: next }, { advanceIfPositive: Boolean(next) });
 });
 
 dom.btnPrev?.addEventListener("click", () => stepPhoto(-1));
@@ -467,10 +521,25 @@ document.addEventListener("keydown", (e) => {
     stepPhoto(-1);
     return;
   }
+  if (e.key === "a" || e.key === "A") {
+    e.preventDefault();
+    setAutoAdvance(!autoAdvance);
+    return;
+  }
   if (e.key >= "1" && e.key <= "5") {
     const val = Number(e.key);
     const next = Number(currentItem.xmp_rating || 0) === val ? 0 : val;
-    applyQuickXmp({ rating: next });
+    applyQuickXmp({ rating: next }, { advanceIfPositive: next > 0 });
+    return;
+  }
+  if (e.key >= "6" && e.key <= "9") {
+    const colorMap = { "6": "Red", "7": "Yellow", "8": "Green", "9": "Blue" };
+    const chosen = colorMap[e.key];
+    if (chosen) {
+      const cur = String(currentItem.xmp_label || "").trim().toLowerCase();
+      const next = cur === chosen.toLowerCase() ? "" : chosen;
+      applyQuickXmp({ label: next }, { advanceIfPositive: Boolean(next) });
+    }
   }
 });
 
@@ -519,6 +588,14 @@ try {
 } catch {
   // ignore
 }
+
+apiFetch("/api/settings")
+  .then((s) => {
+    if (s && typeof s.loupe_auto_advance === "boolean") {
+      setAutoAdvance(s.loupe_auto_advance, { persist: false });
+    }
+  })
+  .catch(() => {});
 
 pollServerFocus();
 window.setInterval(pollServerFocus, 450);

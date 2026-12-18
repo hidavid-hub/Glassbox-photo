@@ -32,7 +32,7 @@ from urllib.parse import urlsplit
 
 import numpy as np
 
-from config import MODELS_DIR
+from config import APP_VERSION, MODELS_DIR
 
 logger = logging.getLogger(__name__)
 
@@ -1935,7 +1935,7 @@ MODEL_CATALOG: tuple[dict[str, Any], ...] = (
             {
                 "filename": "world_countries_110m.geojson",
                 "url": "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_110m_admin_0_countries.geojson",
-                "sha256": "",
+                "sha256": "6866c877d39cba9c357620878839b336d569f8c662d3cfab4cb1dbe2d39c977f",
             },
         ),
     },
@@ -1947,25 +1947,25 @@ MODEL_CATALOG: tuple[dict[str, Any], ...] = (
         "status": "available",
         "downloadable": True,
         "license": "Apache-2.0",
-        "size_mb": 195.0,
+        "size_mb": 393.2,
         "language": "Multilingual (DE/EN/100+)",
         "paired_vision_model": "siglip2-base-vision-int8.onnx",
         "description": "Optional native multilingual vision+text pack (768-D, Google SigLIP 2, Apache-2.0) stored in a separate model-isolated vector index.",
         "files": (
             {
                 "filename": "siglip2-base-vision-int8.onnx",
-                "url": "https://huggingface.co/onnx-community/siglip2-base-patch16-224-ONNX/resolve/main/onnx/vision_model_int8.onnx",
-                "sha256": "",
+                "url": "https://huggingface.co/onnx-community/siglip2-base-patch16-224-ONNX/resolve/dedd1e35000301332db9d8d769b3c0f9d5af72ad/onnx/vision_model_int8.onnx",
+                "sha256": "0dd31785a2713f1113ef2272472165c69d580473dae38d7b47568ac587795e70",
             },
             {
                 "filename": "siglip2-base-text-int8.onnx",
-                "url": "https://huggingface.co/onnx-community/siglip2-base-patch16-224-ONNX/resolve/main/onnx/text_model_int8.onnx",
-                "sha256": "",
+                "url": "https://huggingface.co/onnx-community/siglip2-base-patch16-224-ONNX/resolve/dedd1e35000301332db9d8d769b3c0f9d5af72ad/onnx/text_model_int8.onnx",
+                "sha256": "3a0603d3a00c05a80a6ded4743c16aaac7b1e62cdcc7e362e7ce418659b96400",
             },
             {
                 "filename": "siglip2-tokenizer.json",
-                "url": "https://huggingface.co/onnx-community/siglip2-base-patch16-224-ONNX/resolve/main/tokenizer.json",
-                "sha256": "",
+                "url": "https://huggingface.co/onnx-community/siglip2-base-patch16-224-ONNX/resolve/dedd1e35000301332db9d8d769b3c0f9d5af72ad/tokenizer.json",
+                "sha256": "cb9140fae3ac5122c972d37adf83e1248471a38147ad76f8215c8872c6fd8322",
             },
         ),
     },
@@ -2069,7 +2069,7 @@ def _https_download_to_file(
             conn.request(
                 "GET",
                 path_query,
-                headers={"User-Agent": "GlassBoxPhoto-ModelManager/9.12.2"},
+                headers={"User-Agent": f"GlassBoxPhoto-ModelManager/{APP_VERSION}"},
             )
             resp = conn.getresponse()
             if resp.status in (301, 302, 303, 307, 308):

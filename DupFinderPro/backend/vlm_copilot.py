@@ -844,11 +844,16 @@ def encode_image_for_vlm(
 ) -> str:
     """Safely reads & downscales a photo purely in RAM into a base64 JPEG string."""
     lp = win_long_path(path)
-    with open_image_safe(lp) as opened:
+    edge = max(128, min(1280, int(max_edge)))
+    with open_image_safe(lp, max_dim=edge) as opened:
+        if getattr(opened, "format", None) == "JPEG":
+            try:
+                opened.draft("RGB", (edge, edge))
+            except Exception:
+                pass
         rgb = ImageOps.exif_transpose(opened)
         if rgb.mode != "RGB":
             rgb = rgb.convert("RGB")
-        edge = max(128, min(1280, int(max_edge)))
         rgb.thumbnail((edge, edge), Image.Resampling.BICUBIC)
         buf = io.BytesIO()
         rgb.save(buf, format="JPEG", quality=max(50, min(95, int(quality))), optimize=True)

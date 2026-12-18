@@ -1,0 +1,58 @@
+name: Bug Report
+description: Report a bug, crash, UI glitch, or RAW/catalog compatibility issue in GlassBox Photo
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting an issue! **GlassBox Photo** includes a built-in diagnostics summary that automatically redacts personal folder paths.
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Clear, concise description of the bug and what you expected instead.
+      placeholder: "When clicking Stack Similar in Library Mode on a folder of Canon .CR3 files..."
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      description: Numbered steps so we can reproduce the issue locally.
+      value: |
+        1. Open GlassBox Photo and switch to ...
+        2. Click ...
+        3. Observe ...
+    validations:
+      required: true
+
+  - type: dropdown
+    id: workspace
+    attributes:
+      label: Affected Area
+      options:
+        - Library Mode (Grid / Stacks / Smart Albums / Map / Highlights)
+        - Session Mode (Duplicates / Similar / Video / Audio / OCR)
+        - Compare A/B / Knockout Survey / Pop-Out Inspector
+        - AI Culling / People Identity / Local VLM Co-Pilot
+        - darktable / Lightroom Classic Bridge
+        - Archive Integrity (Bit-Rot Watch / 3-2-1 Backup Auditor)
+        - QR Mobile Companion
+        - Startup / Packaging / Windows EXE
+    validations:
+      required: true
+
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics Output (Settings → About → Copy Diagnostics)
+      description: Open **Settings (⚙) → About → Copy Diagnostics** and paste the output below (personal paths are already redacted).
+      render: text
+      placeholder: |
+        GlassBox Photo v9.13.0 Diagnostics
+        Runtime: Frozen EXE | Python 3.12 | Windows-11...
+    validations:
+      required: false

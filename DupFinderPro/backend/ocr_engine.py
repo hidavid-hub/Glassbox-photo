@@ -305,7 +305,12 @@ def _prepare_ocr_pil_image(filepath: str, max_edge: int = OCR_MAX_EDGE) -> Any:
     from utils.image_io import open_image_safe
 
     long_p = win_long_path(filepath)
-    with open_image_safe(long_p) as im:
+    with open_image_safe(long_p, max_dim=max_edge) as im:
+        if getattr(im, "format", None) == "JPEG":
+            try:
+                im.draft("RGB", (int(max_edge), int(max_edge)))
+            except Exception:
+                pass
         oriented = ImageOps.exif_transpose(im)
         rgb = oriented.convert("RGB") if oriented.mode != "RGB" else oriented.copy()
     if max(rgb.size) > max_edge:

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>GlassBox Photo v9.12.2</title>
+  <title>GlassBox Photo v9.13.0</title>
   <link rel="icon" type="image/png" href="/static/glassbox_icon.png" />
   <link rel="stylesheet" href="/static/styles_tokens.css" />
   <link rel="stylesheet" href="/static/styles.css" />
@@ -24,7 +24,7 @@
             <img src="/static/glassbox_icon.png" alt="" width="24" height="24" />
           </span>
           <span class="brand-name" id="app-name">GlassBox Photo</span>
-          <span class="version-badge" id="app-version">v9.12.2</span>
+          <span class="version-badge" id="app-version">v9.13.0</span>
         </div>
         <div id="workspace-switcher" class="workspace-switcher" role="tablist" aria-label="Workspace Mode">
           <button type="button" id="btn-ws-session" class="ws-tab active" role="tab" aria-selected="true" data-help-title="Session Mode" data-help-body="Quickly scan one or more folders to find duplicates, sort photo bursts, or pick your best shots — without adding them to your main Library.">Session</button>
@@ -339,9 +339,26 @@
               <div class="settings-section">
                 <div class="settings-about-brand">
                   <span class="settings-section-title">GlassBox Photo</span>
-                  <span class="version-badge" id="settings-about-version">v9.12.2</span>
+                  <span class="version-badge" id="settings-about-version">v9.13.0</span>
                 </div>
                 <div class="settings-hint">Local AI-powered duplicate photo, video &amp; audio finder with Recovery Vault and Lightroom / darktable sync.</div>
+                <div class="settings-btn-row update-check-actions">
+                  <button
+                    class="btn btn-secondary btn-xs"
+                    id="btn-settings-check-updates"
+                    type="button"
+                    title="On-click check against GitHub Releases (zero background network traffic)"
+                    data-help-title="Zero-Telemetry Update Check"
+                    data-help-body="Checks GitHub Releases only when clicked — GlassBox Photo never connects to the internet in the background."
+                  >Check for Updates</button>
+                  <button
+                    class="btn btn-primary btn-xs hidden"
+                    id="btn-settings-open-release"
+                    type="button"
+                    title="Open GitHub Releases in your default browser"
+                  >Download Update &#8599;</button>
+                </div>
+                <div class="update-check-status hidden" id="settings-update-status" role="status" aria-live="polite"></div>
               </div>
               <div class="settings-section">
                 <label class="settings-toggle-row" for="chk-verbose-logging" title="Enable detailed DEBUG logging at runtime for troubleshooting">
@@ -365,6 +382,21 @@
         </button>
       </div>
     </header>
+
+    <!-- First-Run Recommended Offline AI Pack Banner (Lite Edition) -->
+    <div class="ai-setup-banner hidden" id="ai-setup-banner" role="region" aria-label="Recommended Offline AI Setup">
+      <div class="ai-setup-banner-main">
+        <span class="ai-setup-badge">Offline AI</span>
+        <span class="ai-setup-text" id="ai-setup-banner-text">
+          Lite Edition: Install recommended offline AI packs for Semantic Keyword Search &amp; Blink/Eye-Focus Culling (~153 MB, verified SHA-256)?
+        </span>
+      </div>
+      <div class="ai-setup-banner-actions">
+        <button type="button" class="btn btn-primary btn-xs" id="btn-ai-setup-install">Install in 1 Click</button>
+        <button type="button" class="btn btn-secondary btn-xs" id="btn-ai-setup-manage">Choose Models&hellip;</button>
+        <button type="button" class="icon-btn icon-btn-sm ai-setup-dismiss-btn" id="btn-ai-setup-dismiss" title="Dismiss (you can install AI models anytime in Settings &rarr; AI &rarr; Model Manager)" aria-label="Dismiss AI setup banner">&times;</button>
+      </div>
+    </div>
 
     <!-- Workspace Body -->
     <div class="workspace" id="workspace">
@@ -963,7 +995,7 @@
       </aside>
     </div>
 
-    <!-- Persistent Library Workspace (v9.12.2) -->
+    <!-- Persistent Library Workspace (v9.13.0) -->
     <section id="library-workspace" class="library-workspace hidden" aria-label="Persistent Library Workspace">
       <div class="library-topbar">
         <div class="library-topbar-search">
@@ -1113,7 +1145,7 @@
     </div>
   </div>
 
-  <!-- Fullscreen Knockout Survey View Overlay (v9.12.2) -->
+  <!-- Fullscreen Knockout Survey View Overlay (v9.13.0) -->
   <div class="survey-overlay hidden" id="survey-overlay" role="dialog" aria-modal="true" aria-label="Knockout Survey View"></div>
 
   <!-- In-App Confirmation Modal (PyWebView-safe replacement for window.confirm) -->
@@ -1239,14 +1271,15 @@
           <div class="shortcut-row"><span>Jump to 1:1 Eye Focus</span><span class="shortcut-keys"><kbd>E</kbd></span></div>
         </div>
         <div class="shortcuts-group">
-          <div class="shortcuts-group-title">Review Mode</div>
-          <div class="shortcut-row"><span>Previous / next set</span><span class="shortcut-keys"><kbd>&larr;</kbd> <kbd>&rarr;</kbd></span></div>
-          <div class="shortcut-row"><span>Keep A / Keep B</span><span class="shortcut-keys"><kbd>1</kbd> / <kbd>2</kbd></span></div>
+          <div class="shortcuts-group-title">Review &amp; Fast-Cull Loupe</div>
+          <div class="shortcut-row"><span>Previous / next photo or set</span><span class="shortcut-keys"><kbd>&larr;</kbd> <kbd>&rarr;</kbd></span></div>
+          <div class="shortcut-row"><span>Keep A / Keep B (Compare)</span><span class="shortcut-keys"><kbd>1</kbd> / <kbd>2</kbd></span></div>
+          <div class="shortcut-row"><span>Reject A / B / Undo (Compare)</span><span class="shortcut-keys"><kbd>A</kbd> / <kbd>X</kbd> / <kbd>U</kbd></span></div>
+          <div class="shortcut-row"><span>Loupe: Pick &#9733; / Reject / Unflag</span><span class="shortcut-keys"><kbd>P</kbd> / <kbd>X</kbd> / <kbd>U</kbd></span></div>
+          <div class="shortcut-row"><span>Loupe: 1&ndash;5&#9733; &amp; Color Labels</span><span class="shortcut-keys"><kbd>1</kbd>&ndash;<kbd>5</kbd> / <kbd>6</kbd>&ndash;<kbd>9</kbd></span></div>
+          <div class="shortcut-row"><span>Loupe: Toggle Auto-Advance</span><span class="shortcut-keys"><kbd>A</kbd></span></div>
           <div class="shortcut-row"><span>Cleanup marked (Trash / Vault)</span><span class="shortcut-keys"><kbd>D</kbd></span></div>
-          <div class="shortcut-row"><span>Ignore Set</span><span class="shortcut-keys"><kbd>I</kbd></span></div>
-          <div class="shortcut-row"><span>Toggle Wipe / Side-by-Side</span><span class="shortcut-keys"><kbd>W</kbd></span></div>
-          <div class="shortcut-row"><span>Jump to 1:1 Eye Focus</span><span class="shortcut-keys"><kbd>E</kbd></span></div>
-          <div class="shortcut-row"><span>Exit Review Mode</span><span class="shortcut-keys"><kbd>Esc</kbd></span></div>
+          <div class="shortcut-row"><span>Toggle Wipe / Eye 1:1 / Exit</span><span class="shortcut-keys"><kbd>W</kbd> / <kbd>E</kbd> / <kbd>Esc</kbd></span></div>
         </div>
         <div class="shortcuts-group">
           <div class="shortcuts-group-title">Knockout Survey &amp; v9 Workflows</div>
@@ -1328,12 +1361,17 @@
       <div class="modal-header-row">
         <div class="about-title-group">
           <h3 class="modal-title" id="about-modal-title">GlassBox Photo</h3>
-          <span class="version-badge" id="about-version-badge">v9.12.2</span>
+          <span class="version-badge" id="about-version-badge">v9.13.0</span>
         </div>
         <button type="button" class="icon-btn icon-btn-sm" id="btn-about-close-x" title="Close (Esc)" aria-label="Close">&times;</button>
       </div>
 
       <div class="about-meta-line" id="about-meta-line">Loading runtime diagnostics&hellip;</div>
+
+      <div class="about-update-row hidden" id="about-update-row">
+        <div class="update-check-status hidden" id="about-update-status" role="status" aria-live="polite"></div>
+        <button type="button" class="btn btn-primary btn-xs hidden" id="btn-about-open-release" title="Open GitHub Releases in your default browser">Download Update &#8599;</button>
+      </div>
 
       <div class="about-section">
         <div class="about-section-title">Active Engines &amp; Runtime</div>
@@ -1356,6 +1394,14 @@
       </div>
 
       <div class="modal-actions about-modal-actions">
+        <button
+          type="button"
+          class="btn btn-secondary btn-sm"
+          id="btn-about-check-updates"
+          title="On-click check against GitHub Releases (zero background network traffic)"
+          data-help-title="Zero-Telemetry Update Check"
+          data-help-body="Checks GitHub Releases only when clicked — GlassBox Photo never connects to the internet in the background."
+        >Check for Updates</button>
         <button type="button" class="btn btn-secondary btn-sm" id="btn-about-copy-diagnostics">Copy Diagnostics</button>
         <button type="button" class="btn btn-primary btn-sm" id="btn-about-close">Close</button>
       </div>
@@ -1606,7 +1652,7 @@
     </div>
   </div>
 
-  <!-- Document Deduplication (OCR) Modal (v9.12.2) -->
+  <!-- Document Deduplication (OCR) Modal (v9.13.0) -->
   <div class="modal-backdrop hidden" id="ocr-doc-modal" role="dialog" aria-modal="true" aria-labelledby="ocr-doc-modal-title">
     <div class="modal-card modal-card-wide">
       <div class="modal-header-row">
@@ -1625,7 +1671,7 @@
     </div>
   </div>
 
-  <!-- Library Video Player & Frame Grab Modal (v9.12.2) -->
+  <!-- Library Video Player & Frame Grab Modal (v9.13.0) -->
   <div class="modal-backdrop hidden" id="lib-video-modal" role="dialog" aria-modal="true" aria-labelledby="lib-video-modal-title">
     <div class="modal-card modal-card-wide">
       <div class="modal-header-row">

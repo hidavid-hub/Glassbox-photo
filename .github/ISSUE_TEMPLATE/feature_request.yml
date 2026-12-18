@@ -1,0 +1,36 @@
+name: Feature Request / Idea
+description: Suggest a workflow improvement, camera/RAW format enhancement, or platform request
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Workflow / Problem to Solve
+      description: Describe the photography or archive workflow you want to make faster or safer.
+      placeholder: "When culling 2,000 sports RAWs alongside darktable..."
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed Solution
+      description: How should this work in GlassBox Photo while keeping original media & catalogs 100% read-only?
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Category
+      options:
+        - Culling, Stacking, Compare A/B & Survey
+        - Library Search, XMP Metadata & Smart Albums
+        - darktable / Lightroom Classic Integration
+        - Glass-Box AI, People & Optical Lab
+        - Archive Integrity & 3-2-1 Backup Auditor
+        - Cross-Platform (Linux / macOS)
+        - Other
+    validations:
+      required: false

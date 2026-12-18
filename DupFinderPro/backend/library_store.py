@@ -2918,19 +2918,21 @@ class LibraryStore:
             rows = conn.execute(
                 """
                 SELECT
-                    id,
-                    canonical_path,
-                    xmp_rating,
-                    sharpness,
-                    focal_35mm,
-                    aperture,
-                    exposure_status,
-                    any_smile,
-                    any_eye_contact,
-                    is_blink,
-                    clutter_type
-                FROM media_items
-                WHERE is_offline = 0
+                    m.id,
+                    m.canonical_path,
+                    m.xmp_rating,
+                    m.sharpness,
+                    m.focal_35mm,
+                    m.aperture,
+                    m.exposure_status,
+                    m.any_smile,
+                    m.any_eye_contact,
+                    m.is_blink,
+                    m.clutter_type,
+                    sm.mark AS survey_mark
+                FROM media_items m
+                LEFT JOIN survey_marks sm ON sm.canonical_path = m.canonical_path
+                WHERE m.is_offline = 0
                 """
             ).fetchall()
         out: list[dict[str, Any]] = []
@@ -2949,6 +2951,7 @@ class LibraryStore:
                     "any_eye_contact": bool(r["any_eye_contact"]),
                     "is_blink": bool(r["is_blink"]),
                     "clutter_type": str(r["clutter_type"] or ""),
+                    "survey_mark": str(r["survey_mark"] or ""),
                 }
             )
         return out

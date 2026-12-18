@@ -61,7 +61,12 @@ def _encode_image_data_uri(
 
     resample = getattr(getattr(Image, "Resampling", Image), "LANCZOS", Image.LANCZOS)
 
-    with open_image_safe(lp) as raw_im:
+    with open_image_safe(lp, max_dim=max_dim) as raw_im:
+        if getattr(raw_im, "format", None) == "JPEG":
+            try:
+                raw_im.draft("RGB", (int(max_dim), int(max_dim)))
+            except Exception:
+                pass
         try:
             im = ImageOps.exif_transpose(raw_im)
         except Exception:

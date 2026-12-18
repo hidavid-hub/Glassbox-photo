@@ -1,4 +1,4 @@
-# GlassBox Photo v9.12.2 — Complete User Manual
+# GlassBox Photo v9.13.0 — Complete User Manual
 
 Welcome to **GlassBox Photo** *(formerly DupFinder Pro)*, a **100% Local, Privacy-First Photo Archive, Glass-Box AI Culling & Integrity Suite** for Windows. Everything runs offline on your own hardware — no cloud uploads, no subscriptions, and no telemetry.
 
@@ -48,7 +48,8 @@ GlassBox Photo is built around four strict rules so your photo archive stays saf
 - **Unified Background Job Pill:** Whenever a background job runs (*Library Sync*, *Offline OCR*, *Video Scene Indexing*, *Archive Integrity Scrub*, or *Local VLM Pull / Batch Job*), a single compact progress pill appears in the header with a **Cancel** button.
 - **Command Palette (`Ctrl+K`):** Press `Ctrl+K` anywhere to jump to any action, workspace, tool, or setting by typing a few letters.
 - **Interactive Help Hints (`?`):** Click the **`?`** button in the top-right header (saved in `settings.json`) to show or hide plain-language hover explanations at your cursor across Topbar, Session, Library, Smart Albums, Recovery Vault, and all Dashboard tools (plus **`↻ Refresh`** in Dashboard → Gear & Storage to recalculate Library stats on demand).
-- **Settings (`⚙`):** Organized into 5 clean tabs: **General · Culling · Catalog · AI · About**.
+- **1-Click Recommended Offline AI Setup Banner (`--models lite` Builds):** On first launch of a Lite standalone release, a setup banner offers a 1-click download of the recommended offline **SigLIP 2 Multilingual** + **Face Culling (YuNet + Landmarks)** packs (`~153 MB`, SHA-256 verified), a button to open **Manage AI Models…**, or permanent dismissal (`dismissed_ai_setup_banner`).
+- **Settings (`⚙`):** Organized into 5 clean tabs: **General · Culling · Catalog · AI · About** (including a zero-telemetry, strictly on-click **"Check for Updates"** button in *Settings → About*).
 
 ---
 
@@ -66,6 +67,7 @@ Add one or more folders in the left sidebar (click **`+ Add Folder`**, drag & dr
      - *CLIP ViT-B/32 Vision INT8* (~85 MB): Semantic scene similarity & Keyword Search.
      - *SigLIP 2 Base Multilingual* (optional): 768-D native German/English/100+ language semantics.
    - **Burst Mode (`≤ 3s EXIF`):** Groups rapid-fire camera bursts taken within 3 seconds of each other so you can pick the sharpest frame with open eyes.
+   - **Embedded RAW Fast-Path & Zero-Pixel Header Scanner:** Camera RAW files (`.ARW`, `.NEF`, `.CR2`, `.CR3`, `.DNG`, `.ORF`, `.RW2`, `.RAF`) extract embedded JPEG previews lazily via C-level `libjpeg` DCT `draft()` downscaling (`~16–24 ms/.ARW`, **`3.6×–15×` faster RAW scanning/indexing** with `~85–98%` lower RAM) while preserving true full-sensor dimensions (e.g., `6000×4000` 24-MP `.ARW` or `8192×5464` 45-MP `.CR3`) across Perceptual Hashing, AI Embeddings, `quality:v5` scoring, and 300-DPI Print Readiness. Tiny legacy previews (`< 0.75×` target size, such as `160×120` DNG postage stamps) are rejected automatically, `1:1` pixel inspection (`3200px+`) upgrades seamlessly to `raw.postprocess(half_size=True)` sensor demosaicing, and metadata-only steps (Library Sync headers, Burst Timestamping, Consolidate Date Folders, GPS Geotagging) parse RAW headers in `~0.28–0.9 ms` with zero pixel decoding.
 3. **Videos:** Extracts 3 keyframes (15% / 50% / 85%) via `PyAV` and builds a 192-bit perceptual video fingerprint across `.mp4`, `.mkv`, `.avi`, `.mov`, `.wmv`, `.webm`, `.m4v`, `.flv`.
 4. **Audio:** Computes a 128-bit FFT spectrogram fingerprint across `.mp3`, `.flac`, `.m4a`, `.wav`, `.ogg`, `.aac`, `.wma`, `.opus`, automatically ranking lossless and higher-bitrate files as `BEST`.
 5. **Empty:** Recursively finds empty folders (including nested empty chains).
@@ -74,8 +76,8 @@ Add one or more folders in the left sidebar (click **`+ Add Folder`**, drag & dr
 6. **All Photos:** Loads all photos chronologically without duplicate filtering — ideal for browsing, batch Auto-Tagging, People clustering, Clutter detection, and Gear Analytics.
 7. **Reverse:** Pick any reference photo (even outside your scan folders) to find all visually similar photos across your archive.
 8. **Keywords (Hybrid Offline AI Search):** Combines **People (`PeopleStore`)**, **EXIF Gear/Year**, **Face AI**, **Clutter**, **XMP Tags**, **OCR (`text:word`)**, and **CLIP / SigLIP 2** in a single query:
-   - Compound syntax: `Emma +Strand -Menschen`, `Nikon +50mm +2025`, `+"golden hour" -"birthday cake"`, `text:marathon`.
-   - Includes a 687-term German → English photography dictionary + automatic German compound-word splitting (or native German/English with optional SigLIP 2).
+   - Compound syntax: `Emma +beach -crowd`, `Nikon +50mm +2025`, `+"golden hour" -"birthday cake"`, `text:marathon`.
+   - Includes a 687-term multilingual photography dictionary + automatic compound-word splitting (or native 100+ language understanding with optional SigLIP 2 Multilingual).
    - Choose sensitivity: **Strict**, **Balanced**, or **Broad**.
 9. **Highlights:** Uses **Maximal Marginal Relevance (MMR)** to curate the **Best N** chronologically sorted, visually diverse highlight photos — automatically excluding blinks, blurry shots, clutter, and **Documents & Screenshots** (`Exclude Documents & Screenshots`, enabled by default) while boosting Eye Contact, Smiles, Priority People, Catalog Picks, Aesthetic Score, and optional Personal Taste.
 
@@ -89,6 +91,19 @@ Click any file or **Set Header** (`Set 1`, `Set 2`, …) to load that set into t
 - **Zoom & Inspection:** Synchronized 1×–8× Zoom & Pan, **`1:1` Pixel Loupe (`Z`)**, **`Eye 1:1`** (jumps directly to MediaPipe eye landmarks), **Faces** overlay (EAR + eye sharpness), **Peaking** (neon-green Sobel focus peaking), **Histogram** (HiDPI RGB + Rec.709 luminance with highlight/shadow clipping indicators), **OCR**, and **XMP** quick buttons.
 - **Glass-Box Metadata & Floating Compare Action-Bar:** Resolution, File Size, Modified Date, Quality (`Q/100 · S:...`), Aesthetic (`A/100`), Taste Match (when trained), Exposure, Horizon Tilt, Face Expression/Gaze, Clutter, People (clickable filter chips), XMP Tags, Develop / Edits (`LR Edited` / `DT Edited` / `XMP Edited`), and live EXIF + GPS (`Open Map ↗`). When comparing two images side-by-side, a floating bottom toolbar offers **`← Prev Set` · `Next Set →` · `1: Keep A` · `2: Keep B` · `★ Winner A` · `XMP A 5★` · `Close`** (also reachable via keys `1` and `2`).
 - **Session Grid Hover Quick-Bar & Fullscreen Loupe:** Hover over any photo card in Session Grid view for instant `1★–5★` rating, Color Labels, `Tag` (XMP Editor), and `⛶` Fullscreen Enlarge — with live bidirectional sync to Library Mode.
+
+### Fast-Cull Single-Photo Loupe & Center-Playhead Filmstrip
+Open any single photo in Fullscreen Loupe (press **`Enter`**, click **`⛶`** on any card, or click **`Enlarge`** in the Inspector) — or open **Pop-Out Inspector Pro (`Pop Out ↗`)** — for zero-latency, Photo-Mechanic-style single-key culling:
+- **`Auto-Advance: On` (`A`):** Enabled by default (`loupe_auto_advance` persisted in `settings.json`, toggled anytime with **`A`** or the toolbar toggle). Applying a flag, star rating, or color label advances to the next photo in **`0 ms`**, backed by a 3-photo lookahead preloader (`1:1` zoom automatically upgrades RAWs from embedded previews to `half_size=True` sensor demosaicing).
+- **Single-Key Culling Shortcuts:**
+  - **`P`** — Pick (`★ Winner`)
+  - **`X`** — Reject (marks Rejected + writes a darktable/Lightroom `-1` `.xmp` sidecar)
+  - **`U`** — Unflag (clears Pick/Reject state)
+  - **`1`–`5`** — Write `1★`–`5★` star rating to `.xmp`
+  - **`6`–`9`** — Write Color Label (**`6`** Red, **`7`** Yellow, **`8`** Green, **`9`** Blue)
+  - **`M`** — Mark / toggle selection for Vault or Trash cleanup
+  - **`T`** — Open full XMP Metadata & AI Tag Editor
+- **Center-Playhead (`▼`) Filmstrip:** The active photo tile stays anchored under the center playhead marker (`▼`) while surrounding thumbnails glide smoothly underneath (with `±20` priority hydration, `IntersectionObserver` lazy loading, and horizontal mouse-wheel scrolling).
 
 ### Fullscreen Smart Review & Stack Compare A/B Mode
 Click **Review** in the Session toolbar (or **A/B Compare** on any Library Stack) for distraction-free keyboard triage:
@@ -135,8 +150,8 @@ Switch to **`[ Library ]`** in the top header to search and organize your entire
 ### Collapsible & Resizable Library Inspector, Pop-Out Inspector Pro & Fullscreen Single-Photo Loupe
 Click **`Inspector`** at the right end of the Library toolbar (or press **`I`**) to expand or collapse the right-hand photo inspector, and **drag its left border** freely between **300 px and 75% window width** (the high-res `1400 px` preview scales proportionally):
 - **Library Card Hover Quick-Bar:** Hover over any photo card in the Library grid for instant 1-click **`1★–5★` star ratings**, **Color Labels**, and **`Tag`** shortcuts without opening a modal.
-- **Pop-Out Inspector Pro (`Pop Out ↗`):** Detach the Inspector into a standalone Edge/Chrome app window (ideal for dual-monitor setups) with **arrow-key photo stepping**, live **HiDPI RGB Histogram**, **Sobel Focus Peaking**, and **inline XMP/Tag editing**.
-- **Enlarge Single Photo (Fullscreen Loupe):** Click the **`⛶`** button on any photo card, press **`Enter`** on a focused photo, or click the Inspector preview / **`Enlarge`** button to open a full-screen single-photo Loupe with `1×–8×` zoom, `1:1` Eye Focus, arrow-key stepping across the Library view, and an inline **quick rating / color label / tags bar**.
+- **Pop-Out Inspector Pro (`Pop Out ↗`):** Detach the Inspector into a standalone Edge/Chrome app window (ideal for dual-monitor setups) with **Fast-Cull single-key shortcuts (`P`/`X`/`U`/`1–5`/`6–9`/`M`/`A` Auto-Advance)**, **arrow-key photo stepping**, live **HiDPI RGB Histogram**, **Sobel Focus Peaking**, and **inline XMP/Tag editing (`T`)**.
+- **Enlarge Single Photo (Fast-Cull Fullscreen Loupe):** Click the **`⛶`** button on any photo card, press **`Enter`** on a focused photo, or click the Inspector preview / **`Enlarge`** button to open the **Fast-Cull Single-Photo Loupe** with `0 ms` Auto-Advance (`P` Pick, `X` Reject + `-1` `.xmp`, `U` Unflag, `1–5` Stars, `6–9` Color Labels, `M` Mark, `A` toggle Auto-Advance), a fixed **Center-Playhead (`▼`) Filmstrip**, `1×–8×` zoom (auto-upgrading RAWs to sensor demosaic at `1:1`), `1:1` Eye Focus, and an inline **quick rating / color label / tags bar**.
 - Click any photo in the Library grid to inspect its preview, **HiDPI RGB+Luminance Histogram**, **Focus Peaking**, and 3 organized tabs below the histogram:
   - **`Info`:** Resolution, File Size, Quality, Sharpness, Aesthetic, Taste Match, Exposure, Horizon, Develop/Edits, and live EXIF + GPS (`Map ↗`).
   - **`Tags & XMP`:** Star Rating, Color Label, `dc:title`, `dc:description`, clickable `#tag` filter chips, and quick buttons (**`Edit XMP…`**, **`AI Tag…`**, **`AI Caption…`**).
@@ -160,7 +175,7 @@ Click **`Inspector`** at the right end of the Library toolbar (or press **`I`**)
 
 ## 6. AI Features & Glass-Box Culling
 
-Manage optional local ONNX models anytime under **Settings → AI → Manage AI Models…** (all downloads use an HTTPS allowlist + SHA-256 verification). The Model Manager also displays a **DirectML GPU Acceleration hint** indicating whether Windows DirectML (`onnxruntime-directml`) hardware acceleration is active or falling back to CPU.
+Manage optional local ONNX models anytime under **Settings → AI → Manage AI Models…** — every downloadable ONNX weight, tokenizer, and GeoJSON map asset in `MODEL_CATALOG` is pinned to an immutable upstream HTTPS URL and verified against a cryptographic 64-hex **SHA-256 checksum** before activation. In `--models lite` standalone builds, the first-run **AI Setup Banner** lets you install the recommended offline **SigLIP 2 Multilingual + Face Culling** pack (`~153 MB`) in a single click. The Model Manager also displays a **DirectML GPU Acceleration hint** indicating whether Windows DirectML (`onnxruntime-directml`) hardware acceleration is active or falling back to CPU.
 
 ### Face & Eye-Focus Culling (`face:v3`)
 Enable in **Settings → Culling** to detect closed eyes (**Blinks**, configurable EAR threshold), eye sharpness, **Eye Contact**, **Smiles**, **Winks**, **Talking / Open Mouth**, **Head Pose**, and **Portrait Framing**. Use the compact **`Culling ▾`** dropdown in Session Results to filter by any culling trait.
@@ -174,7 +189,7 @@ Enable in **Settings → Culling** to detect closed eyes (**Blinks**, configurab
 
 ### Zero-Clutter Auto-Tagging & Offline Geo
 - Click **Auto-Tag** / **AI Tag** (or right-click selected photos → *Auto-Tag This Photo…*, or click **`Auto-Tag…`** directly inside the XMP Editor).
-- Add custom tags anytime in the `+ Custom tag…` input (supports comma-separated lists like `Gin, Glas` and automatically strips leading `#`); any text left in the field is auto-committed when you click **Apply Selected Tags**.
+- Add custom tags anytime in the `+ Custom tag…` input (supports comma-separated lists like `sunset, portrait` and automatically strips leading `#`); any text left in the field is auto-committed when you click **Apply Selected Tags**.
 - Combines a curated 380-term CLIP/SigLIP tag bank (with per-category caps and Zero-Tag fallback to avoid spam) with 0-hallucination deterministic tags: named people (`dupfinder|person|<Name>`), face counts/expressions, EXIF optics (`wide-angle`, `telephoto`, `long-exposure`), black-and-white detection, and 100% offline **GeoNames 34,269-city reverse-geocoding** (`dupfinder|place|<Country>|<City>`).
 
 ### Glass-Box Aesthetic Score (`aesthetic:v1`)
@@ -317,7 +332,7 @@ GlassBox Photo includes an **off-by-default, 100% local Wi-Fi Mobile Companion**
 
 ### Workflow A: Rapid Shoot Culling → Lightroom / darktable
 1. Open **Session Mode**, add your shoot folder, select **Similar + Burst Mode (`≤ 3s`)**, and enable **Face & Eye-Focus Culling** in Settings → Culling.
-2. Click **Scan Now**. Click **`Culling ▾` → Blinks** or open burst sets in **Knockout Survey (`X`/`Z`/`P`)** to pick winners.
+2. Click **Scan Now**. Click **`Culling ▾` → Blinks**, step through shots at zero latency in **Fast-Cull Loupe** (`P` Pick / `X` Reject / `1–5` Stars with **`Auto-Advance: On`**), or open burst sets in **Knockout Survey (`X`/`Z`/`P`)** to crown winners.
 3. Click **Smart Select → Keep Best Quality** (respects Priority People & open eyes), then **Send to LR / Send to DT** (or **Move to Vault**).
 
 ### Workflow B: Managing a 100,000+ Multi-Drive Photo Archive
@@ -350,9 +365,10 @@ GlassBox Photo includes an **off-by-default, 100% local Wi-Fi Mobile Companion**
 - `people.db` — Local face clusters and multi-prototype sub-centroids.
 - `personal_taste_<model_id>.npz` — Optional local Personal Taste weights.
 - `vault/` — Recovery Vault files & restore manifest.
-- `settings.json` & `scan_errors.log` — App settings and rotating diagnostic logs. UI and workflow preferences — including **AI Search**, **Auto-Sync Folder Watcher**, **Include Offline**, **Library & Session `Show All`**, **Edited Previews**, **Library Sort Order**, **Inspector Collapsed State**, and **Active Workspace (`last_workspace`)** — are saved automatically to `settings.json` and restored on next launch.
+- `settings.json` & `scan_errors.log` — App settings and rotating diagnostic logs. UI and workflow preferences — including **Fast-Cull Loupe Auto-Advance (`loupe_auto_advance`)**, **AI Setup Banner Dismissal (`dismissed_ai_setup_banner`)**, **AI Search**, **Auto-Sync Folder Watcher**, **Include Offline**, **Library & Session `Show All`**, **Edited Previews**, **Library Sort Order**, **Inspector Collapsed State**, and **Active Workspace (`last_workspace`)** — are saved automatically to `settings.json` and restored on next launch.
 
-### Maintenance & Troubleshooting
+### Maintenance, Updates & Troubleshooting
+- **On-Click Update Checker (Zero Telemetry):** Open **Settings → About**, **About & Licenses**, or press **`Ctrl+K` → Check for Updates** to query the latest release on GitHub **strictly when clicked** (GlassBox Photo never makes background update checks or telemetry calls). When a newer release is available, clicking the release button opens the verified GitHub Releases page (`https://github.com/hidavid-hub/Glassbox-photo/releases`) safely in your default browser.
 - **Compact & Verify Databases:** Run **`Ctrl+K` → Compact Databases** (or in Settings → General) to run SQLite `PRAGMA quick_check`, WAL checkpoint, and `VACUUM` across `hash_cache.db`, `library.db`, and `people.db`. Corrupt databases are automatically quarantined (`.corrupt.<ts>`) and cleanly rebuilt on startup.
 - **Diagnostics Bundle:** Open **Settings → About** to toggle **Verbose Debug Logging** or click **Copy Diagnostics** (home paths are automatically redacted to `~`).
 - **WebView2 Issues on Windows:** Launch with `python main.py --browser` as an immediate fallback.
@@ -378,12 +394,19 @@ GlassBox Photo includes an **off-by-default, 100% local Wi-Fi Mobile Companion**
 | **Survey View** | `P` | Toggle Focus Peaking overlay |
 | **Survey View** | `←` / `→` / `Esc` | Move focus / Close Survey |
 | **Library** | `I` | Toggle collapsible Library Inspector |
-| **Library** | `Enter` | Open focused photo in Fullscreen Single-Photo Loupe |
+| **Library** | `Enter` | Open focused photo in Fast-Cull Fullscreen Single-Photo Loupe |
 | **Library** | `Space` | Toggle selection on focused Library card |
-| **Library / Pop-Out** | `T` | Edit XMP Rating, Color Label, Title, Caption & AI Tags (Single-Photo Loupe / Pop-Out Inspector) |
-| **Fullscreen Review / A/B** | `A` / `X` | Reject A / Reject B & auto-load next photo from stack |
-| **Fullscreen Review / A/B** | `U` | Undo last A/B rejection |
-| **Fullscreen Review / A/B** | `1` / `2` | Keep Left / Keep Right |
-| **Fullscreen Review / A/B** | `D` / `I` | Cleanup marked & advance / Ignore set |
-| **Fullscreen Review / A/B** | `E` / `H` | `1:1` Eye Jump / Toggle Histogram & EXIF panel |
-| **Fullscreen Review / A/B** | `←` / `→` / `S` / `Esc` | Previous / Next / Skip / Close |
+| **Fast-Cull Loupe / Pop-Out** | `P` / `X` / `U` | Pick (`★ Winner`) / Reject (writes `-1` `.xmp`) / Unflag |
+| **Fast-Cull Loupe / Pop-Out** | `1`–`5` | Set `1★`–`5★` Star Rating (`.xmp` sidecar) |
+| **Fast-Cull Loupe / Pop-Out** | `6`–`9` | Set Color Label (`6` Red · `7` Yellow · `8` Green · `9` Blue) |
+| **Fast-Cull Loupe / Pop-Out** | `M` | Mark / toggle photo for Vault or Trash cleanup |
+| **Fast-Cull Loupe / Pop-Out** | `A` | Toggle `Auto-Advance: On / Off` (`0 ms` optimistic advance) |
+| **Fast-Cull Loupe / Pop-Out** | `T` | Edit XMP Rating, Color Label, Title, Caption & AI Tags |
+| **Fast-Cull Loupe / Pop-Out** | `E` / `H` | `1:1` Eye Jump / Toggle Histogram & EXIF panel |
+| **Fast-Cull Loupe / Pop-Out** | `←` / `→` / `Esc` | Step Center-Playhead (`▼`) Filmstrip / Close Loupe |
+| **Compare A/B Review** | `A` / `X` | Reject A / Reject B & auto-load next photo from stack |
+| **Compare A/B Review** | `U` | Undo last A/B rejection |
+| **Compare A/B Review** | `1` / `2` | Keep Left / Keep Right |
+| **Compare A/B Review** | `D` / `I` | Cleanup marked & advance / Ignore set |
+| **Compare A/B Review** | `E` / `H` | `1:1` Eye Jump / Toggle Histogram & EXIF panel |
+| **Compare A/B Review** | `←` / `→` / `S` / `Esc` | Previous / Next / Skip / Close |

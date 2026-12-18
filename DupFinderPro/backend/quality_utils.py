@@ -11,7 +11,7 @@ from PIL import Image, ImageFilter, ImageOps
 
 from backend.geo_tagger import reverse_geocode
 from utils.helpers import win_long_path
-from utils.image_io import open_image_safe
+from utils.image_io import get_native_image_size, is_raw_path, open_image_header_safe, open_image_safe
 
 logger = logging.getLogger(__name__)
 
@@ -417,14 +417,21 @@ def compute_image_quality(
         file_size = 0
 
     try:
-        with open_image_safe(path) as img:
+        lp = win_long_path(path)
+        with open_image_safe(lp, max_dim=512) as img:
             orig_w, orig_h = (
                 (int(resolution[0]), int(resolution[1]))
                 if resolution and len(resolution) == 2
-                else (int(img.width), int(img.height))
+                else get_native_image_size(img)
             )
 
             base_exif, sub_exif = _collect_exif_dicts(img)
+            if not (base_exif or sub_exif) and is_raw_path(path):
+                try:
+                    with open_image_header_safe(lp) as hdr_img:
+                        base_exif, sub_exif = _collect_exif_dicts(hdr_img)
+                except Exception:
+                    pass
             relevant_count = sum(1 for t in _RELEVANT_BASE_TAGS if t in base_exif) + sum(
                 1 for t in _RELEVANT_SUB_TAGS if t in sub_exif
             )
@@ -576,11 +583,11 @@ def extract_exif_summary(path: str) -> dict[str, Any]:
         "gps_text": None,
         "gps_place": None,
     }
-    if not path or not os.path.isfile(path):
+    if not path or not os.path.isfile(win_long_path(path)):
         return summary
 
     try:
-        with open_image_safe(path) as img:
+        with open_image_header_safe(win_long_path(path)) as img:
             summary["dimensions"] = [int(img.width), int(img.height)]
             base_exif, sub_exif = _collect_exif_dicts(img)
             gps_lat, gps_lon, gps_text = _extract_gps_from_img(img)
@@ -669,7 +676,7 @@ def extract_gear_exif_fast(path: str) -> dict[str, Any]:
         return result
 
     try:
-        with open_image_safe(win_long_path(path)) as img:
+        with open_image_header_safe(win_long_path(path)) as img:
             base_exif, sub_exif = _collect_exif_dicts(img)
             if not base_exif and not sub_exif:
                 return result
@@ -850,7 +857,7 @@ def classify_blur_type(path: str) -> dict[str, Any]:
     if not path or not os.path.isfile(win_long_path(path)):
         return {"blur_type": "unknown", "anisotropy": 0.0, "angle_deg": None, "confidence": 0.0}
     try:
-        with open_image_safe(win_long_path(path)) as img:
+        with open_image_safe(win_long_path(path), max_dim=512) as img:
             img = ImageOps.exif_transpose(img)
             img.thumbnail((512, 512), Image.Resampling.BILINEAR)
             gray = np.asarray(img.convert("L"), dtype=np.float32)

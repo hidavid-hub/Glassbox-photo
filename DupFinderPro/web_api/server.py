@@ -166,6 +166,10 @@ from backend.text_search import (
     parse_compound_query,
     release_text_encoder,
 )
+from backend.update_checker import (
+    check_github_latest_release,
+    open_release_url_in_browser,
+)
 from backend.video_search import grab_video_frame_as_jpg, index_video_scenes_batch
 from backend.video_utils import extract_video_thumbnail, get_video_backend_info
 from backend.xmp_writer import (
@@ -183,6 +187,7 @@ from config import (
     DEFAULT_SIMILARITY_THRESHOLD,
     DARKTABLE_PLUGIN_DIR,
     DARKTABLE_REJECTS_FILE,
+    EXPORTS_DIR as CONFIG_EXPORTS_DIR,
     LIGHTROOM_PLUGIN_DIR,
     LIGHTROOM_REJECTS_FILE,
     LOG_FILE,
@@ -258,6 +263,7 @@ from web_api.schemas import (
     ModelCatalogActionRequest,
     ModelSelectRequest,
     OpenActionRequest,
+    OpenReleaseUrlRequest,
     ProcessActionRequest,
     ProfileSaveRequest,
     RenameActionRequest,
@@ -310,7 +316,7 @@ from web_api.schemas import (
 logger = logging.getLogger(__name__)
 
 WEB_UI_DIR = CONFIG_WEB_UI_DIR
-EXPORTS_DIR = os.path.join(CONFIG_BASE_DIR, "exports")
+EXPORTS_DIR = CONFIG_EXPORTS_DIR
 LAST_SESSION_FILE = os.path.join(SESSIONS_DIR, "last_session.json")
 _PROFILE_NAME_RE = re.compile(r"^[A-Za-z0-9 _-]{1,64}$")
 _VALID_CLEANUP_ACTIONS = ("trash", "vault", "quarantine", "hardlink")
@@ -1256,6 +1262,8 @@ class AppContext:
             "library_stack_only",
             "session_show_all",
             "show_help_hints",
+            "dismissed_ai_setup_banner",
+            "loupe_auto_advance",
         ):
             _bval = data.get(_bool_key)
             if isinstance(_bval, bool):
@@ -2737,6 +2745,23 @@ def create_app(
             "capabilities": capabilities,
         }
 
+    @app.get("/api/system/update-check")
+    def get_system_update_check() -> dict[str, Any]:
+        """Manual on-demand GitHub latest release check (zero telemetry, never auto-run)."""
+        return check_github_latest_release(current_version=APP_VERSION)
+
+    @app.post("/api/system/open-release-url")
+    def post_system_open_release_url(
+        payload: Optional[OpenReleaseUrlRequest] = None,
+    ) -> dict[str, Any]:
+        """Opens a strictly validated GlassBox Photo GitHub Releases URL in the system browser."""
+        target_url = payload.url if payload is not None else None
+        try:
+            clean_url = open_release_url_in_browser(target_url)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+        return {"ok": True, "url": clean_url}
+
     @app.get("/api/bootstrap")
     def get_bootstrap() -> dict[str, Any]:
         with ctx.lock:
@@ -4192,6 +4217,12 @@ def create_app(
         if payload.show_help_hints is not None:
             updates["show_help_hints"] = bool(payload.show_help_hints)
 
+        if payload.dismissed_ai_setup_banner is not None:
+            updates["dismissed_ai_setup_banner"] = bool(payload.dismissed_ai_setup_banner)
+
+        if payload.loupe_auto_advance is not None:
+            updates["loupe_auto_advance"] = bool(payload.loupe_auto_advance)
+
         if payload.map_online_tiles is not None:
             updates["map_online_tiles"] = bool(payload.map_online_tiles)
 
@@ -5148,7 +5179,7 @@ def create_app(
         size: int = Query(default=96, ge=16, le=512),
     ) -> Response:
         _require_allowed_path(path, allow_vault=True, allow_reference=True)
-        if not path or not os.path.isfile(path):
+        if not path or not os.path.isfile(win_long_path(path)):
             raise HTTPException(status_code=404, detail="File not found")
 
         cache_key = (path, size)
@@ -5179,7 +5210,7 @@ def create_app(
                 done_event.set()
 
             ctx.thumbnail_loader.request(path, (size, size), _cb)
-            await asyncio.to_thread(done_event.wait, 10.0)
+            await asyncio.to_thread(done_event.wait, 30.0)
             pil_img = holder[0]
 
         if pil_img is None:
@@ -5199,7 +5230,7 @@ def create_app(
         max_dim: int = Query(default=1400, ge=64, le=4096),
     ) -> Response:
         _require_allowed_path(path, allow_vault=True, allow_reference=True)
-        if not path or not os.path.isfile(path):
+        if not path or not os.path.isfile(win_long_path(path)):
             raise HTTPException(status_code=404, detail="File not found")
 
         def _render() -> Optional[bytes]:
@@ -5212,11 +5243,17 @@ def create_app(
                     if frame is None:
                         return None
                     return _encode_jpeg_bytes(frame, quality=88)
-                with open_image_safe(path) as img:
+                with open_image_safe(win_long_path(path), max_dim=max_dim) as img:
                     exif = img.getexif()
-                    if exif and exif.get(274, 1) != 1:
+                    orientation = int(exif.get(274, 1) or 1) if exif else 1
+                    if img.format == "JPEG":
+                        try:
+                            img.draft("RGB", (max_dim * 2, max_dim * 2))
+                        except Exception:
+                            pass
+                    img.thumbnail((max_dim, max_dim), Image.Resampling.LANCZOS, reducing_gap=2.0)
+                    if orientation != 1:
                         img = ImageOps.exif_transpose(img)
-                    img.thumbnail((max_dim, max_dim), Image.Resampling.LANCZOS)
                     return _encode_jpeg_bytes(img, quality=88)
             except Exception as e:
                 logger.debug("Failed to load preview image %s: %s", path, e)
@@ -6671,7 +6708,12 @@ def create_app(
             import io as _io
             from PIL import Image as PILImage, ImageOps as PILImageOps
 
-            with open_image_safe(long_cover) as raw_img:
+            with open_image_safe(long_cover, max_dim=1600) as raw_img:
+                if getattr(raw_img, "format", None) == "JPEG":
+                    try:
+                        raw_img.draft("RGB", (1600, 1600))
+                    except Exception:
+                        pass
                 exif = raw_img.getexif()
                 if exif and exif.get(274, 1) != 1:
                     img = PILImageOps.exif_transpose(raw_img)
@@ -7014,7 +7056,12 @@ def create_app(
             import io as _io
             from PIL import Image as PILImage, ImageOps
 
-            with open_image_safe(win_long_path(clean_path)) as img:
+            with open_image_safe(win_long_path(clean_path), max_dim=1600) as img:
+                if getattr(img, "format", None) == "JPEG":
+                    try:
+                        img.draft("RGB", (1600, 1600))
+                    except Exception:
+                        pass
                 try:
                     exif = img.getexif()
                     if exif and exif.get(274, 1) != 1:
@@ -7272,7 +7319,8 @@ def create_app(
             def _decode_tile(low_mem: bool = False) -> bytes:
                 draft_mult = 1 if low_mem else 2
                 resample = Image.Resampling.BILINEAR if low_mem else Image.Resampling.LANCZOS
-                with open_image_safe(long_p) as raw_img:
+                tile_max_dim = (eff_size * draft_mult) if crop_tuple is None else None
+                with open_image_safe(long_p, max_dim=tile_max_dim) as raw_img:
                     exif = raw_img.getexif()
                     orientation = int(exif.get(274, 1)) if exif else 1
                     if crop_tuple is None and raw_img.format == "JPEG":

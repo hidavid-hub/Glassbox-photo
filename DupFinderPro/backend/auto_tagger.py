@@ -50,7 +50,7 @@ from backend.text_search import (
 from backend.xmp_writer import normalize_xmp_naming, read_xmp_tags
 from config import APP_DIR, MODELS_DIR, SUPPORTED_IMAGE_EXTENSIONS
 from utils.helpers import win_long_path
-from utils.image_io import open_image_safe
+from utils.image_io import is_raw_path, open_image_header_safe, open_image_safe
 
 logger = logging.getLogger(__name__)
 
@@ -227,7 +227,13 @@ def extract_deterministic_tags(
         return slugs
 
     try:
-        with open_image_safe(image_path) as img:
+        lp = win_long_path(image_path)
+        with open_image_safe(lp, max_dim=256) as img:
+            if getattr(img, "format", None) == "JPEG":
+                try:
+                    img.draft("RGB", (256, 256))
+                except Exception:
+                    pass
             if _is_black_and_white_image(img):
                 _add("black-and-white")
 
@@ -245,6 +251,17 @@ def extract_deterministic_tags(
                         pass
             except Exception:
                 pass
+            if not base_exif and not sub_exif and is_raw_path(image_path):
+                try:
+                    with open_image_header_safe(lp) as hdr_img:
+                        hdr_exif = hdr_img.getexif()
+                        if hdr_exif:
+                            base_exif = dict(hdr_exif)
+                            ifd = hdr_exif.get_ifd(_TAG_EXIF_IFD)
+                            if ifd:
+                                sub_exif = dict(ifd)
+                except Exception:
+                    pass
 
             fl35 = _to_float(sub_exif.get(_TAG_FOCAL_LENGTH_35MM) or base_exif.get(_TAG_FOCAL_LENGTH_35MM))
             if fl35 is not None and fl35 > 0:
@@ -289,7 +306,7 @@ def extract_location_tag(image_path: str) -> Optional[dict[str, Any]]:
     if not image_path or not image_path.lower().endswith(SUPPORTED_IMAGE_EXTENSIONS):
         return None
     try:
-        with open_image_safe(image_path) as img:
+        with open_image_header_safe(win_long_path(image_path)) as img:
             gps_lat, gps_lon, _ = _extract_gps_from_img(img)
         if gps_lat is None or gps_lon is None:
             return None

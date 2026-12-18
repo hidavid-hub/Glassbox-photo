@@ -646,6 +646,16 @@ export function createModelManagerController({
         state.capabilities.face_culling_ready = Boolean(faceModel.installed);
         updateFaceCullingStatusUI?.();
       }
+      const clipVis = list.find((m) => String(m?.id || "") === "clip-vit-b32-vision-int8");
+      const clipTxt = list.find((m) => String(m?.id || "") === "clip-vit-b32-text-int8");
+      const siglipPack = list.find((m) => String(m?.id || "") === "siglip2-base-multilingual");
+      if (clipVis && clipTxt) {
+        state.capabilities.text_encoder_ready = Boolean(clipVis.installed && clipTxt.installed);
+      }
+      if (siglipPack) {
+        state.capabilities.siglip2_ready = Boolean(siglipPack.installed);
+      }
+      syncAiSetupBanner();
       renderModelCatalog();
     } catch (err) {
       if (reqId !== modelCatalogRequestSeq) return;
@@ -796,6 +806,118 @@ export function createModelManagerController({
       e.stopPropagation();
       resetPersonalTaste();
     });
+
+    // First-Run Lite Recommended AI Pack Banner
+    el.btnAiSetupInstall?.addEventListener("click", () => {
+      installRecommendedAiPack();
+    });
+    el.btnAiSetupManage?.addEventListener("click", () => {
+      openModelsModal("onnx");
+    });
+    el.btnAiSetupDismiss?.addEventListener("click", () => {
+      dismissAiSetupBanner();
+    });
+  }
+
+  let _aiSetupBusy = false;
+
+  function _getMissingRecommendedPacks() {
+    const caps = state?.capabilities || {};
+    const semanticReady = Boolean(caps.text_encoder_ready || caps.siglip2_ready);
+    const faceReady = Boolean(caps.face_culling_ready);
+    const packs = [];
+    if (!semanticReady) {
+      packs.push(
+        { id: "clip-vit-b32-vision-int8", label: "CLIP Vision", mb: 85.0 },
+        { id: "clip-vit-b32-text-int8", label: "CLIP Text", mb: 62.8 }
+      );
+    }
+    if (!faceReady) {
+      packs.push({ id: "face-culling-onnx", label: "Face & Blink Culling", mb: 4.9 });
+    }
+    return { semanticReady, faceReady, packs };
+  }
+
+  function syncAiSetupBanner() {
+    if (!el.aiSetupBanner) return;
+    if (!state?.aiSetupBootstrapped || state?.dismissedAiSetupBanner) {
+      el.aiSetupBanner.classList.add("hidden");
+      return;
+    }
+    const { semanticReady, faceReady, packs } = _getMissingRecommendedPacks();
+    if (packs.length === 0) {
+      el.aiSetupBanner.classList.add("hidden");
+      return;
+    }
+    if (!_aiSetupBusy && el.aiSetupBannerText) {
+      const totalMb = Math.round(packs.reduce((acc, p) => acc + p.mb, 0));
+      if (!semanticReady && !faceReady) {
+        el.aiSetupBannerText.textContent =
+          `Lite Edition: Install recommended offline AI packs for Semantic Keyword Search & Blink/Eye-Focus Culling (~${totalMb} MB, verified SHA-256)?`;
+      } else if (!semanticReady) {
+        el.aiSetupBannerText.textContent =
+          `Optional Offline AI: Install Semantic Keyword Search (CLIP Vision + Text, ~${totalMb} MB, verified SHA-256)?`;
+      } else {
+        el.aiSetupBannerText.textContent =
+          `Optional Offline AI: Install Face & Blink/Eye-Focus Culling (~${totalMb} MB, verified SHA-256)?`;
+      }
+    }
+    el.aiSetupBanner.classList.remove("hidden");
+  }
+
+  async function dismissAiSetupBanner() {
+    state.dismissedAiSetupBanner = true;
+    if (el.aiSetupBanner) el.aiSetupBanner.classList.add("hidden");
+    try {
+      await apiFetch("/api/settings", {
+        method: "PATCH",
+        body: { dismissed_ai_setup_banner: true },
+      });
+    } catch {
+      // Best-effort persistence
+    }
+  }
+
+  async function installRecommendedAiPack() {
+    if (_aiSetupBusy) return;
+    const { packs } = _getMissingRecommendedPacks();
+    if (packs.length === 0) {
+      syncAiSetupBanner();
+      return;
+    }
+    _aiSetupBusy = true;
+    if (el.btnAiSetupInstall) el.btnAiSetupInstall.disabled = true;
+    if (el.btnAiSetupManage) el.btnAiSetupManage.disabled = true;
+    if (el.btnAiSetupDismiss) el.btnAiSetupDismiss.disabled = true;
+
+    try {
+      for (let i = 0; i < packs.length; i += 1) {
+        const pack = packs[i];
+        if (el.btnAiSetupInstall) {
+          el.btnAiSetupInstall.textContent = `Installing ${i + 1}/${packs.length}: ${pack.label}…`;
+        }
+        await apiFetch("/api/models/download", {
+          method: "POST",
+          body: { model_id: pack.id },
+        });
+      }
+      await Promise.all([loadModelCatalog(), fetchAiModels ? fetchAiModels() : Promise.resolve()]);
+      state.capabilities.text_encoder_ready = true;
+      state.capabilities.face_culling_ready = true;
+      updateFaceCullingStatusUI?.();
+      showToast("Recommended offline AI packs installed — Semantic Search & Face Culling are ready!", "success");
+    } catch (err) {
+      showToast(`Offline AI pack install failed: ${err.message}`, "error");
+    } finally {
+      _aiSetupBusy = false;
+      if (el.btnAiSetupInstall) {
+        el.btnAiSetupInstall.disabled = false;
+        el.btnAiSetupInstall.textContent = "Install in 1 Click";
+      }
+      if (el.btnAiSetupManage) el.btnAiSetupManage.disabled = false;
+      if (el.btnAiSetupDismiss) el.btnAiSetupDismiss.disabled = false;
+      syncAiSetupBanner();
+    }
   }
 
   return {
@@ -805,6 +927,9 @@ export function createModelManagerController({
     loadModelCatalog,
     loadTasteStatus,
     renderGpuHintBanner,
+    syncAiSetupBanner,
+    installRecommendedAiPack,
+    dismissAiSetupBanner,
     bindEvents,
   };
 }

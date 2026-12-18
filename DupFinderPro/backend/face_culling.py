@@ -924,7 +924,12 @@ def _decode_rgb_image(filepath: str) -> Optional[Image.Image]:
     if not os.path.isfile(long_fp):
         return None
     try:
-        with open_image_safe(long_fp) as raw_img:
+        with open_image_safe(long_fp, max_dim=1600) as raw_img:
+            if getattr(raw_img, "format", None) == "JPEG":
+                try:
+                    raw_img.draft("RGB", (1600, 1600))
+                except Exception:
+                    pass
             exif = raw_img.getexif()
             if exif and exif.get(274, 1) != 1:
                 img = ImageOps.exif_transpose(raw_img)
@@ -1103,7 +1108,12 @@ def analyze_faces(
         return FaceMetrics()
 
     try:
-        with open_image_safe(long_fp) as raw_img:
+        with open_image_safe(long_fp, max_dim=1600) as raw_img:
+            if getattr(raw_img, "format", None) == "JPEG":
+                try:
+                    raw_img.draft("RGB", (1600, 1600))
+                except Exception:
+                    pass
             exif = raw_img.getexif()
             if exif and exif.get(274, 1) != 1:
                 img = ImageOps.exif_transpose(raw_img)

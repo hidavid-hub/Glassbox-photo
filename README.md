@@ -1,4 +1,4 @@
-# GlassBox Photo v9.12.2
+# GlassBox Photo v9.13.0
 
 [![Latest Release](https://img.shields.io/github/v/release/hidavid-hub/Glassbox-photo?style=flat-square)](https://github.com/hidavid-hub/Glassbox-photo/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/hidavid-hub/Glassbox-photo/total?style=flat-square&color=brightgreen)](https://github.com/hidavid-hub/Glassbox-photo/releases)
@@ -12,6 +12,20 @@ Built on multi-core Python engines (`ONNX Runtime`, `PyAV`, `LibRaw`, `SQLite WA
 - **Index, Never Own:** Your original photos, RAWs, Adobe Lightroom Classic `.lrcat`, and darktable `library.db` remain **100% read-only**. Non-destructive edits live strictly in `.xmp` sidecars or catalog bridge actions.
 - **Glass-Box AI:** Every quality, sharpness, aesthetic, face, and personal-taste score is displayed separately and explained transparently — never hidden behind a black-box number.
 - **Zero Cloud, Zero Telemetry, Zero Subscriptions:** Runs completely offline on your PC (with an optional, off-by-default LAN QR Mobile Companion for couch-culling & Wi-Fi photo transfer).
+
+---
+
+## Screenshots
+
+![GlassBox Photo — Library Mode, AI Visual Stacking & Live RGB Histogram Inspector](docs/screenshots/01_library_stacks_and_inspector.png)
+
+| Side-by-Side Compare A/B Knockout | Fast-Cull Loupe & Center-Playhead Filmstrip |
+| :---: | :---: |
+| ![Compare A/B Knockout & Dual Histograms](docs/screenshots/02_compare_ab_knockout.png) | ![Fast-Cull Auto-Advance Loupe & Center Playhead](docs/screenshots/03_fast_cull_loupe_playhead.png) |
+| **Optical Lab & Real-World Lens Sweet-Spots** | **Bit-Rot Watch & 3-2-1 Multi-Drive Backup Auditor** |
+| ![Optical Lab & Gear Analytics](docs/screenshots/04_optical_lab_and_gear_analytics.png) | ![Archive Integrity & 3-2-1 Backup Redundancy Auditor](docs/screenshots/05_archive_forensics_and_backup.png) |
+
+*(All demo photographs shown above are 100% synthetic AI-generated test images.)*
 
 ---
 

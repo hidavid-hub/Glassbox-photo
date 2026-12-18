@@ -45,7 +45,7 @@ from config import (
     SUPPORTED_IMAGE_EXTENSIONS,
 )
 from utils.helpers import win_long_path
-from utils.image_io import open_image_safe
+from utils.image_io import open_image_header_safe, open_image_safe
 from web_api.schemas import (
     GalleryExportRequest,
     MapSettingsRequest,
@@ -191,7 +191,11 @@ def build_creative_media_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
         cand = os.path.join(_get_models_dir(), "world_countries_110m.geojson")
         return cand if os.path.isfile(cand) else None
 
-    def _resolve_taste_model_id(requested_model_id: Optional[str] = None) -> str:
+    def _resolve_taste_model_id(
+        requested_model_id: Optional[str] = None,
+        *,
+        prefer_trained: bool = False,
+    ) -> str:
         override = deps.get("resolve_taste_model_id")
         if callable(override):
             return str(override(requested_model_id))
@@ -203,7 +207,43 @@ def build_creative_media_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
             pref,
             models_dir=_get_models_dir(),
         )
-        return str(info.get("active_model_id") or "clip-vit-b32")
+        preferred = str(info.get("active_model_id") or "clip-vit-b32")
+
+        probe_order: list[str] = []
+        for m_id in (preferred, "siglip2-base-multilingual", "clip-vit-b32", "mobilenetv2-12"):
+            if m_id and m_id not in probe_order:
+                probe_order.append(m_id)
+
+        try:
+            store = ctx.get_library_store()
+            item_id_set = {int(it["id"]) for it in store.list_all_items_for_taste() if it.get("id") is not None}
+            best_model = preferred
+            best_cov = -1
+            for idx_pos, m_id in enumerate(probe_order):
+                f_ids, f_mat = store.get_vector_index(m_id).load_all()
+                if f_mat.ndim != 2 or f_mat.shape[0] == 0 or not f_ids:
+                    continue
+                cov = sum(1 for mid in f_ids if int(mid) in item_id_set) if item_id_set else len(f_ids)
+                if cov > best_cov:
+                    best_cov = cov
+                    best_model = m_id
+                if idx_pos == 0 and item_id_set and cov >= len(item_id_set):
+                    break
+
+            if prefer_trained:
+                from backend.personal_taste import get_personal_taste_status
+
+                app_dir = _get_app_dir()
+                if best_cov > 0 and get_personal_taste_status(model_id=best_model, app_dir=app_dir).get("trained"):
+                    return best_model
+                for m_id in probe_order:
+                    if get_personal_taste_status(model_id=m_id, app_dir=app_dir).get("trained"):
+                        return m_id
+            if best_cov > 0:
+                return best_model
+        except Exception:
+            pass
+        return preferred
 
     def _resolve_photobook_items(
         paths: list[str],
@@ -283,7 +323,7 @@ def build_creative_media_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
                 except OSError:
                     pass
                 try:
-                    with open_image_safe(lp) as im:
+                    with open_image_header_safe(lp) as im:
                         w, h = im.size
                 except Exception:
                     pass
@@ -872,17 +912,35 @@ def build_creative_media_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
                 ctx._video_index_status["total"] = int(tot)
 
         index_scenes_fn = _get_fn("index_video_scenes_batch", index_video_scenes_batch)
+        with ctx.lock:
+            vid_pref = str(ctx.settings.get("semantic_encoder", "auto") or "auto")
+        vid_sem_info = _get_fn("get_semantic_encoder_info", get_semantic_encoder_info)(
+            vid_pref,
+            models_dir=_get_models_dir(),
+        )
+        active_vid_model_id = str(vid_sem_info.get("active_model_id") or "clip-vit-b32")
 
         def _run_vid_index() -> None:
             try:
-                summary = index_scenes_fn(
-                    store=store,
-                    video_items=video_items,
-                    interval_sec=float(req.interval_sec),
-                    max_frames=int(req.max_frames),
-                    cancel_event=ctx._video_index_cancel,
-                    progress_cb=_on_vid_progress,
-                )
+                import inspect
+
+                call_kwargs: dict[str, Any] = {
+                    "store": store,
+                    "video_items": video_items,
+                    "interval_sec": float(req.interval_sec),
+                    "max_frames": int(req.max_frames),
+                    "cancel_event": ctx._video_index_cancel,
+                    "progress_cb": _on_vid_progress,
+                }
+                try:
+                    sig_params = inspect.signature(index_scenes_fn).parameters
+                    if "model_id" in sig_params:
+                        call_kwargs["model_id"] = active_vid_model_id
+                    if "models_dir" in sig_params:
+                        call_kwargs["models_dir"] = _get_models_dir()
+                except (TypeError, ValueError):
+                    pass
+                summary = index_scenes_fn(**call_kwargs)
                 with ctx._video_index_lock:
                     ctx._video_index_status["running"] = False
                     ctx._video_index_status["processed"] = int(summary["processed"])
@@ -904,12 +962,28 @@ def build_creative_media_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
     @router.get("/api/video/index-status")
     def get_video_index_status() -> dict[str, Any]:
         store = ctx.get_library_store()
+        with ctx.lock:
+            vid_pref = str(ctx.settings.get("semantic_encoder", "auto") or "auto")
+        vid_sem_info = _get_fn("get_semantic_encoder_info", get_semantic_encoder_info)(
+            vid_pref,
+            models_dir=_get_models_dir(),
+        )
+        active_vid_model_id = str(vid_sem_info.get("active_model_id") or "clip-vit-b32")
+        frame_cnt = store.get_video_frame_count(active_vid_model_id)
+        if frame_cnt == 0:
+            for fb_mid in ("siglip2-base-multilingual", "clip-vit-b32"):
+                if fb_mid != active_vid_model_id:
+                    fb_cnt = store.get_video_frame_count(fb_mid)
+                    if fb_cnt > 0:
+                        frame_cnt = fb_cnt
+                        break
         with ctx._video_index_lock:
             snap = dict(ctx._video_index_status)
         return {
             "ok": True,
             **snap,
-            "total_frames_in_db": store.get_video_frame_count(),
+            "total_frames_in_db": frame_cnt,
+            "active_model_id": active_vid_model_id,
         }
 
     @router.post("/api/video/index-cancel")
@@ -1127,7 +1201,12 @@ def build_creative_media_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
             if not os.path.isfile(win_long_path(raw_p)):
                 raise HTTPException(status_code=404, detail="Reference image not found.")
             try:
-                with open_image_safe(win_long_path(raw_p)) as opened:
+                with open_image_safe(win_long_path(raw_p), max_dim=1600) as opened:
+                    if getattr(opened, "format", None) == "JPEG":
+                        try:
+                            opened.draft("RGB", (1600, 1600))
+                        except Exception:
+                            pass
                     pil_img = opened.copy()
             except Exception as e:
                 raise HTTPException(status_code=400, detail="Unreadable reference image.") from e
@@ -1246,7 +1325,7 @@ def build_creative_media_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
     def get_taste_status(model_id: Optional[str] = None) -> dict[str, Any]:
         from backend.personal_taste import get_personal_taste_status
 
-        eff_model_id = _resolve_taste_model_id(model_id)
+        eff_model_id = _resolve_taste_model_id(model_id, prefer_trained=True)
         status = get_personal_taste_status(model_id=eff_model_id, app_dir=_get_app_dir())
         return {"ok": True, **status}
 

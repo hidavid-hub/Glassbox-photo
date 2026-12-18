@@ -7,7 +7,9 @@ Verifies:
       or is dynamically created in `web_ui/*.js`.
   (c) Zero native `window.prompt(...)`, `window.confirm(...)`, or `window.alert(...)` calls
       exist in `web_ui/*.js`.
-  (d) `config.APP_VERSION` matches the version strings in `web_ui/index.html` and `web_ui/survey.html`.
+  (d) `config.APP_VERSION` matches the version strings in `web_ui/{index,survey,inspector,mobile}.html`
+      (including `?v=` cache-busting query strings in `mobile.html`), Lightroom `Info.lua`, and
+      darktable `dupfinder_bridge.lua`.
   (e) Every ES-module `import { ... } from "./*.js"` across `web_ui/*.js` resolves to an
       existing file and exported symbol.
   (f) Every `el.<prop>` referenced across `app.js` and shared ES controllers exists in
@@ -49,6 +51,11 @@ _HTML_ID_RE = re.compile(r"""\bid=["']([^"']+)["']""")
 _JS_ID_ASSIGN_RE = re.compile(r"""\.id\s*=\s*["']([^"']+)["']""")
 _NATIVE_DIALOG_RE = re.compile(r"""\bwindow\.(?:prompt|confirm|alert)\s*\(""")
 _SEMVER_RE = re.compile(r"""\bv(\d+\.\d+\.\d+)\b""")
+_QUERY_VER_RE = re.compile(r"""\?v=(\d+\.\d+\.\d+)\b""")
+_HEADER_VER_RE = re.compile(r"""\bVersion:\s*(\d+\.\d+\.\d+)\b""")
+_LR_VERSION_TABLE_RE = re.compile(
+    r"""VERSION\s*=\s*\{\s*major\s*=\s*(\d+)\s*,\s*minor\s*=\s*(\d+)\s*,\s*revision\s*=\s*(\d+)"""
+)
 _EXPORT_DECL_RE = re.compile(r"""export\s+(?:async\s+)?(?:function|class|const|let|var)\s+(\w+)""")
 _EXPORT_LIST_RE = re.compile(r"""export\s*\{([^}]+)\}""")
 _IMPORT_RE = re.compile(
@@ -831,9 +838,15 @@ def audit_contracts() -> list[str]:
     if native_dialogs:
         errors.append("Forbidden native browser dialogs found: " + ", ".join(native_dialogs))
 
-    # (d) config.APP_VERSION matches index.html and survey.html
-    for html_check_file in (INDEX_HTML, WEB_UI_DIR / "survey.html"):
+    # (d) config.APP_VERSION matches HTML shells, mobile cache-busters, and Lightroom/darktable Lua plugins
+    for html_check_file in (
+        INDEX_HTML,
+        WEB_UI_DIR / "survey.html",
+        WEB_UI_DIR / "inspector.html",
+        WEB_UI_DIR / "mobile.html",
+    ):
         if not html_check_file.is_file():
+            errors.append(f"Missing HTML file for version check: {html_check_file.name}")
             continue
         html_txt = html_check_file.read_text(encoding="utf-8")
         html_versions = sorted(set(_SEMVER_RE.findall(html_txt)))
@@ -844,6 +857,63 @@ def audit_contracts() -> list[str]:
         elif len(html_versions) > 1:
             errors.append(
                 f"Stale version strings in {html_check_file.name}: expected only {APP_VERSION!r}, found {html_versions}"
+            )
+
+    mobile_html = WEB_UI_DIR / "mobile.html"
+    if mobile_html.is_file():
+        mobile_txt = mobile_html.read_text(encoding="utf-8")
+        mobile_qvers = sorted(set(_QUERY_VER_RE.findall(mobile_txt)))
+        if APP_VERSION not in mobile_qvers:
+            errors.append(
+                f"Version mismatch: ?v={APP_VERSION} asset query string not found in mobile.html (found: {mobile_qvers})"
+            )
+        elif len(mobile_qvers) > 1:
+            errors.append(
+                f"Stale ?v= asset query version strings in mobile.html: expected only {APP_VERSION!r}, found {mobile_qvers}"
+            )
+
+    lr_info_lua = DUPFINDER_DIR / "lightroom_plugin" / "DupFinderPro.lrplugin" / "Info.lua"
+    if not lr_info_lua.is_file():
+        errors.append(f"Missing Lightroom plugin Info.lua: {lr_info_lua}")
+    else:
+        lr_txt = lr_info_lua.read_text(encoding="utf-8")
+        lr_header_vers = sorted(set(_HEADER_VER_RE.findall(lr_txt)))
+        if lr_header_vers != [APP_VERSION]:
+            errors.append(
+                f"Version mismatch in Info.lua header: expected ['{APP_VERSION}'], found {lr_header_vers}"
+            )
+        ver_parts = APP_VERSION.split(".")
+        lr_tbl_match = _LR_VERSION_TABLE_RE.search(lr_txt)
+        if len(ver_parts) < 3 or not lr_tbl_match:
+            errors.append("Missing or malformed VERSION = { major = ..., minor = ..., revision = ... } in Info.lua")
+        else:
+            exp_tuple = (int(ver_parts[0]), int(ver_parts[1]), int(ver_parts[2]))
+            got_tuple = (int(lr_tbl_match.group(1)), int(lr_tbl_match.group(2)), int(lr_tbl_match.group(3)))
+            if got_tuple != exp_tuple:
+                errors.append(
+                    f"Version mismatch in Info.lua VERSION table: expected {exp_tuple}, found {got_tuple}"
+                )
+
+    dt_bridge_lua = DUPFINDER_DIR / "darktable_plugin" / "dupfinder_bridge.lua"
+    if not dt_bridge_lua.is_file():
+        errors.append(f"Missing darktable plugin dupfinder_bridge.lua: {dt_bridge_lua}")
+    else:
+        dt_txt = dt_bridge_lua.read_text(encoding="utf-8")
+        dt_header_vers = sorted(set(_HEADER_VER_RE.findall(dt_txt)))
+        if dt_header_vers != [APP_VERSION]:
+            errors.append(
+                f"Version mismatch in dupfinder_bridge.lua header: expected ['{APP_VERSION}'], found {dt_header_vers}"
+            )
+
+    lr_import_lua = DUPFINDER_DIR / "lightroom_plugin" / "DupFinderPro.lrplugin" / "ImportRejects.lua"
+    if not lr_import_lua.is_file():
+        errors.append(f"Missing Lightroom plugin ImportRejects.lua: {lr_import_lua}")
+    else:
+        lr_imp_txt = lr_import_lua.read_text(encoding="utf-8")
+        lr_imp_vers = sorted(set(_SEMVER_RE.findall(lr_imp_txt)))
+        if APP_VERSION not in lr_imp_vers:
+            errors.append(
+                f"Version mismatch in ImportRejects.lua: expected v{APP_VERSION}, found {lr_imp_vers}"
             )
 
     # (e) ES-module import/export integrity across web_ui/*.js (comment/string-aware)
@@ -1029,6 +1099,26 @@ def audit_contracts() -> list[str]:
     js_syntax_errors.extend(_check_node_syntax(js_files))
     if js_syntax_errors:
         errors.append("JS syntax/structure violations: " + "; ".join(js_syntax_errors))
+
+    # (k) Every MODEL_CATALOG file entry must enforce HTTPS + a pinned 64-hex SHA-256 checksum
+    from backend.text_search import MODEL_CATALOG
+
+    catalog_errors: list[str] = []
+    for entry in MODEL_CATALOG:
+        mid = entry.get("id", "<unknown>")
+        files = entry.get("files") or ()
+        if not files:
+            catalog_errors.append(f"{mid}: empty files list")
+        for fspec in files:
+            fname = str(fspec.get("filename") or "")
+            url = str(fspec.get("url") or "")
+            sha = str(fspec.get("sha256") or "")
+            if not fname or not url.startswith("https://"):
+                catalog_errors.append(f"{mid}/{fname}: missing or non-HTTPS url")
+            if not re.fullmatch(r"[0-9a-f]{64}", sha):
+                catalog_errors.append(f"{mid}/{fname}: missing or invalid 64-hex sha256")
+    if catalog_errors:
+        errors.append("MODEL_CATALOG integrity violations: " + "; ".join(catalog_errors))
 
     return errors
 

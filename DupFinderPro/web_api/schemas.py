@@ -75,6 +75,8 @@ class AppSettings(BaseModel):
     library_stack_only: bool = False
     session_show_all: bool = False
     show_help_hints: bool = True
+    dismissed_ai_setup_banner: bool = False
+    loupe_auto_advance: bool = True
 
 
 DEFAULT_SETTINGS: dict[str, Any] = AppSettings().model_dump()
@@ -531,6 +533,8 @@ class SettingsPatchRequest(BaseModel):
     library_stack_only: Optional[bool] = None
     session_show_all: Optional[bool] = None
     show_help_hints: Optional[bool] = None
+    dismissed_ai_setup_banner: Optional[bool] = None
+    loupe_auto_advance: Optional[bool] = None
 
 
 class ReverseFaceSearchRequest(BaseModel):
@@ -772,6 +776,10 @@ class LibraryStacksRequest(BaseModel):
     include_offline: bool = False
 
 
+class OpenReleaseUrlRequest(BaseModel):
+    url: Optional[str] = None
+
+
 __all__ = [
     "AppSettings",
     "DEFAULT_SETTINGS",
@@ -853,5 +861,6 @@ __all__ = [
     "VlmFilterRequest",
     "LibraryHighlightsRequest",
     "LibraryStacksRequest",
+    "OpenReleaseUrlRequest",
     "SettingsPatchRequest",
 ]

@@ -93,10 +93,13 @@ replay_pid*.log
 *.[Pp][Pp]3
 *.[Cc][Oo][Ss]
 
-# Explicit allowlist ONLY for official GlassBox Photo app icons
+# Explicit allowlist ONLY for official GlassBox Photo app icons & public doc screenshots
 !DupFinderPro/web_ui/glassbox_icon.png
 !DupFinderPro/glassbox_photo.ico
 !DupFinderPro/Pic.ico
+!docs/
+!docs/screenshots/
+!docs/screenshots/*.png
 
 # IDE & OS artifacts
 .vscode/

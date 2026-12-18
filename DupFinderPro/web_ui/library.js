@@ -1222,7 +1222,7 @@ export class LibraryView {
         body: {
           root_id: this.filters.root_id,
           force_reindex: false,
-          compute_clip: this.filters.semantic,
+          compute_clip: true,
         },
       });
       this.syncRunning = true;

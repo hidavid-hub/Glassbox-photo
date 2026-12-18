@@ -23,7 +23,7 @@ from PIL import Image
 from backend.face_culling import FACE_CACHE_ALGO
 from backend.hashing_utils import get_hash_cache
 from utils.helpers import win_long_path
-from utils.image_io import open_image_safe
+from utils.image_io import open_image_header_safe, open_image_safe
 
 logger = logging.getLogger(__name__)
 
@@ -108,7 +108,7 @@ def _extract_palette_from_disk(filepath: str) -> tuple[dict[str, Any], bool]:
     cpath = os.path.normpath(os.path.abspath(filepath.strip()))
     lp = win_long_path(cpath)
     try:
-        with open_image_safe(lp) as img:
+        with open_image_safe(lp, max_dim=256) as img:
             if getattr(img, "format", None) == "JPEG":
                 try:
                     img.draft("RGB", (256, 256))
@@ -265,7 +265,7 @@ def check_print_readiness(
         h = int(it.get("height") or 0)
         if (w <= 0 or h <= 0) and p:
             try:
-                with open_image_safe(win_long_path(p)) as img:
+                with open_image_header_safe(win_long_path(p)) as img:
                     w, h = img.size
             except Exception:
                 pass

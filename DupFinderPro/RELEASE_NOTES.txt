@@ -1,7 +1,79 @@
 ================================================================================
 GLASSBOX PHOTO — RELEASE NOTES
-Version: 9.12.2
-Date:    2026-12-17
+Version: 9.13.0
+Date:    2026-12-18
+================================================================================
+
+v9.13.0 — EMBEDDED RAW FAST-PATH, ZERO-LATENCY FAST-CULL LOUPE, 1-CLICK LITE AI SETUP, ON-CLICK UPDATE CHECKER & 100% PINNED SHA-256 CATALOG
+--------------------------------------------------------------------------------
+1. End-to-End Embedded RAW Fast-Path & Zero-Pixel Header Scanner (`utils/image_io.py`
+   + All Scan, Hashing, AI, Quality & Library Pipelines):
+   - Lazily extracts embedded RAW JPEG previews via `BytesIO` + C-level `libjpeg`
+     DCT `draft()` downscaling (`~16–24 ms/.ARW` thumbnails & `dHash`, `3.6x–15x`
+     faster RAW scanning/indexing with `~85–98%` lower RAM) while
+     `get_native_image_size()` preserves the true full-sensor resolution (e.g.,
+     `6000x4000` 24-MP Sony `.ARW` or `8192x5464` 45-MP Canon `.CR3`) across
+     Perceptual Hashing, AI Embeddings, Quality Scoring (`quality:v5`), and
+     300-DPI Print Readiness (`A2`).
+   - Minimum-preview guard (`0.75 * max_dim`) automatically rejects tiny legacy
+     previews (such as `160x120` DNG postage stamps) and seamlessly upgrades to
+     `raw.postprocess(half_size=True)` sensor demosaicing on `1:1` pixel zoom
+     (`3200px+`), while honoring LibRaw portrait `sizes.flip` orientations and
+     Windows `\\?\` long/Unicode paths.
+   - Zero-pixel header parser `open_image_header_safe()` (`~0.28–0.9 ms/RAW`,
+     `0` pixels decoded) parses TIFF/NEF/ARW/DNG/CR2, Olympus `.ORF` (`IIRO`/`MMOR`),
+     Panasonic `.RW2` (`IIU\x00`), Fujifilm `.RAF`, and Canon `.CR3` ISOBMFF boxes
+     (`moov -> uuid -> CMT1/CMT2/CMT4`) across Library Sync, Burst Timestamping,
+     Consolidate Date Folders, GPS Geotagging, and outer-RAW EXIF fallbacks.
+
+2. Zero-Latency "Fast-Cull Loupe" & Center-Playhead Filmstrip (`web_ui/review.js`,
+   `web_ui/inspector_page.js`, `web_api/schemas.py`, `web_api/server.py`):
+   - Photo-Mechanic-style single-key culling in Fullscreen Single-Photo Loupe and
+     Pop-Out Inspector Pro with **`Auto-Advance: On`** (`loupe_auto_advance`
+     persisted in `settings.json`, toggled with `A`):
+     * `P` — Pick (`★ Winner`)
+     * `X` — Reject (marks Rejected + writes darktable/Lightroom `-1` `.xmp` sidecar)
+     * `U` — Unflag
+     * `1–5` — Star ratings (`1★`–`5★`)
+     * `6–9` — Color labels (Red / Yellow / Green / Blue)
+     * `M` — Mark / toggle for Vault or Trash cleanup
+   - Optimistic `0 ms` UI advance backed by a 3-photo lookahead preloader
+     (`_preloadUpcomingSinglePhotos`), paired with a fixed **Center-Playhead (`▼`)
+     Filmstrip** where the active photo stays anchored at center while surrounding
+     thumbnails glide smoothly underneath (`±20` priority hydration +
+     `IntersectionObserver` + horizontal mouse-wheel scrolling).
+
+3. 1-Click Recommended Offline AI Pack Banner for Lite Releases (`#ai-setup-banner`,
+   `web_ui/index.html`, `web_ui/model_manager.js`, `web_api/schemas.py`):
+   - First-run setup banner in `--models lite` standalone builds lets new users
+     install the recommended offline **SigLIP 2 Multilingual** + **Face Culling
+     (YuNet + Landmarks)** packs (`~153 MB`, SHA-256 verified) in 1 click, open
+     the Model Manager, or dismiss permanently (`dismissed_ai_setup_banner`).
+
+4. Zero-Telemetry On-Click GitHub Update Checker (`backend/update_checker.py`,
+   `web_api/routers/system_info.py`, `web_ui/app.js`, `web_ui/command_palette.js`):
+   - Manual **"Check for Updates"** button in *Settings -> About*, *About & Licenses*,
+     and Command Palette (`Ctrl+K`) queries
+     `api.github.com/repos/hidavid-hub/Glassbox-photo/releases/latest` **strictly
+     on click** (zero background network requests or telemetry).
+   - Verified release launcher (`POST /api/system/open-release-url`) strictly
+     enforces allowlisting to `https://github.com/hidavid-hub/Glassbox-photo/releases`
+     before opening the default OS browser.
+
+5. 100% Pinned Cryptographic SHA-256 Checksums Across `MODEL_CATALOG`
+   (`backend/text_search.py`, `tools/audit_contracts.py`):
+   - Every downloadable ONNX model, tokenizer, and GeoJSON asset in `MODEL_CATALOG`
+     is pinned to an immutable upstream URL and verified 64-hex SHA-256 checksum,
+     enforced automatically by contract audit rule `(k)` alongside expanded HTML &
+     Lightroom/darktable Lua bridge version-sync checks in rule `(d)`.
+
+6. Synthetic Privacy-Safe UI Screenshots, CI Workflow & Verification Gates:
+   - Added 5 synthetic HiDPI workflow screenshots in `docs/screenshots/`, automated
+     GitHub Actions CI (`.github/workflows/ci.yml`, Node 24 Actions readiness), and
+     GitHub Issue/PR templates.
+   - **QA & Security:** **`579/579`** automated `pytest` tests passing, `0`
+     Medium/High `bandit` findings, `CONTRACT AUDIT PASSED (APP_VERSION=9.13.0)`.
+
 ================================================================================
 
 v9.12.2 — SIGLIP 2 LIBRARY VECTOR SYNC, LITE BUNDLE POLISH, PYAV MODERNIZATION & FRESH-CLONE TEST GUARDS

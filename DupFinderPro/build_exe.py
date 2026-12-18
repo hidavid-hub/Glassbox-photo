@@ -81,6 +81,7 @@ BACKEND_HIDDEN_IMPORTS = (
     "backend.aesthetic_scorer",
     "backend.personal_taste",
     "backend.photobook_sequencer",
+    "backend.update_checker",
     "backend.video_search",
     "backend.video_utils",
     "backend.vlm_copilot",

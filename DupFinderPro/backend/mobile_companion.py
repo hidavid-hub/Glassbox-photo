@@ -247,7 +247,12 @@ def _render_preview_jpeg(
         except Exception as exc:
             logger.debug("Mobile edited preview lookup skipped for %s: %s", path, exc)
 
-    with open_image_safe(path) as img:
+    with open_image_safe(win_long_path(path), max_dim=max_dim) as img:
+        if getattr(img, "format", None) == "JPEG":
+            try:
+                img.draft("RGB", (int(max_dim), int(max_dim)))
+            except Exception:
+                pass
         try:
             img = ImageOps.exif_transpose(img)
         except Exception:

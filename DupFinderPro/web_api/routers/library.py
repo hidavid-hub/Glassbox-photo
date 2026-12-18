@@ -813,6 +813,44 @@ def build_library_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
             "sensitivity": q_res["sensitivity"],
         }
 
+    def _select_best_vector_index_for_candidates(
+        target_store: Any,
+        preferred_id: str,
+        cand_items: list[dict[str, Any]],
+    ) -> tuple[str, list[int], np.ndarray, int]:
+        """Picks the vector index with the highest actual ID coverage for `cand_items`.
+
+        Prevents a stale partial index (e.g. an older `library_clip.npy` when newer folders
+        were synced under `siglip2-base-multilingual` or `mobilenetv2-12`) from masking a
+        complete index when switching between `main.py` and standalone Lite/Full `.exe` builds.
+        """
+        cand_id_set = {int(it["id"]) for it in cand_items if it.get("id") is not None}
+        probe_order: list[str] = []
+        for m_id in (preferred_id, "siglip2-base-multilingual", "clip-vit-b32", "mobilenetv2-12"):
+            clean_m = str(m_id or "").strip()
+            if clean_m and clean_m not in probe_order:
+                probe_order.append(clean_m)
+
+        best_model = preferred_id
+        best_ids: list[int] = []
+        best_mat = np.zeros((0, 0), dtype=np.float16)
+        best_cov = -1
+
+        for idx_pos, m_id in enumerate(probe_order):
+            f_ids, f_mat = target_store.get_vector_index(m_id).load_all()
+            if f_mat.ndim != 2 or f_mat.shape[0] == 0 or not f_ids:
+                continue
+            cov = sum(1 for mid in f_ids if int(mid) in cand_id_set)
+            if cov > best_cov:
+                best_cov = cov
+                best_model = m_id
+                best_ids = f_ids
+                best_mat = f_mat
+            if idx_pos == 0 and cand_id_set and cov >= len(cand_id_set):
+                break
+
+        return best_model, best_ids, best_mat, max(0, best_cov)
+
     @router.post("/api/library/highlights")
     def post_library_highlights(req: LibraryHighlightsRequest) -> dict[str, Any]:
         """Smart Highlights ('Pick Best N') directly over the filtered Library view."""
@@ -866,19 +904,10 @@ def build_library_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
             }
 
         # Batch-load cached normalized embeddings without re-decoding any images
-        # (falls back gracefully across SigLIP 2 -> CLIP -> MobileNetV2 lite index)
-        chosen_model_id = active_model_id
-        vec_ids, vec_mat = store.get_vector_index(chosen_model_id).load_all()
-        if vec_mat.ndim != 2 or vec_mat.shape[0] == 0:
-            for fb_model_id in ("siglip2-base-multilingual", "clip-vit-b32", "mobilenetv2-12"):
-                if fb_model_id == chosen_model_id:
-                    continue
-                fb_ids, fb_mat = store.get_vector_index(fb_model_id).load_all()
-                if fb_mat.ndim == 2 and fb_mat.shape[0] > 0:
-                    chosen_model_id = fb_model_id
-                    vec_ids, vec_mat = fb_ids, fb_mat
-                    break
-        active_model_id = chosen_model_id
+        # (coverage-aware fallback across SigLIP 2 <-> CLIP <-> MobileNetV2 lite index)
+        active_model_id, vec_ids, vec_mat, _ = _select_best_vector_index_for_candidates(
+            store, active_model_id, candidates
+        )
         row_by_id = {int(mid): idx for idx, mid in enumerate(vec_ids)}
         vec_dim = int(vec_mat.shape[1]) if (vec_mat.ndim == 2 and vec_mat.shape[0] > 0) else 0
 
@@ -1017,18 +1046,34 @@ def build_library_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
                 "model_id": active_model_id,
             }
 
-        chosen_model_id = active_model_id
-        vec_ids, vec_mat = store.get_vector_index(chosen_model_id).load_all()
-        if vec_mat.ndim != 2 or vec_mat.shape[0] == 0:
-            for fb_model_id in ("siglip2-base-multilingual", "clip-vit-b32", "mobilenetv2-12"):
-                if fb_model_id == chosen_model_id:
-                    continue
-                fb_ids, fb_mat = store.get_vector_index(fb_model_id).load_all()
-                if fb_mat.ndim == 2 and fb_mat.shape[0] > 0:
-                    chosen_model_id = fb_model_id
-                    vec_ids, vec_mat = fb_ids, fb_mat
-                    break
-        active_model_id = chosen_model_id
+        active_model_id, vec_ids, vec_mat, best_cov = _select_best_vector_index_for_candidates(
+            store, active_model_id, candidates
+        )
+
+        # On-demand vector hydration: if current candidates lack indexed vectors (e.g. synced while
+        # AI Search was unchecked or newly imported), compute/load embeddings automatically.
+        if best_cov < min(n_cands, 2) and 0 < n_cands <= 1200:
+            with ctx._library_sync_lock:
+                sync_busy = bool(ctx._library_sync_status.get("running"))
+            if not sync_busy:
+                try:
+                    m_dir = get_models_dir()
+                    with ctx.lock:
+                        pref_sem = str(ctx.settings.get("semantic_encoder") or "auto")
+                    hydrate_model_id = resolve_active_library_vector_model(pref_sem, models_dir=m_dir)
+                    worker = get_library_sync_worker_cls()(store=store, hash_cache=get_hash_cache())
+                    worker._rebuild_clip_vectors(
+                        compute_clip=True,
+                        model_id=hydrate_model_id,
+                        models_dir=m_dir,
+                        cancel_event=ctx._library_sync_cancel,
+                    )
+                    active_model_id, vec_ids, vec_mat, _ = _select_best_vector_index_for_candidates(
+                        store, hydrate_model_id, candidates
+                    )
+                except Exception as exc:
+                    logger.debug("On-demand stack vector hydration skipped: %s", exc)
+
         row_by_id = {int(mid): idx for idx, mid in enumerate(vec_ids)}
         vec_dim = int(vec_mat.shape[1]) if (vec_mat.ndim == 2 and vec_mat.shape[0] > 0) else 0
 

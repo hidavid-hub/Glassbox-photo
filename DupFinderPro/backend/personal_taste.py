@@ -377,16 +377,19 @@ def _classify_training_labels(
         cat_rating = int(cat.get("rating") or it.get("catalog_rating") or 0)
         cat_rejected = bool(cat.get("rejected") or it.get("catalog_rejected"))
         is_pub = bool(cat.get("is_published") or it.get("is_published"))
+        s_mark = str(it.get("survey_mark") or "").strip().lower()
 
         is_pos = (
-            (xmp_rating is not None and xmp_rating >= 4)
+            s_mark == "winner"
+            or (xmp_rating is not None and xmp_rating >= 4)
             or cat_pick == 1
             or cat_rating >= 4
             or is_pub
             or (nk in norm_albums)
         )
         is_neg = (
-            cat_rejected
+            s_mark == "loser"
+            or cat_rejected
             or cat_pick == -1
             or (xmp_rating is not None and xmp_rating in (-1, 1))
         )

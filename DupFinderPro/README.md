@@ -1,4 +1,4 @@
-# GlassBox Photo v9.12.2
+# GlassBox Photo v9.13.0
 
 [![Latest Release](https://img.shields.io/github/v/release/hidavid-hub/Glassbox-photo?style=flat-square)](https://github.com/hidavid-hub/Glassbox-photo/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/hidavid-hub/Glassbox-photo/total?style=flat-square&color=brightgreen)](https://github.com/hidavid-hub/Glassbox-photo/releases)
@@ -14,10 +14,18 @@
 
 > **Need step-by-step instructions?** See the full **[User Manual (`USER_MANUAL.md`)](USER_MANUAL.md)** for walkthroughs of every feature, AI workflow, and troubleshooting guide.
 
+![GlassBox Photo — Library Mode, AI Visual Stacking & Live RGB Histogram Inspector](../docs/screenshots/01_library_stacks_and_inspector.png)
+
+| Side-by-Side Compare A/B Knockout | Fast-Cull Loupe & Center-Playhead Filmstrip |
+| :---: | :---: |
+| ![Compare A/B Knockout & Dual Histograms](../docs/screenshots/02_compare_ab_knockout.png) | ![Fast-Cull Auto-Advance Loupe & Center Playhead](../docs/screenshots/03_fast_cull_loupe_playhead.png) |
+| **Optical Lab & Real-World Lens Sweet-Spots** | **Bit-Rot Watch & 3-2-1 Multi-Drive Backup Auditor** |
+| ![Optical Lab & Gear Analytics](../docs/screenshots/04_optical_lab_and_gear_analytics.png) | ![Archive Integrity & 3-2-1 Backup Redundancy Auditor](../docs/screenshots/05_archive_forensics_and_backup.png) |
+
 ---
 
 ## Table of Contents
-1. [What's New in v9.12.2](#whats-new-in-v9122)
+1. [What's New in v9.13.0](#whats-new-in-v9130)
 2. [Two Clean Workspaces: Session vs. Library](#two-clean-workspaces-session-vs-library)
 3. [Session Mode — 9 Scan & Search Engines](#session-mode--9-scan--search-engines)
 4. [Persistent Library Mode, World Map & Time Travel](#persistent-library-mode-world-map--time-travel)
@@ -34,18 +42,19 @@
 
 ---
 
-## What's New in v9.12.2
+## What's New in v9.13.0
 
 | Feature | Highlights |
 | :--- | :--- |
-| **SigLIP 2 Multilingual & Lite-Bundle Library Vector Sync** | Library Sync now natively builds isolated **768-D SigLIP 2** (`siglip2-base-multilingual`), **512-D CLIP**, or **1000-D MobileNetV2** (`--models lite` out-of-the-box fallback) vector indexes depending on installed models, with automatic fallback across `Stack Similar`, `Smart Highlights`, and *"Cull like Me"*. |
-| **Out-of-the-Box Offline World Map in Lite Releases** | `--models lite` standalone Windows builds now bundle `world_countries_110m.geojson` and CLIP BPE tokenizer assets (`~2.2 MB`) alongside `mobilenetv2-12.onnx`, plus PyAV `codec_context` modernization and fresh-clone `pytest` skip guards (`524/524` passing tests). |
-| **GlassBox Photo Identity, Custom Icon & Seamless Migration** | Rebranded from *DupFinder Pro* to **GlassBox Photo** with a custom translucent glass-cube & lens app icon (`glassbox_photo.ico` + `web_ui/glassbox_icon.png` across Desktop, Topbar, Browser Favicons, Mobile PWA Home Screen & Windows Explorer menu) and automatic, fail-safe `~/.DupFinderPro` → `~/.GlassBoxPhoto` migration (including Lightroom & darktable Lua bridge fallbacks). |
-| **Library Similar Photo & Time-Burst Stacks (`Stack Similar`)** | Collapsible photo stacks right inside the Library grid with a live mode switcher (**Visual Similar** ↔ **Time-Burst Series** with configurable time window), Strict/Balanced/Loose similarity, **`Stacks Only`** focus filter, inline Set Action Bar (**`★ Pick Best (Reject Rest)`**, **Survey**, **A/B Compare**, **Select Set**, **Cover** pinning), and persisted preferences in `settings.json`. |
-| **Compare A/B Knockout, Auto-Next & `A`/`B` XMP Switcher** | Reject Photo A (`A`) or Photo B (`X`) directly inside Compare A/B (with `U` Undo) to automatically slide in the next active photo from the stack, sync marks across Library & Session, and crown the sole survivor as `★ Winner`. A color-coded **`A` (blue) / `B` (green)** switcher in the XMP bar makes it unmistakable which photo's stars, color labels, and **`Edit A/B XMP…`** are being edited. |
-| **Session ↔ Library Card Parity, `?` Help Hints & Safer Defaults** | Session Grid Hover Quick-Bar & `⛶` Loupe, clickable Set Headers, global **`?`** plain-language hover hints, right-click context menus across Survey/Library/Compare, `Exclude Documents` in Highlights, and safe first-run defaults (**`Vault`**, RAW+JPEG protection, XMP sync, Face Culling & AI Search). |
+| **End-to-End Embedded RAW Fast-Path & Zero-Pixel Header Scanner** | Lazily extracts embedded RAW JPEG previews via `BytesIO` + C-level `libjpeg` DCT `draft()` (`~16–24 ms/.ARW`, **`3.6×–15×` faster RAW scanning** with `~85–98%` lower RAM) while `get_native_image_size()` preserves full-sensor resolution (`6000×4000` `.ARW`, `8192×5464` `.CR3`) across hashing, AI embeddings, `quality:v5` & 300-DPI print checks — rejecting `< 0.75 × max_dim` postage stamps and upgrading to `raw.postprocess(half_size=True)` on `1:1` zoom (`3200px+`). Paired with `open_image_header_safe()` (`~0.28–0.9 ms/RAW`, 0 pixels decoded) across TIFF/NEF/ARW/DNG/CR2, `.ORF`, `.RW2`, `.RAF`, and `.CR3` (`moov → uuid → CMT1/CMT2/CMT4`). |
+| **Zero-Latency "Fast-Cull Loupe" & Center-Playhead Filmstrip** | Photo-Mechanic-style single-key culling in Fullscreen Single-Photo Loupe & Pop-Out Inspector Pro with **`Auto-Advance: On`** (`loupe_auto_advance`, toggled via **`A`**): **`P`** (Pick / `★ Winner`), **`X`** (Reject + darktable/Lightroom `-1` `.xmp` sidecar), **`U`** (Unflag), **`1–5`** (Stars), **`6–9`** (Color Labels Red/Yellow/Green/Blue), and **`M`** (Mark for Vault/Trash) — backed by `0 ms` optimistic UI advance, 3-photo lookahead preloading, and a fixed **Center-Playhead (`▼`) Filmstrip** (`±20` hydration + horizontal wheel scroll). |
+| **1-Click Recommended Offline AI Pack Banner (`#ai-setup-banner`)** | First-run setup banner in `--models lite` standalone builds lets users install recommended offline **SigLIP 2 Multilingual** + **Face Culling (YuNet + Landmarks)** packs (`~153 MB`, SHA-256 verified) in 1 click, open the Model Manager, or dismiss permanently (`dismissed_ai_setup_banner`). |
+| **Zero-Telemetry On-Click GitHub Update Checker** | Manual **"Check for Updates"** button in *Settings → About*, *About & Licenses*, and Command Palette (`Ctrl+K`) queries GitHub Releases **strictly on click** (zero background network calls or telemetry) and opens verified release pages (`POST /api/system/open-release-url`, allowlisted strictly to `https://github.com/hidavid-hub/Glassbox-photo/releases`). |
+| **100% Pinned Cryptographic SHA-256 Checksums (`MODEL_CATALOG`)** | Every downloadable ONNX model, tokenizer, and GeoJSON asset in `MODEL_CATALOG` is pinned to an immutable upstream URL and verified 64-hex SHA-256 checksum, enforced automatically by `tools/audit_contracts.py` rule `(k)` alongside expanded HTML & Lightroom/darktable Lua bridge version-sync checks in rule `(d)`. |
+| **Synthetic HiDPI Screenshots, CI Workflow & GitHub Templates** | Added 5 privacy-safe synthetic HiDPI workflow screenshots in `docs/screenshots/`, automated GitHub Actions CI (`.github/workflows/ci.yml`, Node 24 Actions ready), and GitHub Issue/PR templates (**`579/579`** passing `pytest` tests). |
 
-### Highlights from v9.12.0, v9.11.0, v9.10.x & v9.9.0
+### Highlights from v9.12.x, v9.11.0, v9.10.x & v9.9.0
+- **v9.12.1–v9.12.2:** SigLIP 2 Multilingual (768-D) & Lite-Bundle (`mobilenetv2-12`) Library Vector Sync, bundled Offline World Map (`world_countries_110m.geojson`) & CLIP BPE tokenizers in Lite builds, custom GlassBox Photo app icon & seamless `~/.DupFinderPro` → `~/.GlassBoxPhoto` migration, Library Similar & Time-Burst Stacks (`Stack Similar`), Compare A/B Knockout (`A`/`X`/`U`) + `A`/`B` XMP Switcher, global `?` interactive help hints, Session ↔ Library card parity, and PyAV `codec_context` modernization.
 - **v9.12.0:** Offline HTML Proofing Gallery & Print Contact Sheet Export (`backend/gallery_export.py`), Template-Driven Batch Rename with `Ctrl+Z` Undo (`backend/batch_rename.py`), Opt-In Library Auto-Sync Folder Watcher (`backend/folder_watcher.py`), Pop-Out Inspector Pro (HiDPI Histogram, Sobel Focus Peaking, inline XMP/Tag editing), Persistent UI & Workflow Settings, DirectML GPU hint, and `routers/` + `results_view.js` modularization.
 - **v9.11.0:** Offline QR Mobile Companion (`backend/qr_svg.py`, `backend/mobile_companion.py`, strict Safe-Scope with zero delete/settings routes), Couch-Culling Mobile PWA (`/mobile` with Library, Active Session & Album scopes), Bi-Directional PC ↔ Phone Wi-Fi transfer with instant `xxHash64` duplicate detection & auto-indexing, Multi-Folder Library selection (`root_ids`), Library Hover Quick-Bar, Live Query Chips (`+ term` / `− term`), and reorganized Settings → AI cards.
 - **v9.10.4:** Read-only edited catalog previews (darktable `mipmaps-*.d` & Lightroom `Previews.lrdata`), resizable Library Inspector (`300px–75vw`), Fullscreen Single-Photo Loupe, Library `Pages (60)` vs. `Show All`, interactive AI & custom tag editing in Edit XMP Modal, and `boot_guard.js` + JS class/syntax audit gate.
@@ -156,7 +165,7 @@ Switch instantaneously between workspaces in the top header (`[ Session ] | [ Li
 - **Localhost-Only & Strict Path-Scoping (`403`):** Binds strictly to `127.0.0.1`, enforces `realpath` + `commonpath` checks on every file endpoint, blocks non-localhost `Origin` headers on mutating requests, and sets strict CSP (`script-src 'self'`, `0` inline `onclick=`/`onerror=`, `0` `window.alert/confirm/prompt`).
 - **Safe Parsing & Downloads:** Explicit XXE rejection (`<!DOCTYPE` / `<!ENTITY`) before XML parsing, `allow_pickle=False` on all `.npz` loads, HTTPS allowlist + SHA-256 verification on model downloads, `shell=False` on all subprocesses, and end-to-end Windows Long-Path (`\\?\`) support.
 - **SQLite Self-Healing & Compaction:** Startup integrity checks + automatic `.corrupt.<ts>` quarantine & rebuild across `hash_cache.db`, `library.db`, and `people.db`, plus `POST /api/cache/compact` (`WAL TRUNCATE` + `VACUUM`).
-- **Verified Quality:** `524/524` automated `pytest` tests (covering corrupt-media/XXE/long-path fuzzing, read-only darktable & Lightroom edited preview caches, Similar & Time-Burst Stacks, interactive XMP AI-tag editing & Undo, persistent UI/workflow settings, JS syntax/class-body/duplicate-declaration/ES-module & bootstrap integrity, Offline 3-2-1 Backup & Redundancy Auditor, Mobile Companion, Batch Rename, Gallery Export, Branding/Migration, and VLM workflows), `0` Medium/High `bandit` findings, `0` known `pip-audit` CVEs, `0` SQL full-table scans on 50k–250k benchmarks, and `tools/audit_contracts.py` contract enforcement (`38` UI assets, `APP_VERSION=9.12.1`, block-scoped duplicate `const`/`let` detection, and comment/string-aware local ES module import/export verification).
+- **Verified Quality:** `579/579` automated `pytest` tests (covering Embedded RAW fast-path & zero-pixel RAW header parsing across `.ARW`/`.NEF`/`.DNG`/`.CR2`/`.ORF`/`.RW2`/`.RAF`/`.CR3`, Fast-Cull Loupe & Center-Playhead Filmstrip, on-click GitHub Update Checker & URL allowlisting, pinned `MODEL_CATALOG` SHA-256 verification, corrupt-media/XXE/long-path fuzzing, read-only darktable & Lightroom edited preview caches, Similar & Time-Burst Stacks, interactive XMP AI-tag editing & Undo, persistent UI/workflow settings, JS syntax/class-body/duplicate-declaration/ES-module & bootstrap integrity, Offline 3-2-1 Backup & Redundancy Auditor, Mobile Companion, Batch Rename, Gallery Export, Branding/Migration, and VLM workflows), `0` Medium/High `bandit` findings, `0` known `pip-audit` CVEs, `0` SQL full-table scans on 50k–250k benchmarks, and `tools/audit_contracts.py` contract enforcement (`APP_VERSION=9.13.0`, 100% pinned `MODEL_CATALOG` SHA-256 audit, HTML & Lightroom/darktable Lua bridge version sync, block-scoped duplicate `const`/`let` detection, and comment/string-aware local ES module import/export verification).
 
 ---
 
@@ -187,7 +196,7 @@ python tools/bench_library_scale.py --rows 250000
 python build_exe.py --models all --zip
 ```
 - `--models all` *(default)*: Bundles all **7 ONNX models + 2 tokenizer assets** (`mobilenetv2-12.onnx`, `dinov2-small-int8.onnx`, `clip-vit-b32-vision-int8.onnx`, `clip-vit-b32-text-int8.onnx` + `vocab.json` & `merges.txt`, YuNet, MediaPipe Landmarks, OpenCV SFace), plugins, offline GeoNames index, and docs (`verify_bundle()` checks every asset).
-- `--models lite`: Bundles only `mobilenetv2-12.onnx` (other models downloadable via Model Manager).
+- `--models lite`: Bundles `mobilenetv2-12.onnx`, `world_countries_110m.geojson`, and CLIP BPE tokenizers (with a 1-click `#ai-setup-banner` on first launch to install offline SigLIP 2 Multilingual + Face Culling packs, or any model via Model Manager).
 - `--zip`: Packages `dist/GlassBoxPhoto/` (with `GlassBoxPhoto.exe`) into a portable Win64 `.zip`.
 
 ---
@@ -198,7 +207,8 @@ python build_exe.py --models all --zip
 - **Results & Inspector:** `↑` / `↓` navigate · `Space` toggle selection · `Shift+Click` range select · `1` / `2` Keep A / Keep B (when A/B Compare active) · `Z` `1:1` Focus Loupe · `Delete` default cleanup action.
 - **Knockout Survey View:** `X` knock out tile · `U` / `Ctrl+Z` undo knockout · `Z` synchronized `1:1` Eye-Jump · `P` Focus Peaking · `←` / `→` focus · `Esc` close.
 - **Library & World Map:** `I` toggle Library Inspector · `Enter` (or `⛶`) open single-photo Fullscreen Loupe · `Space` toggle selection · Click **`Edited View` / `Original View`** to flip DT/LR previews · Switch **`Pages (60)` / `Show All`** in pagination bar · Click Timeline bars (**Months** `Jan–Dec` or **Years** → Month drill-down) · Click Map pins to filter (Right-click for **Then & Now**) · `text:<word>` / `ocr:<word>` for FTS5 OCR search.
-- **Fullscreen Review & Compare A/B:** `A` Reject A (auto-next) · `X` Reject B (auto-next) · `U` undo reject · `T` edit XMP/Tags (single-photo / Pop-Out Inspector) · `1` keep left · `2` keep right · `D` cleanup & advance · `I` ignore set · `S` / `Enter` / `→` next · `←` previous · `E` `1:1` Eye Jump · `H` Histogram & EXIF panel · `Esc` close.
+- **Fast-Cull Single-Photo Loupe & Pop-Out Inspector Pro:** `P` Pick (`★ Winner`) · `X` Reject (writes `-1` `.xmp` sidecar) · `U` Unflag · `1–5` Star Ratings · `6–9` Color Labels (Red / Yellow / Green / Blue) · `M` Mark for Vault/Trash · `A` Toggle **`Auto-Advance: On/Off`** · `T` Edit XMP/Tags · `E` `1:1` Eye Jump · `H` Histogram & EXIF · `←` / `→` step Center-Playhead (`▼`) Filmstrip · `Esc` close.
+- **Fullscreen Review & Compare A/B:** `A` Reject A (auto-next) · `X` Reject B (auto-next) · `U` undo reject · `1` keep left · `2` keep right · `D` cleanup & advance · `I` ignore set · `S` / `Enter` / `→` next · `←` previous · `E` `1:1` Eye Jump · `H` Histogram & EXIF panel · `Esc` close.
 
 ---
 

@@ -19,7 +19,7 @@ from config import (
 from backend.quality_utils import extract_exif_summary
 from backend.video_utils import extract_video_creation_timestamp
 from utils.helpers import win_long_path
-from utils.image_io import open_image_safe
+from utils.image_io import open_image_header_safe
 
 logger = logging.getLogger(__name__)
 
@@ -245,9 +245,9 @@ def _resolve_date_subdir(path: str) -> str:
     Reads EXIF DateTimeOriginal (36867) or DateTime (306) for images,
     falling back to file mtime, and finally 'unknown_date'.
     """
-    if path and path.lower().endswith(SUPPORTED_IMAGE_EXTENSIONS) and os.path.isfile(path):
+    if path and path.lower().endswith(SUPPORTED_IMAGE_EXTENSIONS) and os.path.isfile(win_long_path(path)):
         try:
-            with open_image_safe(path) as img:
+            with open_image_header_safe(win_long_path(path)) as img:
                 exif = img.getexif()
                 if exif:
                     sub_exif: Dict[int, Any] = {}

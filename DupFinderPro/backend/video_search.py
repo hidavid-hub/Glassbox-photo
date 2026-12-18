@@ -125,12 +125,13 @@ def index_video_scenes_batch(
     interval_sec: float = 8.0,
     max_frames: int = 30,
     model_id: str = "clip-vit-b32",
+    models_dir: Optional[str] = None,
     cancel_event: Optional[threading.Event] = None,
     progress_cb: Optional[Callable[[int, int], None]] = None,
     embed_fn: Optional[Callable[[Any], np.ndarray]] = None,
     frame_sampler: Optional[Callable[[str, float, int, Optional[threading.Event]], list[tuple[float, Any]]]] = None,
 ) -> dict[str, Any]:
-    """Extracts and indexes CLIP scene embeddings for a batch of `(media_id, video_path)` items."""
+    """Extracts and indexes CLIP / SigLIP 2 scene embeddings for a batch of `(media_id, video_path)` items."""
     total = len(video_items or [])
     if total == 0:
         return {"processed": 0, "total": 0, "frames_indexed": 0, "cancelled": False}
@@ -141,10 +142,14 @@ def index_video_scenes_batch(
 
     if active_embed_fn is None:
         from backend.ai_embeddings import AIEmbeddingEngine
-        from backend.text_search import ClipTextEncoder
+        from backend.library_sync import resolve_library_vision_model
+        from config import MODELS_DIR
 
+        vision_model = resolve_library_vision_model(model_id)
+        eff_models_dir = models_dir or MODELS_DIR
         engine = AIEmbeddingEngine(
-            model_name=ClipTextEncoder.paired_vision_model,
+            model_name=vision_model,
+            models_dir=eff_models_dir,
             compute_device="auto",
         )
         engine._ensure_onnx_session()

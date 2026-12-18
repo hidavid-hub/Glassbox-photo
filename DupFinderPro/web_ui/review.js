@@ -28,11 +28,17 @@ export class ReviewOverlay {
     this.leftIdx = 0;
     this.rightIdx = 1;
     this.markedPaths = new Set();
+    this.winnerPaths = new Set();
     this.rejectedPaths = new Set();
     this.rejectHistory = [];
     this.mode = "side-by-side";
     this.defaultAction = "trash";
     this.singleImageMode = false;
+    this.autoAdvance = true;
+    this._preloadRing = new Map();
+    this._loadedFilmThumbs = new Set();
+    this._lastFilmScrollLeft = null;
+    this._filmObserver = null;
     this.initialFocusedPath = null;
     this.wipePercent = 50;
     this.zoom = 1;
@@ -83,13 +89,25 @@ export class ReviewOverlay {
       this.defaultAction = options.defaultAction === "vault" ? "vault" : "trash";
     }
     this.singleImageMode = Boolean(options?.singleImageMode);
+    if (typeof options?.autoAdvance === "boolean") {
+      this.autoAdvance = options.autoAdvance;
+    } else if (typeof this.callbacks?.getAutoAdvance === "function") {
+      this.autoAdvance = Boolean(this.callbacks.getAutoAdvance());
+    }
     this.initialFocusedPath = typeof options?.focusedPath === "string" ? options.focusedPath : null;
     this.sets = sets.map((s) => ({ ...s, metas: [...(s.metas || [])] }));
     this.setIndex = Math.max(0, Math.min(this.sets.length - 1, startIndex));
     this.markedPaths.clear();
+    this.winnerPaths.clear();
     this.rejectedPaths.clear();
     this.rejectHistory = [];
+    this._lastFilmScrollLeft = null;
     this.xmpTarget = "A";
+    if (Array.isArray(options?.winnerPaths)) {
+      for (const wp of options.winnerPaths) {
+        if (wp) this.winnerPaths.add(String(wp));
+      }
+    }
     if (Array.isArray(options?.rejectedPaths)) {
       for (const rp of options.rejectedPaths) {
         if (rp) this.rejectedPaths.add(String(rp));
@@ -117,6 +135,12 @@ export class ReviewOverlay {
     this.eyeJumpIdx = 0;
     this._renderToken++;
     this._faceDrawnRoles.clear();
+    this._preloadRing.clear();
+    this._lastFilmScrollLeft = null;
+    if (this._filmObserver) {
+      this._filmObserver.disconnect();
+      this._filmObserver = null;
+    }
     this.overlayEl.classList.add("hidden");
     this.overlayEl.innerHTML = `
       <div class="rev-topbar" id="rev-topbar">
@@ -856,6 +880,96 @@ export class ReviewOverlay {
     }
   }
 
+  _canAdvanceSingle() {
+    const dupSet = this._getCurrentSet();
+    if (!this._isSingleImageMode(dupSet) || !dupSet) return false;
+    return this.leftIdx < dupSet.metas.length - 1 || this.setIndex < this.sets.length - 1;
+  }
+
+  setAutoAdvance(enabled, { notify = true } = {}) {
+    this.autoAdvance = Boolean(enabled);
+    if (notify) {
+      this.callbacks?.onSetAutoAdvance?.(this.autoAdvance);
+    }
+    const btn = this.overlayEl.querySelector("#rev-btn-auto-advance");
+    if (btn) {
+      btn.classList.toggle("active", this.autoAdvance);
+      btn.setAttribute("aria-pressed", this.autoAdvance ? "true" : "false");
+      btn.textContent = this.autoAdvance ? "Auto-Advance: On" : "Auto-Advance";
+    }
+  }
+
+  togglePickCurrent() {
+    const target = this.metaA;
+    if (!target?.path) return;
+    const path = target.path;
+    const isNowWinner = !this.winnerPaths.has(path);
+    if (isNowWinner) {
+      this.winnerPaths.add(path);
+      this.rejectedPaths.delete(path);
+      this.markedPaths.delete(path);
+    } else {
+      this.winnerPaths.delete(path);
+    }
+    this.callbacks?.onToggleWinner?.(path);
+    if (isNowWinner && this.autoAdvance && this._canAdvanceSingle()) {
+      this.nextSet();
+    } else {
+      this.render();
+    }
+  }
+
+  toggleRejectCurrent() {
+    const target = this.metaA;
+    if (!target?.path) return;
+    const path = target.path;
+    const isNowRejected = !this.rejectedPaths.has(path);
+    if (isNowRejected) {
+      this.rejectedPaths.add(path);
+      this.winnerPaths.delete(path);
+    } else {
+      this.rejectedPaths.delete(path);
+    }
+    this.callbacks?.onToggleLoser?.(path);
+    if (isNowRejected && this.autoAdvance && this._canAdvanceSingle()) {
+      this.nextSet();
+    } else {
+      this.render();
+    }
+  }
+
+  unflagCurrent() {
+    const target = this.metaA;
+    if (!target?.path) return;
+    const path = target.path;
+    const hadWinner = this.winnerPaths.delete(path);
+    const hadRejected = this.rejectedPaths.delete(path);
+    if (hadWinner || hadRejected) {
+      this.callbacks?.onUnflagPhoto?.(path);
+      this.render();
+    }
+  }
+
+  _preloadUpcomingSinglePhotos(metas, currentIdx) {
+    if (!Array.isArray(metas) || metas.length <= 1) return;
+    for (const offset of [1, 2, 3, -1]) {
+      const idx = currentIdx + offset;
+      if (idx < 0 || idx >= metas.length) continue;
+      const m = metas[idx];
+      if (!m?.path) continue;
+      const url = this._withPreviewRev(`/api/image?path=${encodeURIComponent(m.path)}&max_dim=1600`);
+      if (this._preloadRing.has(url)) continue;
+      if (this._preloadRing.size >= 8) {
+        const oldestKey = this._preloadRing.keys().next().value;
+        if (oldestKey) this._preloadRing.delete(oldestKey);
+      }
+      const pre = new Image();
+      pre.decoding = "async";
+      pre.src = url;
+      this._preloadRing.set(url, pre);
+    }
+  }
+
   _updateBusyUI(isBusy, kind = null) {
     const actionMode = this._getCleanupAction();
     const defaultLabel = actionMode === "vault" ? "Vault Marked (D)" : "Trash Marked (D)";
@@ -907,18 +1021,49 @@ export class ReviewOverlay {
       if (target?.path) {
         const starVal = Number(key);
         const nextRating = Number(target.xmp_rating || 0) === starVal ? 0 : starVal;
-        this._applyQuickXmp(target, { rating: nextRating });
+        this._applyQuickXmp(target, { rating: nextRating }, { advanceIfPositive: nextRating > 0 });
       }
+    } else if (isSingle && key >= "6" && key <= "9" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      e.stopPropagation();
+      const target = this.metaA;
+      const colorMap = { "6": "Red", "7": "Yellow", "8": "Green", "9": "Blue" };
+      const chosen = colorMap[key];
+      if (target?.path && chosen) {
+        const cur = String(target.xmp_label || "").trim().toLowerCase();
+        const nextLabel = cur === chosen.toLowerCase() ? "" : chosen;
+        this._applyQuickXmp(target, { label: nextLabel }, { advanceIfPositive: Boolean(nextLabel) });
+      }
+    } else if (isSingle && (key === "p" || key === "P") && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      e.stopPropagation();
+      this.togglePickCurrent();
+    } else if (isSingle && (key === "u" || key === "U") && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      e.stopPropagation();
+      this.unflagCurrent();
+    } else if (isSingle && (key === "a" || key === "A") && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      e.stopPropagation();
+      this.setAutoAdvance(!this.autoAdvance);
+    } else if (isSingle && (key === "m" || key === "M") && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      e.stopPropagation();
+      this.toggleMarkCurrent();
     } else if (isSingle && (key === "t" || key === "T") && !e.ctrlKey && !e.metaKey && !e.altKey) {
       e.preventDefault();
       e.stopPropagation();
       if (this.metaA?.path) {
         this.callbacks?.onEditXmp?.(this.metaA.path);
       }
-    } else if ((key === "x" || key === "X") && isSingle) {
+    } else if ((key === "x" || key === "X") && isSingle && !e.ctrlKey && !e.metaKey && !e.altKey) {
       e.preventDefault();
       e.stopPropagation();
-      this.toggleMarkCurrent();
+      if (e.shiftKey) {
+        this.toggleMarkCurrent();
+      } else {
+        this.toggleRejectCurrent();
+      }
     } else if ((key === "a" || key === "A") && !isSingle && !e.ctrlKey && !e.metaKey && !e.altKey) {
       e.preventDefault();
       e.stopPropagation();
@@ -998,6 +1143,15 @@ export class ReviewOverlay {
     this.metaA = leftMeta;
     this.metaB = isSingle ? null : rightMeta;
 
+    const prevStrip = this.overlayEl.querySelector("#rev-filmstrip");
+    if (prevStrip) {
+      this._lastFilmScrollLeft = prevStrip.scrollLeft;
+    }
+    if (this._filmObserver) {
+      this._filmObserver.disconnect();
+      this._filmObserver = null;
+    }
+
     const token = ++this._renderToken;
     this._faceDrawnRoles.clear();
     const hasFaces = this._hasAnyFaces();
@@ -1037,6 +1191,8 @@ export class ReviewOverlay {
     const rightDur = typeof rightMeta.duration === "number" ? ` · ${formatDuration(rightMeta.duration)}` : "";
 
     let stageHtml = "";
+    const leftWinner = this.winnerPaths.has(leftMeta.path);
+    const leftRejected = this.rejectedPaths.has(leftMeta.path);
     if (isSingle) {
       const rankPillText = `#${safeLeftIdx + 1}${leftMeta.is_best ? " · BEST" : ""}${leftQ}${leftSim}`;
       const pickReasonPill = leftMeta.pick_reason
@@ -1048,6 +1204,8 @@ export class ReviewOverlay {
             <div class="rev-pane-head">
               <div class="rev-pane-pills">
                 <span class="pill ${leftMeta.is_best ? "pill-best" : "pill-meta"}"${leftMeta.is_best ? ` title="${escapeHtml(leftMeta.best_reason || "Top pick")}"` : ""}>${escapeHtml(rankPillText)}</span>
+                ${leftWinner ? `<span class="pill pill-best">&#9733; WINNER</span>` : ""}
+                ${leftRejected ? `<span class="pill pill-trash">REJECTED</span>` : ""}
                 ${pickReasonPill}
                 ${leftMeta.is_protected ? `<span class="pill pill-protected">PROTECTED</span>` : ""}
                 ${leftCurationPills}
@@ -1130,6 +1288,7 @@ export class ReviewOverlay {
     }
 
     let filmstripHtml = "";
+    const blankGif = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
     if (isSingle ? metas.length > 1 : metas.length > 2) {
       const thumbs = metas
         .map((m, idx) => {
@@ -1138,8 +1297,9 @@ export class ReviewOverlay {
           const isB = !isSingle && idx === safeRightIdx && !isA;
           const isMarked = this.markedPaths.has(m.path);
           const thumbUrl = this._withPreviewRev(`/api/thumbnail?path=${encodeURIComponent(m.path)}&size=96`);
+          const eagerLoad = !isSingle || Math.abs(idx - safeLeftIdx) <= 20 || this._loadedFilmThumbs.has(thumbUrl);
           const abBadge = isSingle
-            ? ""
+            ? (isA ? `<span class="rev-film-active-dot" aria-hidden="true"></span>` : "")
             : isA
               ? `<span class="rev-film-ab rev-film-ab-a">A</span>`
               : isB
@@ -1149,21 +1309,32 @@ export class ReviewOverlay {
             ? `<span class="rev-film-pin-a" data-film-pin-a="${idx}" title="Pin as A (or Shift+Click)">Pin A</span>`
             : "";
           const titleText = isSingle
-            ? `${m.name} — Click to view`
+            ? `#${idx + 1} · ${m.name} — Click to jump here`
             : `${m.name} — Click for B, Shift+Click to pin A`;
           const isRejected = this.rejectedPaths.has(m.path);
+          const isWinner = this.winnerPaths.has(m.path);
+          const imgAttrs = eagerLoad
+            ? `src="${thumbUrl}" data-thumb-url="${thumbUrl}"`
+            : `src="${blankGif}" data-thumb-src="${thumbUrl}" data-thumb-url="${thumbUrl}"`;
           return `
-            <button type="button" class="rev-film-item ${isBest ? "is-best" : ""} ${isA ? "is-compare-a" : ""} ${isB ? "is-compare-b" : ""} ${isMarked ? "is-marked" : ""} ${isRejected ? "is-rejected" : ""}"
-                    data-film-idx="${idx}" title="${escapeHtml(titleText)}">
-              <img src="${thumbUrl}" alt="${escapeHtml(m.name)}" />
+            <button type="button" class="rev-film-item ${isBest && !isSingle ? "is-best" : ""} ${isSingle && isA ? "is-active-single" : ""} ${!isSingle && isA ? "is-compare-a" : ""} ${isB ? "is-compare-b" : ""} ${isMarked ? "is-marked" : ""} ${isWinner ? "is-winner" : ""} ${isRejected ? "is-rejected" : ""}"
+                    data-film-idx="${idx}" aria-current="${isA ? "true" : "false"}" title="${escapeHtml(titleText)}">
+              <img ${imgAttrs} alt="${escapeHtml(m.name)}" />
               ${abBadge}
               ${pinABtn}
-              <span class="rev-film-tag"${isBest ? ` title="${escapeHtml(m.best_reason || "Recommended keeper")}"` : ""}>${isRejected ? "REJ" : (isSingle ? `#${idx + 1}` : (isBest ? "BEST" : `#${idx + 1}`))}</span>
+              <span class="rev-film-tag"${isBest ? ` title="${escapeHtml(m.best_reason || "Recommended keeper")}"` : ""}>${isRejected ? "REJ" : (isWinner ? "★ WIN" : (isSingle ? `#${idx + 1}` : (isBest ? "BEST" : `#${idx + 1}`)))}</span>
             </button>
           `;
         })
         .join("");
-      filmstripHtml = `<div class="rev-filmstrip">${thumbs}</div>`;
+      filmstripHtml = isSingle
+        ? `
+          <div class="rev-filmstrip-shell">
+            <div class="rev-filmstrip-playhead" aria-hidden="true"></div>
+            <div class="rev-filmstrip is-centered-track" id="rev-filmstrip">${thumbs}</div>
+          </div>
+        `
+        : `<div class="rev-filmstrip" id="rev-filmstrip">${thumbs}</div>`;
     }
 
     const canPrev = isSingle ? (safeLeftIdx > 0 || this.setIndex > 0) : this.setIndex > 0;
@@ -1179,7 +1350,9 @@ export class ReviewOverlay {
           <span class="savings-badge">Save ${escapeHtml(formatBytes(dupSet.wasted_space))}</span>
         `;
     const compareControlsHtml = isSingle
-      ? ""
+      ? `
+          <button class="btn btn-ghost btn-xs btn-auto-advance ${this.autoAdvance ? "active" : ""}" id="rev-btn-auto-advance" type="button" aria-pressed="${this.autoAdvance ? "true" : "false"}" title="Auto-advance to next photo after Pick (P), Reject (X), 1–5★, or 6–9 Color Label (A)">${this.autoAdvance ? "Auto-Advance: On" : "Auto-Advance"}</button>
+        `
       : `
           <button class="btn btn-secondary btn-xs" id="rev-btn-swap" type="button" title="Swap A and B" ${metas.length < 2 ? "disabled" : ""}>&#8644; Swap</button>
           <div class="segmented-control segmented-sm" id="rev-mode-control">
@@ -1189,7 +1362,9 @@ export class ReviewOverlay {
         `;
     const footerRightHtml = isSingle
       ? `
-          <button class="btn btn-secondary btn-sm" id="rev-btn-toggle-mark" type="button" ${leftMeta.is_protected ? "disabled" : ""} title="Mark or unmark current photo for ${isVaultMode ? "Vault" : "Trash"} (X)"><kbd>X</kbd> ${leftMarked ? "Unmark" : "Mark"}</button>
+          <button class="btn btn-secondary btn-sm ${leftWinner ? "btn-pick-active" : ""}" id="rev-btn-single-pick" type="button" title="Mark as ★ Winner (P) — auto-advances when Auto-Advance is On"><kbd>P</kbd> &#9733; ${leftWinner ? "Winner" : "Pick"}</button>
+          <button class="btn btn-danger-soft btn-sm ${leftRejected ? "btn-reject-active" : ""}" id="rev-btn-single-reject" type="button" title="Mark as Rejected (X) — auto-advances when Auto-Advance is On"><kbd>X</kbd> &times; ${leftRejected ? "Rejected" : "Reject"}</button>
+          <button class="btn btn-ghost btn-sm" id="rev-btn-toggle-mark" type="button" ${leftMeta.is_protected ? "disabled" : ""} title="Mark or unmark current photo for ${isVaultMode ? "Vault" : "Trash"} (M)"><kbd>M</kbd> ${leftMarked ? "Unmark" : "Mark"}</button>
           <button class="btn ${actionBtnCls} btn-sm" id="rev-btn-trash" title="${escapeHtml(trashTooltip)}" ${trashCount === 0 ? "disabled" : ""}>${escapeHtml(trashLabel)}</button>
         `
       : `
@@ -1284,6 +1459,13 @@ export class ReviewOverlay {
     this._syncFaceButtons(hasFaces);
     this._applyZoomTransform();
     this._wireOverlayEvents();
+    this._setupFilmstripTrack(isSingle, safeLeftIdx);
+    if (isSingle) {
+      this._preloadUpcomingSinglePhotos(metas, safeLeftIdx);
+      if (leftMeta?.path) {
+        this.callbacks?.onFocusSinglePhoto?.(leftMeta.path);
+      }
+    }
     if (faceOverlayVisible) {
       this._scheduleFaceOverlays(token);
     }
@@ -1293,13 +1475,122 @@ export class ReviewOverlay {
     }
   }
 
-  async _applyQuickXmp(meta, patch) {
+  async _applyQuickXmp(meta, patch, { advanceIfPositive = false } = {}) {
     if (!meta?.path || !this.callbacks?.onQuickXmp) return;
-    const ok = await this.callbacks.onQuickXmp(meta.path, patch);
-    if (ok !== false) {
-      if ("rating" in patch) meta.xmp_rating = patch.rating;
-      if ("label" in patch) meta.xmp_label = patch.label;
+    const prevRating = meta.xmp_rating;
+    const prevLabel = meta.xmp_label;
+    if ("rating" in patch) meta.xmp_rating = patch.rating;
+    if ("label" in patch) meta.xmp_label = patch.label;
+
+    const shouldStep =
+      Boolean(advanceIfPositive) &&
+      this._isSingleImageMode() &&
+      this.autoAdvance &&
+      this._canAdvanceSingle();
+
+    if (shouldStep) {
+      this.nextSet();
+    } else {
       this.render();
+    }
+
+    const ok = await this.callbacks.onQuickXmp(meta.path, patch);
+    if (ok === false) {
+      if ("rating" in patch) meta.xmp_rating = prevRating;
+      if ("label" in patch) meta.xmp_label = prevLabel;
+      if (this.isOpen) this.render();
+    }
+  }
+
+  _setupFilmstripTrack(isSingle, activeIdx) {
+    const strip = this.overlayEl.querySelector("#rev-filmstrip");
+    if (!strip) return;
+
+    const rememberLoaded = (imgEl) => {
+      const u = imgEl?.dataset?.thumbUrl;
+      if (u) {
+        if (this._loadedFilmThumbs.size > 1500) {
+          const oldest = this._loadedFilmThumbs.values().next().value;
+          if (oldest) this._loadedFilmThumbs.delete(oldest);
+        }
+        this._loadedFilmThumbs.add(u);
+      }
+    };
+
+    strip.querySelectorAll("img[data-thumb-url]").forEach((imgEl) => {
+      if (!imgEl.dataset.thumbSrc) {
+        if (imgEl.complete && imgEl.naturalWidth > 0) {
+          rememberLoaded(imgEl);
+        } else {
+          imgEl.addEventListener("load", () => rememberLoaded(imgEl), { once: true });
+        }
+      }
+    });
+
+    const hydrateThumb = (imgEl) => {
+      const deferred = imgEl?.dataset?.thumbSrc;
+      if (!deferred) return;
+      delete imgEl.dataset.thumbSrc;
+      imgEl.addEventListener("load", () => rememberLoaded(imgEl), { once: true });
+      imgEl.src = deferred;
+    };
+
+    if (typeof IntersectionObserver !== "undefined") {
+      this._filmObserver = new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries) {
+            if (entry.isIntersecting) {
+              const imgEl = entry.target.querySelector("img[data-thumb-src]");
+              if (imgEl) hydrateThumb(imgEl);
+              this._filmObserver?.unobserve(entry.target);
+            }
+          }
+        },
+        { root: strip, rootMargin: "0px 420px 0px 420px", threshold: 0.01 }
+      );
+      strip.querySelectorAll(".rev-film-item").forEach((btn) => {
+        if (btn.querySelector("img[data-thumb-src]")) {
+          this._filmObserver.observe(btn);
+        }
+      });
+    } else {
+      strip.querySelectorAll("img[data-thumb-src]").forEach(hydrateThumb);
+    }
+
+    // Allow vertical mouse wheel to glide horizontally along the filmstrip
+    strip.addEventListener(
+      "wheel",
+      (e) => {
+        if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+          e.preventDefault();
+          strip.scrollLeft += e.deltaY;
+        }
+      },
+      { passive: false }
+    );
+
+    // Center active thumbnail directly underneath the playhead marker
+    const activeBtn = strip.querySelector(`[data-film-idx="${activeIdx}"]`);
+    if (activeBtn) {
+      const prevLeft = this._lastFilmScrollLeft;
+      const centerActive = (smooth) => {
+        const targetLeft = Math.max(
+          0,
+          activeBtn.offsetLeft - strip.clientWidth / 2 + activeBtn.offsetWidth / 2
+        );
+        if (smooth && prevLeft !== null && Math.abs(targetLeft - prevLeft) < 900) {
+          strip.scrollLeft = prevLeft;
+          strip.scrollTo({ left: targetLeft, behavior: "smooth" });
+        } else {
+          strip.scrollLeft = targetLeft;
+        }
+        this._lastFilmScrollLeft = targetLeft;
+      };
+      if (isSingle) {
+        centerActive(prevLeft !== null);
+      } else if (prevLeft !== null) {
+        strip.scrollLeft = prevLeft;
+      }
     }
   }
 
@@ -1330,7 +1621,7 @@ export class ReviewOverlay {
         if (!target?.path) return;
         const val = Number(btn.dataset.revStar || 0);
         const nextRating = Number(target.xmp_rating || 0) === val ? 0 : val;
-        this._applyQuickXmp(target, { rating: nextRating });
+        this._applyQuickXmp(target, { rating: nextRating }, { advanceIfPositive: nextRating > 0 });
       });
     });
     this.overlayEl.querySelectorAll("[data-rev-label]").forEach((btn) => {
@@ -1340,8 +1631,17 @@ export class ReviewOverlay {
         const val = String(btn.dataset.revLabel || "");
         const cur = String(target.xmp_label || "").trim().toLowerCase();
         const nextLabel = cur === val.toLowerCase() ? "" : val;
-        this._applyQuickXmp(target, { label: nextLabel });
+        this._applyQuickXmp(target, { label: nextLabel }, { advanceIfPositive: Boolean(nextLabel) });
       });
+    });
+    this.overlayEl.querySelector("#rev-btn-auto-advance")?.addEventListener("click", () => {
+      this.setAutoAdvance(!this.autoAdvance);
+    });
+    this.overlayEl.querySelector("#rev-btn-single-pick")?.addEventListener("click", () => {
+      this.togglePickCurrent();
+    });
+    this.overlayEl.querySelector("#rev-btn-single-reject")?.addEventListener("click", () => {
+      this.toggleRejectCurrent();
     });
     this.overlayEl.querySelector("#rev-close-btn")?.addEventListener("click", () => this.close());
     this.overlayEl.querySelector("#rev-btn-swap")?.addEventListener("click", () => this.swapAB());
