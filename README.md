@@ -1,6 +1,7 @@
 # GlassBox Photo v9.13.0
 
 [![Latest Release](https://img.shields.io/github/v/release/hidavid-hub/Glassbox-photo?style=flat-square)](https://github.com/hidavid-hub/Glassbox-photo/releases/latest)
+[![User Manual](https://hidavid-hub.github.io/Glassbox-photo/DupFinderPro/USER_MANUAL.html)]
 [![Downloads](https://img.shields.io/github/downloads/hidavid-hub/Glassbox-photo/total?style=flat-square&color=brightgreen)](https://github.com/hidavid-hub/Glassbox-photo/releases)
 [![License: MIT](https://img.shields.io/github/license/hidavid-hub/Glassbox-photo?style=flat-square)](LICENSE)
 ![Windows](https://img.shields.io/badge/platform-Windows%2010%2F11-0078D6?style=flat-square)
