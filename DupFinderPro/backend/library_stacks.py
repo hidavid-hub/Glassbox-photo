@@ -7,7 +7,8 @@ any original files on disk.
 
 from __future__ import annotations
 
-from typing import Any
+import os
+from typing import Any, Optional
 
 import numpy as np
 
@@ -22,6 +23,9 @@ BURST_THRESHOLDS: dict[str, float] = {
     "balanced": 0.82,
     "loose": 0.75,
 }
+
+# Contiguous block height for triangular SGEMM in visual clustering (256 * M * 4B ≈ 15 MB at M=15k)
+VISUAL_BLOCK_SIZE: int = 256
 
 
 def _safe_float(val: Any, default: float = 0.0) -> float:
@@ -79,6 +83,7 @@ def cluster_library_stacks(
     time_window_sec: int = 300,
     min_stack_size: int = 2,
     only_stacks: bool = False,
+    excluded_paths: Optional[set[str]] = None,
 ) -> dict[str, Any]:
     """Groups similar library items into collapsible stacks while preserving sort order.
 
@@ -122,6 +127,33 @@ def cluster_library_stacks(
 
     norms = np.linalg.norm(emb, axis=1)
     valid_mask = np.isfinite(norms) & (norms > 1e-6)
+    if excluded_paths:
+        excluded_norm: set[str] = set()
+        for raw_p in excluded_paths:
+            s = str(raw_p or "").strip()
+            if not s:
+                continue
+            excluded_norm.add(os.path.normcase(os.path.normpath(os.path.abspath(s))))
+            excluded_norm.add(os.path.normcase(os.path.normpath(s)))
+            excluded_norm.add(os.path.normcase(s))
+        if excluded_norm:
+            for idx_i, it in enumerate(items):
+                if not valid_mask[idx_i]:
+                    continue
+                for key in ("canonical_path", "path"):
+                    val = it.get(key)
+                    if not val:
+                        continue
+                    s = str(val).strip()
+                    if not s:
+                        continue
+                    if (
+                        os.path.normcase(s) in excluded_norm
+                        or os.path.normcase(os.path.normpath(s)) in excluded_norm
+                        or os.path.normcase(os.path.normpath(os.path.abspath(s))) in excluded_norm
+                    ):
+                        valid_mask[idx_i] = False
+                        break
     valid_indices = np.flatnonzero(valid_mask)
 
     # Normalize valid embeddings into a compact (M, D) float32 matrix
@@ -130,76 +162,132 @@ def cluster_library_stacks(
     stacked_orig_set: set[int] = set()
 
     if m >= eff_min_size:
-        emb_valid = emb[valid_indices] / norms[valid_indices, None]
-        assigned = np.zeros(m, dtype=bool)
-
         if norm_mode == "burst":
-            # Sort embedded items chronologically for fast sliding-window burst grouping
+            # Pre-permute into chronological order once and evaluate forward lookahead windows via
+            # banded Blocked SGEMM ((<=256, D) @ (D, <=506) ≈ 0.5 MB per block, L2-cache resident).
             timestamps = np.asarray([_item_timestamp(items[int(i)]) for i in valid_indices], dtype=np.float64)
             order = np.argsort(timestamps, kind="stable")
+            chrono_orig = valid_indices[order]
+            ts_chrono = timestamps[order]
+            emb_chrono = np.ascontiguousarray(emb[chrono_orig], dtype=np.float32)
+            emb_chrono /= norms[chrono_orig, None]
+            assigned_chrono = np.zeros(m, dtype=bool)
             max_lookahead = 250
+            block_size = max(1, int(VISUAL_BLOCK_SIZE))
 
-            for pos_a in range(m):
-                a = int(order[pos_a])
-                if assigned[a]:
-                    continue
-                ts_a = timestamps[a]
-                if ts_a <= 0.0:
+            for b_start in range(0, m, block_size):
+                b_end = min(m, b_start + block_size)
+                active_local = np.flatnonzero(
+                    (~assigned_chrono[b_start:b_end]) & (ts_chrono[b_start:b_end] > 0.0)
+                )
+                if active_local.size == 0:
                     continue
 
-                # Gather unassigned candidates within the forward time window
-                cand_local: list[int] = []
-                end_pos = min(m, pos_a + 1 + max_lookahead)
-                for pos_b in range(pos_a + 1, end_pos):
-                    b = int(order[pos_b])
-                    if assigned[b]:
+                col_end = min(m, b_end + max_lookahead)
+                if active_local.size == (b_end - b_start):
+                    q_block = emb_chrono[b_start:b_end]
+                else:
+                    q_block = emb_chrono[b_start + active_local]
+
+                sim_block = q_block @ emb_chrono[b_start:col_end].T
+                with np.errstate(invalid="ignore"):
+                    ge_block = sim_block >= threshold
+
+                for row_idx, local_i in enumerate(active_local.tolist()):
+                    pos_a = b_start + local_i
+                    if assigned_chrono[pos_a]:
                         continue
-                    if (timestamps[b] - ts_a) > eff_window:
-                        break
-                    cand_local.append(b)
+                    ts_a = float(ts_chrono[pos_a])
 
-                if not cand_local:
-                    continue
+                    max_end = min(m, pos_a + 1 + max_lookahead)
+                    if pos_a + 1 >= max_end:
+                        continue
 
-                cand_arr = np.asarray(cand_local, dtype=np.int64)
-                sims = emb_valid[cand_arr] @ emb_valid[a]
-                hit_mask = np.isfinite(sims) & (sims >= threshold)
-                if not np.any(hit_mask):
-                    continue
+                    ts_window = ts_chrono[pos_a + 1 : max_end]
+                    if (ts_window[0] - ts_a) > eff_window:
+                        continue
 
-                hits = cand_arr[hit_mask]
-                if (1 + hits.size) >= eff_min_size:
-                    assigned[a] = True
-                    assigned[hits] = True
-                    member_orig = [int(valid_indices[a])] + [int(valid_indices[int(h)]) for h in hits]
-                    avg_sim = float(np.mean(sims[hit_mask]))
-                    raw_groups.append((member_orig, avg_sim))
-                    stacked_orig_set.update(member_orig)
+                    rel_end = int(np.searchsorted(ts_window, ts_a + eff_window, side="right"))
+                    while rel_end < ts_window.size and (ts_window[rel_end] - ts_a) <= eff_window:
+                        rel_end += 1
+                    while rel_end > 0 and (ts_window[rel_end - 1] - ts_a) > eff_window:
+                        rel_end -= 1
+                    if rel_end == 0:
+                        continue
+
+                    cand_rel = np.flatnonzero(ge_block[row_idx, local_i + 1 : local_i + 1 + rel_end])
+                    if cand_rel.size == 0:
+                        continue
+
+                    cand_pos = (pos_a + 1) + cand_rel
+                    cand_sims = sim_block[row_idx, (local_i + 1) + cand_rel]
+                    keep = (~assigned_chrono[cand_pos]) & np.isfinite(cand_sims)
+                    if not np.any(keep):
+                        continue
+
+                    hit_pos = cand_pos[keep]
+                    if (1 + hit_pos.size) >= eff_min_size:
+                        assigned_chrono[pos_a] = True
+                        assigned_chrono[hit_pos] = True
+                        member_orig = [int(chrono_orig[pos_a])] + [int(chrono_orig[int(hp)]) for hp in hit_pos]
+                        avg_sim = float(np.mean(cand_sims[keep]))
+                        raw_groups.append((member_orig, avg_sim))
+                        stacked_orig_set.update(member_orig)
         else:
-            # Visual mode: anchor on best-quality photos first so the strongest shot defines the stack
-            order_list = sorted(
-                range(m),
-                key=lambda idx: _item_cover_rank(items[int(valid_indices[idx])]),
-                reverse=True,
-            )
-            for a in order_list:
-                if assigned[a]:
+            # Visual mode: anchor on best-quality photos first so the strongest shot defines the stack.
+            # Pre-permute embeddings once into anchor-rank order for triangular blocked BLAS (SGEMM).
+            ranks = [_item_cover_rank(items[int(orig_i)]) for orig_i in valid_indices]
+            order_list = sorted(range(m), key=ranks.__getitem__, reverse=True)
+            order_arr = np.asarray(order_list, dtype=np.int64)
+            ordered_orig = valid_indices[order_arr]
+            emb_ordered = np.ascontiguousarray(emb[ordered_orig], dtype=np.float32)
+            emb_ordered /= norms[ordered_orig, None]
+            assigned_ord = np.zeros(m, dtype=bool)
+            block_size = max(1, int(VISUAL_BLOCK_SIZE))
+
+            for b_start in range(0, m, block_size):
+                b_end = min(m, b_start + block_size)
+                active_local = np.flatnonzero(~assigned_ord[b_start:b_end])
+                if active_local.size == 0:
                     continue
-                assigned[a] = True
-                remaining = np.flatnonzero(~assigned)
-                if remaining.size == 0:
-                    continue
-                sims = emb_valid[remaining] @ emb_valid[a]
-                hit_mask = np.isfinite(sims) & (sims >= threshold)
-                if not np.any(hit_mask):
-                    continue
-                hits = remaining[hit_mask]
-                if (1 + hits.size) >= eff_min_size:
-                    assigned[hits] = True
-                    member_orig = [int(valid_indices[a])] + [int(valid_indices[int(h)]) for h in hits]
-                    avg_sim = float(np.mean(sims[hit_mask]))
-                    raw_groups.append((member_orig, avg_sim))
-                    stacked_orig_set.update(member_orig)
+
+                if active_local.size == (b_end - b_start):
+                    q_block = emb_ordered[b_start:b_end]
+                else:
+                    q_block = emb_ordered[b_start + active_local]
+
+                # Triangular blocked SGEMM: indices < b_start were already visited/assigned
+                sim_block = q_block @ emb_ordered[b_start:].T
+                with np.errstate(invalid="ignore"):
+                    ge_block = sim_block >= threshold
+
+                for row_idx, local_i in enumerate(active_local.tolist()):
+                    p = b_start + local_i
+                    if assigned_ord[p]:
+                        continue
+                    assigned_ord[p] = True
+                    if p + 1 >= m:
+                        continue
+
+                    cand_rel = np.flatnonzero(ge_block[row_idx, local_i + 1 :])
+                    if cand_rel.size == 0:
+                        continue
+
+                    cand_ord = (p + 1) + cand_rel
+                    cand_sims = sim_block[row_idx, (local_i + 1) + cand_rel]
+                    keep = (~assigned_ord[cand_ord]) & np.isfinite(cand_sims)
+                    if not np.any(keep):
+                        continue
+
+                    hit_ord = cand_ord[keep]
+                    if (1 + hit_ord.size) >= eff_min_size:
+                        assigned_ord[hit_ord] = True
+                        orig_a = int(ordered_orig[p])
+                        orig_hits = sorted(int(ordered_orig[int(h)]) for h in hit_ord)
+                        member_orig = [orig_a] + orig_hits
+                        avg_sim = float(np.mean(cand_sims[keep]))
+                        raw_groups.append((member_orig, avg_sim))
+                        stacked_orig_set.update(member_orig)
 
     # Assemble entries preserving the caller's original sort order
     positioned_entries: list[tuple[int, dict[str, Any]]] = []

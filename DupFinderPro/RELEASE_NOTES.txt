@@ -1,7 +1,162 @@
 ================================================================================
 GLASSBOX PHOTO — RELEASE NOTES
-Version: 9.13.0
-Date:    2026-12-18
+Version: 9.14.4
+Date:    2026-12-24
+================================================================================
+
+v9.14.4 — PERSISTENT UNSTACK & PEOPLE RE-MATCH, TRUE RAW+JPEG PAIRING, OFFLINE USB THUMBNAIL CACHE, READ-ONLY SD-CARD INGEST, DOM WINDOWING & LINUX READINESS
+--------------------------------------------------------------------------------
+1. Persistent Unstack, People Re-Match & Dual Release CI (`v9.14.0` —
+   `backend/library_db.py`, `backend/library_stacks.py`, `backend/people_store.py`,
+   `web_api/routers/library.py`, `web_api/routers/people.py`, `web_ui/library.js`,
+   `web_ui/review.js`, `.github/workflows/release.yml`):
+   - Added persistent `stack_exclusions` table in `library.db`
+     (`GET/POST/DELETE /api/library/stacks/unstack`) with a dedicated **`↗ Unstack`**
+     & **`★ Set as Cover`** action row inside expanded stack cards and a
+     **`Reset Unstacked (N)`** button in the Stack Bar.
+   - Added 1-click **`Re-Match Unnamed`** (`POST /api/people/rematch-unnamed`) in
+     People Manager matching all unnamed face clusters against learned
+     multi-prototypes (`best-first` with group-photo protection, respecting the
+     configured `face_cluster_threshold`).
+   - Added live People pill updates inside the open **Photo Review** overlay
+     immediately after *Identify Faces* training or removal.
+   - Updated `.github/workflows/release.yml` to dual-build (`--models both --zip`
+     -> Lite + Full Win64 `.zip` + unified `SHA256SUMS.txt`).
+
+2. True Non-Destructive `RAW + JPEG` Pairing (`v9.14.1` —
+   `backend/raw_jpeg_pairing.py`, `web_api/routers/library.py`, `web_ui/library.js`,
+   `web_ui/inspector.js`):
+   - Added non-destructive `RAW + JPEG` Pairing (persisted `pair_raw_jpeg` setting
+     + **`RAW+JPG`** Library toolbar toggle) that collapses matching RAW+JPEG pairs
+     in the same folder into a single card with a **`RAW+JPG`** badge and
+     *Paired JPEG* details in the Library Inspector — and prevents RAW+JPG pairs
+     from stacking as "2 similar photos".
+   - Synced actions with atomic **`Ctrl+Z` Undo** across XMP ratings/labels/tags,
+     `★ Winner` / `Reject`, Vault/Trash, Copy to Folder, and Batch Rename.
+
+3. Persistent Offline USB Thumbnail Cache (`v9.14.2` —
+   `utils/offline_thumb_cache.py`, `web_api/routers/media.py`, `web_ui/settings.js`):
+   - Added a bounded 2-hex-sharded WebP disk LRU cache at
+     `~/.GlassBoxPhoto/offline_thumbs/` (`320px` WebP `q=78`, default `500 MB`,
+     configurable `Off / 250 MB / 500 MB / 1 GB / 2 GB` + **`Clear Cache`** in
+     *Settings -> General*).
+   - Automatically populates during online Library browsing and seamlessly serves
+     cached WebP previews across `/api/thumbnail`, `/api/survey/tile`, and
+     `/api/image` when external USB drives are unplugged (`is_offline = 1`).
+
+4. Read-Only SD-Card Ingest `💾 Import Card…` (`v9.14.3` —
+   `backend/card_ingest.py`, `web_ui/ingest_modal.js`, `web_api/routers/library.py`):
+   - Added a dedicated **`💾 Import Card…`** workflow in the Library toolbar that
+     treats the SD card strictly **Read-Only** (never deletes or modifies source
+     files).
+   - Features automatic `DCIM/` drive detection, customizable date/event folder
+     templates (`{YYYY}/{YYYY}-{MM}-{DD}_{Event}`), streaming `xxHash64` duplicate
+     skip against `library.db`, direct EXIF + `xxHash64` auto-indexing, and
+     1-click **`Open Imported Shoot`**.
+
+5. True DOM Windowing & Linux Readiness (`v9.14.4` —
+   `web_ui/library.js`, `utils/os_helpers.py`, `backend/catalog_bridge.py`,
+   `main.py`, `.github/workflows/ci.yml`):
+   - Implemented true row-based **DOM Windowing** in Library Grid **`Show All`**
+     mode (`> 500` items -> renders only visible rows + 3 overscan rows, keeping
+     the live DOM at ~60–110 cards at 60 FPS even on 50,000+ photos, with full
+     `Shift+Click` range selection and keyboard stepping).
+   - Added **Linux Readiness & Ubuntu CI**: cross-platform OS file/folder helpers
+     (`xdg-open`, `nautilus`/`dolphin`/`thunar`), automatic Linux darktable
+     discovery (`~/.config/darktable`, `$XDG_CONFIG_HOME`, Flatpak & Snap paths),
+     Linux PyWebView browser fallback in `main.py`, and an automated `ubuntu-latest`
+     CI job in `.github/workflows/ci.yml`.
+
+================================================================================
+
+v9.13.5 — SYNC & ENGINE TURBO, 0-MS LIBRARY UI, LR/DT BRIDGE PRO, MOBILE COMPANION 2.0 + LIVE-SSE & CULLING UX POLISH
+--------------------------------------------------------------------------------
+1. Sync- & Engine-Turbo (`v9.13.1` — `backend/library_sync.py`, `backend/xmp_sidecar.py`,
+   `backend/library_stacks.py`):
+   - Rewrote Library Sync directory traversal around single-pass `os.scandir()`
+     capturing `DirEntry.stat()` + per-directory `.xmp` sidecars in O(1), and
+     detecting external `.xmp`-only edits without invalidating `HashCache`.
+   - Added single-pass `read_xmp_bundle()` (1 file open + 1 XML parse instead of 3),
+     zero-change `_refresh_vector_index` fast-skip, and single ONNX
+     `AIEmbeddingEngine` load per sync (moved outside the `chunk_sz=32` loop).
+   - Accelerated `Stack Similar` clustering with blocked BLAS (`SGEMM`,
+     `VISUAL_BLOCK_SIZE=256`): **`92.6x` speedup** on `4,000 x 768` SigLIP 2
+     vectors (`21.5s -> 0.23s`), plus **`10.4x` speedup** on Time-Burst stacks.
+
+2. Cache Architecture & `0-ms` Library UI (`v9.13.2` — `web_api/state.py`,
+   `web_api/routers/media.py`, `web_ui/library.js`, `web_ui/styles.css`):
+   - Eliminated duplicate thumbnail RAM caching (`ThumbnailLoader(max_cache_items=0)`
+     + `24 MB` thumbnail byte LRU + new **`16 MB` High-Res `/api/image` Preview
+     Byte LRU**).
+   - Added single `os.stat` + 6-tuple cache keys and weak `ETag` / `304 Not
+     Modified` responses on `/api/thumbnail` and `/api/image`, plus `O(1)` cached
+     `AppContext.is_path_allowed()` eliminating `10,000x realpath()` syscall storms.
+   - Switched the Library grid to event delegation with **`0-ms` in-place DOM card
+     patching** (`patchCardInPlace` without reloading `<img>` thumbnails),
+     `content-visibility: auto`, and progressive `requestAnimationFrame` chunk
+     streaming (`180` first paint + `240`/frame).
+
+3. Lightroom Classic & darktable Bridge Pro (`v9.13.3` — `backend/catalog_bridge.py`,
+   `lightroom_plugin/DupFinderPro.lrplugin/ImportRejects.lua`,
+   `darktable_plugin/dupfinder_bridge.lua`, `web_api/routers/catalog.py`,
+   `web_api/routers/library.py`, `web_ui/library.js`):
+   - Added live Lightroom Classic 13/14 WAL sidecar support (`.lrcat-wal` +
+     `.lrcat-shm` copied alongside locked `.lrcat` fallback).
+   - Extended unified `catalog_actions.json` schema v2 with **`1★–5★` star ratings**
+     and all **5 explicit color labels** (`Red`, `Yellow`, `Green`, `Blue`, `Purple`)
+     in both Lightroom (`ImportRejects.lua`) and darktable (`dupfinder_bridge.lua`,
+     flat tag prefix `"GlassBox|"`).
+   - Added **1-Click Lightroom Plugin Installer**
+     (`POST /api/catalog/install-lr-plugin` ->
+     `%APPDATA%\Adobe\Lightroom\Modules\DupFinderPro.lrplugin`) and self-healing
+     darktable `luarc` installer.
+   - Added Library Sidebar **Catalog Facet Chips** (`In Catalog`, `Untracked`,
+     `Catalog Edited`, `Catalog Rejected`) across Library queries, stacks,
+     highlights, and Smart Albums, plus Library-root fallback in
+     `GET /api/catalog/audit`.
+
+4. Phone & Tablet Companion 2.0 + Desktop Live-SSE (`v9.13.4` —
+   `backend/mobile_companion.py`, `web_api/routers/mobile.py`, `web_ui/mobile.html`,
+   `web_ui/mobile.js`, `web_ui/library.js`):
+   - Added native SQL `survey_mark="unmarked"` pagination (never starved by 60+
+     newer marked photos), **Smart + Manual Albums** (`⚡` Smart badge), Search (`q`),
+     `1★–5★` minimum star filter, Color Label filter, `✕ Rejects` scope, and XMP
+     Color Label writing (`Red`–`Purple`) on `/mobile/api/rate`.
+   - Connected `/mobile/api/preview` to the shared RAM Preview Cache (`24 MB` thumb
+     + `16 MB` preview LRU) with `ETag`/`304`, and added full EXIF + `xxHash64`
+     Bit-Rot/3-2-1 baseline auto-indexing on phone upload.
+   - Upgraded Touch Companion 2.0 UI with **2-finger Pinch-to-Zoom (`1x–4x`) + Pan
+     + Double-Tap `2.5x` Focus Check** (suppressing swipe while zoomed), **1-Tap
+     `↶ Undo` stack** (30 actions), iPad/Tablet responsive layout (`>= 768px`),
+     hardware keyboard shortcuts (`P`, `X`, `U`, `0–5`, `6–9`, `Z`, arrows, `Esc`),
+     and **`0-ms` Desktop Live-SSE sync** (`mobile_activity`).
+
+5. Culling UX Polish & Full/Lite Release Build Prep (`v9.13.5` — `web_ui/review.js`,
+   `web_ui/inspector_page.js`, `web_ui/library.js`, `web_ui/compare.js`,
+   `web_ui/app.js`, `web_ui/styles_modals.css`, `web_api/server.py`, `build_exe.py`):
+   - **Hold `\` (Backslash) "Before / After" Original RAW Preview:** Temporarily
+     displays the untouched original RAW/source preview (`&raw_preview=1` on
+     `/api/image`) with an **`ORIGINAL / RAW`** pill badge across Library Inspector,
+     Fullscreen Fast-Cull Loupe, Pop-Out Inspector Pro, and Compare A/B.
+   - **Right-Click Context Menu in Photo Review / Fast-Cull Loupe:** Right-click the
+     active photo in Single-Photo Loupe, Pane A/B in Side-by-Side/Wipe mode, or any
+     Filmstrip thumbnail to open the full context menu (e.g., **Identify Faces** to
+     train/assign people, **Edit XMP**, **Auto-Tag**, **OCR**, **VLM Caption**,
+     **Rename**, **Add to Album**) cleanly above the fullscreen overlay without
+     leaving Photo Review (`Esc` closes the menu first).
+   - **Floating Multi-Selection Action Bar (`#lib-floating-action-bar`) +
+     `Shift+Click` Range Selection + `Esc` Clear:** Instant batch actions in Library
+     Mode (`X selected · ★ Winner · ✕ Reject · 1★–5★ · Auto-Tag · LR/DT · Rename ·
+     Clear`).
+   - **1-Click "Auto-Cull Visible Stacks" (`★ Auto-Cull Stacks`):** Marks every
+     visible stack cover as `★ Winner` and remaining members as `Reject`, with
+     1-click / `Ctrl+Z` Undo.
+   - **Release Build & Checksum Prep (`build_exe.py`):** Added `--models both --zip`
+     (builds both `GlassBoxPhoto_v9.13.5_Win64_lite.zip` and
+     `GlassBoxPhoto_v9.13.5_Win64_all.zip` + unified `dist/SHA256SUMS.txt`),
+     complete `38/38` `web_ui` & hidden-import verification, and `manual_images/`
+     bundle verification.
+
 ================================================================================
 
 v9.13.0 — EMBEDDED RAW FAST-PATH, ZERO-LATENCY FAST-CULL LOUPE, 1-CLICK LITE AI SETUP, ON-CLICK UPDATE CHECKER & 100% PINNED SHA-256 CATALOG

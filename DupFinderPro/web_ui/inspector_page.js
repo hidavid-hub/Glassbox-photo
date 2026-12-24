@@ -12,6 +12,7 @@ const COLORS = ["Red", "Yellow", "Green", "Blue", "Purple"];
 
 const dom = {
   filename: document.getElementById("pop-insp-filename"),
+  btnRawHold: document.getElementById("btn-pop-insp-raw-hold"),
   btnHist: document.getElementById("btn-pop-insp-hist"),
   btnPeaking: document.getElementById("btn-pop-insp-peaking"),
   btnXmp: document.getElementById("btn-pop-insp-xmp"),
@@ -22,6 +23,7 @@ const dom = {
   btnOpen: document.getElementById("btn-pop-insp-open"),
   mediaWrap: document.getElementById("pop-insp-media-wrap"),
   img: document.getElementById("pop-insp-img"),
+  rawPill: document.getElementById("pop-insp-raw-pill"),
   peakingCanvas: document.getElementById("pop-insp-peaking-canvas"),
   empty: document.getElementById("pop-insp-empty"),
   stars: document.getElementById("pop-insp-stars"),
@@ -45,10 +47,29 @@ let showHistogram = false;
 let showPeaking = false;
 let showXmpEditor = false;
 let autoAdvance = true;
+let rawPreviewHeld = false;
 const preloadRing = new Map();
 let xmpFetchSeq = 0;
 let xmpSaving = false;
 const channel = typeof BroadcastChannel !== "undefined" ? new BroadcastChannel(CHANNEL_NAME) : null;
+
+function buildPreviewUrl(path, rev = 0, raw = false) {
+  return `/api/image?path=${encodeURIComponent(path)}&max_dim=1600&_pv=${Number(rev || 0)}${raw ? "&raw_preview=1" : ""}`;
+}
+
+function setRawPreviewHeld(active) {
+  const next = Boolean(active && currentItem?.path);
+  rawPreviewHeld = next;
+  dom.rawPill?.classList.toggle("hidden", !rawPreviewHeld);
+  dom.btnRawHold?.classList.toggle("active", rawPreviewHeld);
+  dom.btnRawHold?.setAttribute("aria-pressed", String(rawPreviewHeld));
+  if (currentItem?.path && dom.img) {
+    const nextSrc = buildPreviewUrl(currentItem.path, Number(currentItem.previewRev || 0), rawPreviewHeld);
+    if (dom.img.getAttribute("src") !== nextSrc) {
+      dom.img.src = nextSrc;
+    }
+  }
+}
 
 function syncNavUI() {
   const total = itemList.length;
@@ -269,6 +290,7 @@ function renderItem(item, { updateList = true, preserveXmpInputs = false } = {})
   syncNavUI();
 
   if (!currentItem) {
+    setRawPreviewHeld(false);
     dom.filename.textContent = "Waiting for photo selection…";
     dom.btnOpen.disabled = true;
     dom.mediaWrap?.classList.add("hidden");
@@ -289,7 +311,7 @@ function renderItem(item, { updateList = true, preserveXmpInputs = false } = {})
   dom.btnOpen.disabled = false;
   if (dom.btnXmpSave) dom.btnXmpSave.disabled = xmpSaving;
 
-  const nextSrc = `/api/image?path=${encodeURIComponent(path)}&max_dim=1600&_pv=${rev}`;
+  const nextSrc = buildPreviewUrl(path, rev, rawPreviewHeld);
   if (dom.img.getAttribute("src") !== nextSrc) {
     clearPeakingCanvas();
     dom.img.src = nextSrc;
@@ -432,6 +454,16 @@ dom.img?.addEventListener("load", () => {
   refreshVisualOverlays();
 });
 
+dom.btnRawHold?.addEventListener("pointerdown", (e) => {
+  e.preventDefault();
+  setRawPreviewHeld(true);
+});
+["pointerup", "pointerleave", "pointercancel"].forEach((evName) => {
+  dom.btnRawHold?.addEventListener(evName, () => {
+    if (rawPreviewHeld) setRawPreviewHeld(false);
+  });
+});
+
 dom.btnHist?.addEventListener("click", () => {
   setHistogramVisible(!showHistogram);
 });
@@ -506,6 +538,12 @@ document.addEventListener("keydown", (e) => {
   }
   if (isTyping || !currentItem) return;
 
+  if (e.key === "\\" || e.code === "Backslash") {
+    e.preventDefault();
+    if (!e.repeat) setRawPreviewHeld(true);
+    return;
+  }
+
   if (e.key === "t" || e.key === "T") {
     e.preventDefault();
     setXmpEditorVisible(!showXmpEditor, { focus: !showXmpEditor });
@@ -541,6 +579,16 @@ document.addEventListener("keydown", (e) => {
       applyQuickXmp({ label: next }, { advanceIfPositive: Boolean(next) });
     }
   }
+});
+
+document.addEventListener("keyup", (e) => {
+  if ((e.key === "\\" || e.code === "Backslash") && rawPreviewHeld) {
+    setRawPreviewHeld(false);
+  }
+});
+
+window.addEventListener("blur", () => {
+  if (rawPreviewHeld) setRawPreviewHeld(false);
 });
 
 if (channel) {

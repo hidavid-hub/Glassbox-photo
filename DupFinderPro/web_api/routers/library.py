@@ -34,6 +34,10 @@ import numpy as np
 
 from backend.highlight_picker import select_highlights_mmr as _default_select_highlights_mmr
 from backend.library_stacks import cluster_library_stacks
+from backend.raw_jpeg_pairing import (
+    collapse_raw_jpeg_pairs,
+    collapse_raw_jpeg_pairs_with_indices,
+)
 from backend.library_sync import (
     LibrarySyncWorker,
     resolve_active_library_vector_model,
@@ -49,6 +53,7 @@ from web_api.schemas import (
     LibraryRootAddRequest,
     LibraryStacksRequest,
     LibrarySyncRequest,
+    StackExclusionRequest,
 )
 
 logger = logging.getLogger(__name__)
@@ -463,6 +468,56 @@ def build_library_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
                         parsed.append(val)
         return parsed or None
 
+    _VALID_CATALOG_STATUSES = (
+        "in_catalog",
+        "untracked",
+        "catalog_edited",
+        "catalog_rejected",
+    )
+
+    def _compute_library_catalog_sets(
+        target_store: Any,
+        active_adapter: Any,
+        root_ids_tuple: Optional[tuple[int, ...]] = None,
+        include_offline: bool = False,
+    ) -> dict[str, set[int]]:
+        in_cat: set[int] = set()
+        untracked: set[int] = set()
+        cat_edited: set[int] = set()
+        cat_rejected: set[int] = set()
+        id_paths = target_store.get_scoped_id_paths(
+            root_ids=list(root_ids_tuple) if root_ids_tuple else None,
+            include_offline=include_offline,
+        )
+        for mid, cpath in id_paths:
+            meta = active_adapter.lookup(cpath)
+            if meta is not None:
+                in_cat.add(mid)
+                is_edited = (
+                    bool(meta.get("edited"))
+                    if isinstance(meta, dict)
+                    else bool(getattr(meta, "edited", False))
+                )
+                is_rejected = (
+                    bool(meta.get("rejected") or meta.get("pick") == -1)
+                    if isinstance(meta, dict)
+                    else bool(
+                        getattr(meta, "rejected", False) or getattr(meta, "pick", 0) == -1
+                    )
+                )
+                if is_edited:
+                    cat_edited.add(mid)
+                if is_rejected:
+                    cat_rejected.add(mid)
+            else:
+                untracked.add(mid)
+        return {
+            "in_catalog": in_cat,
+            "untracked": untracked,
+            "catalog_edited": cat_edited,
+            "catalog_rejected": cat_rejected,
+        }
+
     def _run_library_query_core(
         *,
         q: str = "",
@@ -494,6 +549,7 @@ def build_library_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
         min_rating: Optional[int] = None,
         xmp_label: Optional[str] = None,
         survey_mark: Optional[str] = None,
+        catalog_status: Optional[str] = None,
         include_offline: bool = False,
         sort: str = "date_desc",
         limit: int = 100,
@@ -512,8 +568,34 @@ def build_library_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
                         smart_q_hydrated = True
                     if not semantic and sq.get("semantic"):
                         semantic = True
+                    if not catalog_status and sq.get("catalog_status"):
+                        catalog_status = str(sq["catalog_status"])
             except Exception:
                 pass
+
+        active_adapter = (
+            ctx.get_active_catalog_adapter()
+            if hasattr(ctx, "get_active_catalog_adapter")
+            else None
+        )
+        allowed_media_ids: Optional[set[int]] = None
+        cs_clean = str(catalog_status or "").strip().lower()
+        if cs_clean in _VALID_CATALOG_STATUSES and active_adapter is not None and active_adapter.is_connected():
+            active_adapter.refresh_if_changed()
+            scoped_roots: set[int] = set()
+            if root_id is not None:
+                scoped_roots.add(int(root_id))
+            if root_ids:
+                for rid in root_ids:
+                    if rid is not None:
+                        scoped_roots.add(int(rid))
+            cat_sets = _compute_library_catalog_sets(
+                store,
+                active_adapter,
+                root_ids_tuple=tuple(sorted(scoped_roots)) if scoped_roots else None,
+                include_offline=include_offline,
+            )
+            allowed_media_ids = cat_sets[cs_clean]
         eff_sens = normalize_sensitivity(sensitivity)
         parsed = _parse_library_compound_query(q)
         parsed_sources: list[str] = list(parsed["sources"])
@@ -561,7 +643,12 @@ def build_library_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
                 has_img_vecs = clip_has_img
                 has_vid_vecs = clip_has_vid
 
-        if semantic and remaining_text and (has_img_vecs or has_vid_vecs):
+        if (
+            semantic
+            and remaining_text
+            and (has_img_vecs or has_vid_vecs)
+            and (allowed_media_ids is None or len(allowed_media_ids) > 0)
+        ):
             clip_thresholds = {"strict": 0.27, "balanced": 0.22, "broad": 0.17}
             min_sim = clip_thresholds.get(eff_sens, 0.22)
             if active_sem == "siglip2":
@@ -582,12 +669,19 @@ def build_library_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
                         merged_scores: dict[int, float] = {}
                         if has_img_vecs:
                             for mid, score in vec_index.search(
-                                q_vec, top_k=400, min_sim=min_sim
+                                q_vec,
+                                allowed_ids=allowed_media_ids,
+                                top_k=400,
+                                min_sim=min_sim,
                             ):
                                 merged_scores[mid] = score
                         if has_vid_vecs:
                             vid_hits = store.search_video_frames(
-                                q_vec, top_k=100, min_sim=min_sim, model_id=active_model_id
+                                q_vec,
+                                allowed_media_ids=allowed_media_ids,
+                                top_k=100,
+                                min_sim=min_sim,
+                                model_id=active_model_id,
                             )
                             if vid_hits:
                                 video_timestamps = {}
@@ -686,12 +780,12 @@ def build_library_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
             cursor=cursor,
             vector_scores=vector_scores,
             video_timestamps=video_timestamps,
+            allowed_media_ids=allowed_media_ids,
         )
         items = list(res["items"])
         if items:
             with ctx.lock:
                 naming = normalize_xmp_naming(ctx.settings.get("xmp_sidecar_naming", "filename"))
-            active_adapter = ctx.get_active_catalog_adapter()
             for idx, item in enumerate(items):
                 item_path = str(item.get("path") or item.get("canonical_path") or "")
                 should_check_xmp = idx < 200 and not bool(item.get("is_offline"))
@@ -746,11 +840,13 @@ def build_library_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
         min_rating: Optional[int] = None,
         xmp_label: Optional[str] = None,
         survey_mark: Optional[str] = Query(default=None),
+        catalog_status: Optional[str] = Query(default=None),
         include_offline: bool = False,
         sort: str = "date_desc",
         limit: int = 100,
         offset: int = 0,
         cursor: Optional[str] = None,
+        pair_raw_jpeg: Optional[bool] = Query(default=None),
     ) -> dict[str, Any]:
         eff_survey_mark: Optional[str] = None
         if survey_mark is not None and str(survey_mark).strip():
@@ -761,6 +857,18 @@ def build_library_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
                     detail="Invalid survey_mark: must be 'winner' or 'loser'",
                 )
             eff_survey_mark = sm_val
+        eff_catalog_status: Optional[str] = None
+        if catalog_status is not None and str(catalog_status).strip():
+            cs_val = str(catalog_status).strip().lower()
+            if cs_val not in _VALID_CATALOG_STATUSES:
+                raise HTTPException(
+                    status_code=400,
+                    detail=(
+                        "Invalid catalog_status: must be 'in_catalog', 'untracked', "
+                        "'catalog_edited', or 'catalog_rejected'"
+                    ),
+                )
+            eff_catalog_status = cs_val
         t0 = time.perf_counter()
         eff_limit = max(1, min(500, int(limit or 100)))
         eff_offset = max(0, int(offset or 0))
@@ -794,23 +902,36 @@ def build_library_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
             min_rating=min_rating,
             xmp_label=xmp_label,
             survey_mark=eff_survey_mark,
+            catalog_status=eff_catalog_status,
             include_offline=include_offline,
             sort=sort,
             limit=eff_limit,
             offset=eff_offset,
             cursor=cursor,
         )
+        with ctx.lock:
+            eff_pair = (
+                bool(pair_raw_jpeg)
+                if pair_raw_jpeg is not None
+                else bool(ctx.settings.get("pair_raw_jpeg", False))
+            )
+        items = q_res["items"]
+        paired_count = 0
+        if eff_pair:
+            items, paired_count = collapse_raw_jpeg_pairs(items, check_disk_fallback=True)
         took_ms = round((time.perf_counter() - t0) * 1000.0, 2)
         return {
             "ok": True,
             "total": q_res["total"],
-            "items": q_res["items"],
+            "items": items,
             "next_cursor": q_res.get("next_cursor"),
             "took_ms": took_ms,
             "semantic_used": q_res["semantic_used"],
             "parsed_sources": q_res["parsed_sources"],
             "parsed_summary": q_res["parsed_summary"],
             "sensitivity": q_res["sensitivity"],
+            "pair_raw_jpeg": eff_pair,
+            "paired_count": paired_count,
         }
 
     def _select_best_vector_index_for_candidates(
@@ -878,6 +999,7 @@ def build_library_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
                 collection_id=req.collection_id,
                 min_rating=req.min_rating,
                 xmp_label=req.xmp_label,
+                catalog_status=req.catalog_status,
                 lat_min=req.lat_min,
                 lat_max=req.lat_max,
                 lon_min=req.lon_min,
@@ -981,6 +1103,11 @@ def build_library_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
             sm_val = str(req.survey_mark).strip().lower()
             if sm_val in ("winner", "loser"):
                 eff_survey_mark = sm_val
+        eff_catalog_status: Optional[str] = None
+        if req.catalog_status is not None and str(req.catalog_status).strip():
+            cs_val = str(req.catalog_status).strip().lower()
+            if cs_val in _VALID_CATALOG_STATUSES:
+                eff_catalog_status = cs_val
 
         # Fetch up to 4,000 image candidates in paginated 500-item slices preserving caller sort order
         candidates: list[dict[str, Any]] = []
@@ -1013,6 +1140,7 @@ def build_library_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
                 min_rating=req.min_rating,
                 xmp_label=req.xmp_label,
                 survey_mark=eff_survey_mark,
+                catalog_status=eff_catalog_status,
                 lat_min=req.lat_min,
                 lat_max=req.lat_max,
                 lon_min=req.lon_min,
@@ -1028,6 +1156,13 @@ def build_library_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
             if len(batch_items) < 500 or len(candidates) >= page["total"]:
                 break
 
+        with ctx.lock:
+            eff_pair = (
+                bool(req.pair_raw_jpeg)
+                if req.pair_raw_jpeg is not None
+                else bool(ctx.settings.get("pair_raw_jpeg", False))
+            )
+        exclusions = store.list_stack_exclusions()
         n_cands = len(candidates)
         if n_cands == 0:
             return {
@@ -1041,9 +1176,12 @@ def build_library_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
                 "stacked_items": 0,
                 "single_count": 0,
                 "entries": [],
+                "excluded_count": len(exclusions),
                 "took_ms": round((time.perf_counter() - t0) * 1000.0, 2),
                 "used_embeddings": 0,
                 "model_id": active_model_id,
+                "pair_raw_jpeg": eff_pair,
+                "paired_count": 0,
             }
 
         active_model_id, vec_ids, vec_mat, best_cov = _select_best_vector_index_for_candidates(
@@ -1088,6 +1226,17 @@ def build_library_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
         else:
             emb_mat = np.zeros((n_cands, 0), dtype=np.float32)
 
+        paired_count = 0
+        if eff_pair:
+            candidates, keep_indices, paired_count = collapse_raw_jpeg_pairs_with_indices(
+                candidates,
+                check_disk_fallback=True,
+            )
+            if keep_indices:
+                emb_mat = emb_mat[keep_indices]
+            else:
+                emb_mat = emb_mat[:0]
+
         clustered = cluster_library_stacks(
             candidates,
             emb_mat,
@@ -1096,14 +1245,56 @@ def build_library_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
             time_window_sec=int(req.time_window_sec),
             min_stack_size=int(req.min_stack_size),
             only_stacks=bool(req.only_stacks),
+            excluded_paths=set(exclusions),
         )
         took_ms = round((time.perf_counter() - t0) * 1000.0, 2)
         return {
             "ok": True,
             **clustered,
+            "excluded_count": len(exclusions),
             "took_ms": took_ms,
             "used_embeddings": used_embs,
             "model_id": active_model_id,
+            "pair_raw_jpeg": eff_pair,
+            "paired_count": paired_count,
+        }
+
+    @router.get("/api/library/stacks/unstacked")
+    def get_library_stacks_unstacked() -> dict[str, Any]:
+        store = ctx.get_library_store()
+        paths = store.list_stack_exclusions()
+        return {
+            "ok": True,
+            "paths": paths,
+            "count": store.count_stack_exclusions(),
+        }
+
+    @router.post("/api/library/stacks/unstack")
+    def post_library_stacks_unstack(req: StackExclusionRequest) -> dict[str, Any]:
+        raw_p = str(req.path or "").strip()
+        if not raw_p:
+            raise HTTPException(status_code=400, detail="path must be non-empty")
+        require_allowed_path(raw_p, allow_vault=False, allow_reference=True)
+        store = ctx.get_library_store()
+        store.add_stack_exclusion(raw_p)
+        return {
+            "ok": True,
+            "path": raw_p,
+            "excluded_count": store.count_stack_exclusions(),
+        }
+
+    @router.delete("/api/library/stacks/unstack")
+    def delete_library_stacks_unstack(path: Optional[str] = Query(default=None)) -> dict[str, Any]:
+        store = ctx.get_library_store()
+        if path is not None and str(path).strip():
+            removed = store.remove_stack_exclusion(str(path).strip())
+            cleared_count = 1 if removed else 0
+        else:
+            cleared_count = store.clear_stack_exclusions()
+        return {
+            "ok": True,
+            "cleared": cleared_count,
+            "excluded_count": store.count_stack_exclusions(),
         }
 
     @router.get("/api/library/dashboard")
@@ -1152,11 +1343,42 @@ def build_library_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
         include_offline: bool = False,
     ) -> dict[str, Any]:
         store = ctx.get_library_store()
+        parsed_roots = _parse_root_ids_param(root_id, root_ids)
         facets = store.get_facets(
             root_id=root_id,
-            root_ids=_parse_root_ids_param(root_id, root_ids),
+            root_ids=parsed_roots,
             include_offline=include_offline,
         )
+        active_adapter = (
+            ctx.get_active_catalog_adapter()
+            if hasattr(ctx, "get_active_catalog_adapter")
+            else None
+        )
+        if active_adapter is not None and active_adapter.is_connected():
+            active_adapter.refresh_if_changed()
+            cat_sets = _compute_library_catalog_sets(
+                store,
+                active_adapter,
+                root_ids_tuple=tuple(sorted(parsed_roots)) if parsed_roots else None,
+                include_offline=include_offline,
+            )
+            facets["catalog"] = {
+                "connected": True,
+                "provider": str(active_adapter.provider or ""),
+                "in_catalog": len(cat_sets["in_catalog"]),
+                "untracked": len(cat_sets["untracked"]),
+                "catalog_edited": len(cat_sets["catalog_edited"]),
+                "catalog_rejected": len(cat_sets["catalog_rejected"]),
+            }
+        else:
+            facets["catalog"] = {
+                "connected": False,
+                "provider": "",
+                "in_catalog": 0,
+                "untracked": 0,
+                "catalog_edited": 0,
+                "catalog_rejected": 0,
+            }
         return {
             "ok": True,
             "facets": facets,

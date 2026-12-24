@@ -18,6 +18,7 @@ export function createPeopleManager(deps) {
     btnClusterEl,
     btnReverseFaceEl,
     btnRebuildProtosEl,
+    btnRematchUnnamedEl,
     btnClearEl,
     btnCloseXEl,
     btnCloseEl,
@@ -35,6 +36,7 @@ export function createPeopleManager(deps) {
   let isEnabled = false;
   let busy = false;
   let rebuildingProtos = false;
+  let rematchingUnnamed = false;
   let clearConfirmPending = false;
   let clearConfirmTimer = null;
   let mergeSourceId = null;
@@ -123,16 +125,24 @@ export function createPeopleManager(deps) {
       }
     }
     if (btnClusterEl) {
-      btnClusterEl.disabled = busy || rebuildingProtos || !isReady || !isEnabled;
+      btnClusterEl.disabled = busy || rebuildingProtos || rematchingUnnamed || !isReady || !isEnabled;
       btnClusterEl.textContent = busy ? "Clustering…" : "Cluster Active Scan";
     }
     if (btnRebuildProtosEl) {
       const hasNamed = peopleList.some((p) => p?.is_named);
-      btnRebuildProtosEl.disabled = busy || rebuildingProtos || !isReady || !isEnabled || !hasNamed;
+      btnRebuildProtosEl.disabled =
+        busy || rebuildingProtos || rematchingUnnamed || !isReady || !isEnabled || !hasNamed;
       btnRebuildProtosEl.textContent = rebuildingProtos ? "Rebuilding…" : "Rebuild Face Models";
     }
+    if (btnRematchUnnamedEl) {
+      const hasNamed = peopleList.some((p) => p?.is_named);
+      const hasUnnamed = peopleList.some((p) => p && !p.is_named);
+      btnRematchUnnamedEl.disabled =
+        busy || rebuildingProtos || rematchingUnnamed || !isReady || !isEnabled || !hasNamed || !hasUnnamed;
+      btnRematchUnnamedEl.textContent = rematchingUnnamed ? "Re-Matching…" : "Re-Match Unnamed";
+    }
     if (btnClearEl) {
-      btnClearEl.disabled = busy || rebuildingProtos || peopleList.length === 0;
+      btnClearEl.disabled = busy || rebuildingProtos || rematchingUnnamed || peopleList.length === 0;
     }
     if (filterBarEl) {
       filterBarEl.classList.toggle("hidden", !isReady || !isEnabled || peopleList.length === 0);
@@ -409,6 +419,43 @@ export function createPeopleManager(deps) {
     }
   }
 
+  async function rematchUnnamed() {
+    if (busy || rebuildingProtos || rematchingUnnamed) return;
+    rematchingUnnamed = true;
+    render();
+    try {
+      const res = await apiFetch("/api/people/rematch-unnamed", {
+        method: "POST",
+        body: {},
+      });
+      if (Array.isArray(res?.people)) {
+        peopleList = res.people;
+      } else {
+        await refresh();
+      }
+      if (mergeSourceId && !peopleList.some((p) => p.person_id === mergeSourceId)) {
+        mergeSourceId = null;
+      }
+      render();
+      const matchedFaces = Number(res?.matched_faces ?? 0);
+      const affectedPhotos = Number(res?.affected_photos ?? 0);
+      if (matchedFaces > 0) {
+        showToast(
+          `Matched ${matchedFaces} unnamed ${matchedFaces === 1 ? "face" : "faces"} across ${affectedPhotos} ${affectedPhotos === 1 ? "photo" : "photos"}`,
+          "success"
+        );
+      } else {
+        showToast("No additional unnamed faces matched above the current threshold", "info");
+      }
+      await onPeopleChanged?.(peopleList);
+    } catch (err) {
+      showToast(`Re-match unnamed faces failed: ${err.message}`, "error");
+    } finally {
+      rematchingUnnamed = false;
+      render();
+    }
+  }
+
   async function renamePerson(personId, rawName) {
     const clean = String(rawName || "").trim();
     if (!clean) {
@@ -554,6 +601,7 @@ export function createPeopleManager(deps) {
     onOpenReverseFace?.();
   });
   btnRebuildProtosEl?.addEventListener("click", rebuildPrototypes);
+  btnRematchUnnamedEl?.addEventListener("click", rematchUnnamed);
   btnClearEl?.addEventListener("click", clearAllPeople);
   modalEl?.addEventListener("click", (e) => {
     if (e.target === modalEl) close();

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>GlassBox Photo v9.13.0</title>
+  <title>GlassBox Photo v9.14.4</title>
   <link rel="icon" type="image/png" href="/static/glassbox_icon.png" />
   <link rel="stylesheet" href="/static/styles_tokens.css" />
   <link rel="stylesheet" href="/static/styles.css" />
@@ -24,7 +24,7 @@
             <img src="/static/glassbox_icon.png" alt="" width="24" height="24" />
           </span>
           <span class="brand-name" id="app-name">GlassBox Photo</span>
-          <span class="version-badge" id="app-version">v9.13.0</span>
+          <span class="version-badge" id="app-version">v9.14.4</span>
         </div>
         <div id="workspace-switcher" class="workspace-switcher" role="tablist" aria-label="Workspace Mode">
           <button type="button" id="btn-ws-session" class="ws-tab active" role="tab" aria-selected="true" data-help-title="Session Mode" data-help-body="Quickly scan one or more folders to find duplicates, sort photo bursts, or pick your best shots — without adding them to your main Library.">Session</button>
@@ -119,6 +119,22 @@
               </div>
 
               <div class="settings-section">
+                <label class="settings-section-title" for="select-offline-thumb-cache-mb">Offline USB Thumbnail Cache</label>
+                <div class="settings-inline-row">
+                  <select id="select-offline-thumb-cache-mb" class="input-select select-compact settings-select" aria-label="Offline Thumbnail Cache Limit">
+                    <option value="0">Off</option>
+                    <option value="250">250 MB</option>
+                    <option value="500" selected>500 MB (Default)</option>
+                    <option value="1024">1 GB</option>
+                    <option value="2048">2 GB</option>
+                  </select>
+                  <button type="button" class="btn btn-ghost btn-xs" id="btn-clear-offline-thumb-cache">Clear Cache</button>
+                </div>
+                <span id="offline-thumb-cache-stats" class="settings-hint">0 cached · 0 MB</span>
+                <div class="settings-hint">Keep compact 320px WebP previews on your system SSD so unplugged USB drives still display thumbnails in Library Mode.</div>
+              </div>
+
+              <div class="settings-section">
                 <div class="settings-section-title">Ignored Sets</div>
                 <div class="settings-inline-row">
                   <span class="settings-cache-meta" id="settings-ignored-count">0 ignored</span>
@@ -203,6 +219,7 @@
                   <button class="btn btn-secondary btn-xs hidden" id="btn-catalog-refresh" type="button" disabled title="Force reload connected catalog (read-only)">&#8635; Refresh</button>
                   <button class="btn btn-danger-soft btn-xs hidden" id="btn-lr-disconnect" type="button">Disconnect</button>
                   <button class="btn btn-ghost btn-xs" id="btn-lr-plugin-folder" type="button" title="Open Lightroom Classic companion plugin folder">Plugin Folder</button>
+                  <button class="btn btn-secondary btn-xs" id="btn-install-lr-plugin" type="button" title="Auto-install GlassBox Photo plugin into Adobe Lightroom Classic Modules folder">Install LR Plugin</button>
                   <button class="btn btn-secondary btn-xs hidden" id="btn-install-dt-bridge" type="button" title="Backs up darktable luarc and registers dupfinder_bridge.lua automatically">Install Lua Bridge</button>
                 </div>
                 <div class="lr-detected-list hidden" id="lr-detected-list"></div>
@@ -339,7 +356,7 @@
               <div class="settings-section">
                 <div class="settings-about-brand">
                   <span class="settings-section-title">GlassBox Photo</span>
-                  <span class="version-badge" id="settings-about-version">v9.13.0</span>
+                  <span class="version-badge" id="settings-about-version">v9.14.4</span>
                 </div>
                 <div class="settings-hint">Local AI-powered duplicate photo, video &amp; audio finder with Recovery Vault and Lightroom / darktable sync.</div>
                 <div class="settings-btn-row update-check-actions">
@@ -962,12 +979,14 @@
               <button class="btn btn-ghost btn-xs" id="btn-face-overlay" type="button" aria-pressed="false" disabled title="Toggle Face &amp; Eye bounding box overlay">Faces</button>
               <button class="btn btn-ghost btn-xs" id="btn-toggle-peaking" type="button" aria-pressed="false" title="Highlight sharp in-focus edges (Focus Peaking)">Peaking</button>
               <button class="btn btn-ghost btn-xs" id="btn-toggle-histogram" type="button" aria-pressed="false" title="Toggle RGB Histogram &amp; Exposure Check">Histogram</button>
+              <button class="btn btn-ghost btn-xs btn-raw-hold" id="btn-compare-raw-hold" type="button" aria-pressed="false" title="Hold \ (or press &amp; hold) to compare Original / RAW vs. Edited preview">&#92; Raw</button>
               <button class="btn btn-ghost btn-xs" id="btn-inspector-ocr-quick" type="button" title="Extract Text (OCR) from active photo">OCR</button>
               <button class="btn btn-ghost btn-xs" id="btn-inspector-xmp-quick" type="button" title="Edit Non-Destructive XMP Metadata (Rating, Color Label, Title, Description)">XMP</button>
             </div>
           </div>
         </div>
         <div class="inspector-body" id="inspector-body">
+          <span class="raw-preview-pill hidden" id="compare-raw-pill" aria-live="polite">ORIGINAL / RAW</span>
           <div id="inspector-ocr-overlay" class="inspector-ocr-overlay hidden" aria-hidden="true"></div>
           <div class="empty-state compact">
             <div class="empty-state-icon">
@@ -995,7 +1014,7 @@
       </aside>
     </div>
 
-    <!-- Persistent Library Workspace (v9.13.0) -->
+    <!-- Persistent Library Workspace (v9.14.4) -->
     <section id="library-workspace" class="library-workspace hidden" aria-label="Persistent Library Workspace">
       <div class="library-topbar">
         <div class="library-topbar-search">
@@ -1028,6 +1047,7 @@
             <button type="button" class="seg-btn" id="btn-lib-view-map" aria-pressed="false" title="Interactive Offline World Map" data-help-title="Offline World Map &amp; Spot Time Travel" data-help-body="Displays geotagged photos on a 100% offline vector map (opt-in Street Map layers available). Right-click any map cluster for Then &amp; Now Spot Time Travel.">Map</button>
           </div>
           <button type="button" class="btn btn-secondary btn-sm" id="btn-lib-add-folder">+ Add Folder</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-lib-import-card" title="Safely copy new photos from an SD card or camera folder into your Library (Read-Only on card, instant xxHash64 duplicate skip)">&#128190; Import Card&hellip;</button>
           <button type="button" class="btn btn-primary btn-sm" id="btn-lib-sync" disabled data-help-title="Sync Library" data-help-body="Checks your Library folders for new or updated photos. Unchanged photos are skipped so syncing stays fast, and unplugged drives remain searchable.">Sync Library</button>
           <button type="button" class="btn btn-ghost btn-sm" id="btn-lib-auto-watch" aria-pressed="false" title="Automatically detect new photos added to online Library folders (opt-in)" data-help-title="Auto-Sync" data-help-body="When turned on, new photos added to your connected Library folders are automatically detected and indexed in the background.">Auto-Sync: Off</button>
           <button type="button" class="btn btn-secondary btn-sm" id="btn-lib-ocr-scan" disabled title="Extract offline OCR text for selected or visible Library photos (enables text:word FTS5 search)">Scan OCR</button>
@@ -1047,6 +1067,7 @@
           <button type="button" class="btn btn-secondary btn-sm hidden" id="btn-lib-send-catalog" disabled title="Export selected library photos to Lightroom / darktable">Send to LR</button>
           <span class="toolbar-divider" aria-hidden="true"></span>
           <button type="button" class="btn btn-secondary btn-sm active" id="btn-lib-edited-preview" aria-pressed="true" title="Toggle read-only darktable / Lightroom developed previews vs. original/RAW previews">Edited View</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-lib-pair-raw-jpeg" aria-pressed="false" title="Group matching RAW + JPEG pairs in the same folder into one card and sync ratings, picks, rejects, vault, and rename">RAW+JPG</button>
           <button type="button" class="btn btn-secondary btn-sm" id="btn-lib-inspector-toggle" aria-pressed="false" title="Toggle collapsible Library Inspector (Preview, RGB Histogram, Focus Peaking &amp; Metadata)">Inspector</button>
         </div>
       </div>
@@ -1092,6 +1113,9 @@
             </label>
             <div class="lib-stack-bar-actions">
               <span class="lib-stack-summary" id="lib-stack-summary"></span>
+              <button type="button" class="btn btn-primary btn-xs hidden" id="btn-lib-auto-cull-stacks" title="Mark every visible stack cover as ★ Winner and all other stack members as Reject (Undoable)">&#9733; Auto-Cull Stacks</button>
+              <button type="button" class="btn btn-ghost btn-xs hidden" id="btn-lib-undo-auto-cull" title="Undo the last Auto-Cull Stacks batch (Ctrl+Z)">&#8630; Undo Cull</button>
+              <button type="button" class="btn btn-ghost btn-xs hidden" id="btn-lib-reset-unstacked" title="Restore all manually unstacked photos back into similar stacks">Reset Unstacked</button>
               <button type="button" class="btn btn-ghost btn-xs" id="btn-lib-stack-expand-all" title="Expand all stacks">Expand All</button>
               <button type="button" class="btn btn-ghost btn-xs" id="btn-lib-stack-collapse-all" title="Collapse all stacks">Collapse All</button>
               <button type="button" class="btn btn-ghost btn-xs" id="btn-lib-stack-exit" title="Exit Stack Similar view">&times;</button>
@@ -1101,9 +1125,31 @@
           <div class="library-grid-scroll" id="lib-grid"></div>
           <div id="lib-map-wrap" class="lib-map-wrap hidden"></div>
           <div class="lib-pagination" id="lib-pagination"></div>
+          <div class="lib-floating-action-bar hidden" id="lib-floating-action-bar" role="toolbar" aria-label="Multi-Selection Batch Actions">
+            <span class="lib-fab-count" id="lib-fab-count">0 selected</span>
+            <span class="lib-fab-sep" aria-hidden="true"></span>
+            <button type="button" class="btn btn-xs lib-fab-btn lib-fab-winner" id="btn-lib-fab-winner" title="Mark all selected photos as ★ Winner">&#9733; Winner</button>
+            <button type="button" class="btn btn-xs lib-fab-btn lib-fab-reject" id="btn-lib-fab-reject" title="Mark all selected photos as Rejected">&#10005; Reject</button>
+            <span class="lib-fab-sep" aria-hidden="true"></span>
+            <div class="lib-fab-stars" id="lib-fab-stars" role="group" aria-label="Batch Star Rating">
+              <button type="button" class="lib-fab-star-btn" data-fab-rating="1" title="Set 1★ rating on selected">1&#9733;</button>
+              <button type="button" class="lib-fab-star-btn" data-fab-rating="2" title="Set 2★ rating on selected">2&#9733;</button>
+              <button type="button" class="lib-fab-star-btn" data-fab-rating="3" title="Set 3★ rating on selected">3&#9733;</button>
+              <button type="button" class="lib-fab-star-btn" data-fab-rating="4" title="Set 4★ rating on selected">4&#9733;</button>
+              <button type="button" class="lib-fab-star-btn" data-fab-rating="5" title="Set 5★ rating on selected">5&#9733;</button>
+            </div>
+            <span class="lib-fab-sep" aria-hidden="true"></span>
+            <button type="button" class="btn btn-xs lib-fab-btn" id="btn-lib-fab-autotag" title="Run AI Auto-Tagging on selected photos">Auto-Tag</button>
+            <button type="button" class="btn btn-xs lib-fab-btn" id="btn-lib-fab-catalog" title="Send selected photos to Lightroom / darktable">LR / DT</button>
+            <button type="button" class="btn btn-xs lib-fab-btn" id="btn-lib-fab-rename" title="Batch rename selected photos">Rename</button>
+            <span class="lib-fab-sep" aria-hidden="true"></span>
+            <button type="button" class="btn btn-ghost btn-xs lib-fab-clear" id="btn-lib-fab-clear" title="Clear selection (Esc)">Clear (Esc)</button>
+          </div>
         </div>
         <div class="inspector-resizer lib-inspector-resizer hidden" id="lib-inspector-resizer" title="Drag to resize Library Inspector"></div>
-        <aside class="library-inspector hidden" id="lib-inspector-panel" aria-label="Library Photo Inspector"></aside>
+        <aside class="library-inspector hidden" id="lib-inspector-panel" aria-label="Library Photo Inspector">
+          <span class="raw-preview-pill hidden" id="lib-insp-raw-pill" aria-live="polite">ORIGINAL / RAW</span>
+        </aside>
       </div>
     </section>
   </div>
@@ -1134,6 +1180,7 @@
 
   <!-- Fullscreen Smart-Review Triage Overlay -->
   <div class="review-overlay hidden" id="review-overlay" role="dialog" aria-modal="true" aria-label="Smart Review Mode">
+    <span class="raw-preview-pill hidden" id="single-photo-raw-pill" aria-live="polite">ORIGINAL / RAW</span>
     <div class="rev-topbar" id="rev-topbar">
       <div class="rev-title">
         <strong>Smart Review</strong>
@@ -1145,7 +1192,7 @@
     </div>
   </div>
 
-  <!-- Fullscreen Knockout Survey View Overlay (v9.13.0) -->
+  <!-- Fullscreen Knockout Survey View Overlay (v9.14.4) -->
   <div class="survey-overlay hidden" id="survey-overlay" role="dialog" aria-modal="true" aria-label="Knockout Survey View"></div>
 
   <!-- In-App Confirmation Modal (PyWebView-safe replacement for window.confirm) -->
@@ -1361,7 +1408,7 @@
       <div class="modal-header-row">
         <div class="about-title-group">
           <h3 class="modal-title" id="about-modal-title">GlassBox Photo</h3>
-          <span class="version-badge" id="about-version-badge">v9.13.0</span>
+          <span class="version-badge" id="about-version-badge">v9.14.4</span>
         </div>
         <button type="button" class="icon-btn icon-btn-sm" id="btn-about-close-x" title="Close (Esc)" aria-label="Close">&times;</button>
       </div>
@@ -1519,6 +1566,17 @@
           </div>
         </label>
 
+        <label class="cat-export-option" for="chk-cat-export-ratings">
+          <input type="checkbox" id="chk-cat-export-ratings" class="file-checkbox" />
+          <div class="cat-export-option-body">
+            <div class="cat-export-option-head">
+              <span class="cat-export-option-title">Sync 1&#9733;&ndash;5&#9733; Star Ratings &amp; Color Labels</span>
+              <span class="cat-export-count-pill" id="cat-export-ratings-count">0 files</span>
+            </div>
+            <div class="cat-export-option-sub">Transfers XMP star ratings (1&ndash;5&#9733;) and Red/Yellow/Green/Blue/Purple labels.</div>
+          </div>
+        </label>
+
         <label class="cat-export-option" for="chk-cat-export-groups">
           <input type="checkbox" id="chk-cat-export-groups" class="file-checkbox" />
           <div class="cat-export-option-body">
@@ -1585,6 +1643,7 @@
           <button type="button" class="btn btn-primary btn-sm" id="btn-people-cluster">Cluster Active Scan</button>
           <button type="button" class="btn btn-secondary btn-sm" id="btn-people-reverse-face" title="Find all photos matching a face from any reference photo">Find Person by Photo&hellip;</button>
           <button type="button" class="btn btn-secondary btn-sm" id="btn-people-rebuild-protos" title="Rebuild 3–5 multi-prototype sub-centroids per named person (angles, glasses, lighting, age)">Rebuild Face Models</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-people-rematch-unnamed" title="Re-match all unnamed face clusters against your trained named people without re-scanning photos">Re-Match Unnamed</button>
           <button type="button" class="btn btn-danger-soft btn-sm" id="btn-people-clear-all">Clear All People Data</button>
         </div>
         <button type="button" class="btn btn-secondary btn-sm" id="btn-people-close">Close</button>
@@ -1652,7 +1711,7 @@
     </div>
   </div>
 
-  <!-- Document Deduplication (OCR) Modal (v9.13.0) -->
+  <!-- Document Deduplication (OCR) Modal (v9.14.4) -->
   <div class="modal-backdrop hidden" id="ocr-doc-modal" role="dialog" aria-modal="true" aria-labelledby="ocr-doc-modal-title">
     <div class="modal-card modal-card-wide">
       <div class="modal-header-row">
@@ -1671,7 +1730,7 @@
     </div>
   </div>
 
-  <!-- Library Video Player & Frame Grab Modal (v9.13.0) -->
+  <!-- Library Video Player & Frame Grab Modal (v9.14.4) -->
   <div class="modal-backdrop hidden" id="lib-video-modal" role="dialog" aria-modal="true" aria-labelledby="lib-video-modal-title">
     <div class="modal-card modal-card-wide">
       <div class="modal-header-row">
@@ -2127,6 +2186,97 @@
       <div class="modal-actions">
         <button type="button" class="btn btn-ghost btn-sm" id="btn-gallery-export-cancel">Cancel</button>
         <button type="button" class="btn btn-primary btn-sm" id="btn-gallery-export-run">Export HTML Gallery</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Import from SD Card Modal -->
+  <div class="modal-backdrop hidden" id="card-ingest-modal" role="dialog" aria-modal="true" aria-labelledby="card-ingest-modal-title">
+    <div class="modal-card modal-card-ingest">
+      <div class="modal-header-row">
+        <div class="ingest-title-wrap">
+          <h3 class="modal-title" id="card-ingest-modal-title">Import from SD Card</h3>
+          <span class="ingest-readonly-badge" title="GlassBox Photo never modifies, moves, or deletes files on your SD card">Read-Only on Card</span>
+        </div>
+        <button type="button" class="icon-btn icon-btn-sm" id="btn-ingest-close-x" title="Close (Esc)" aria-label="Close">&times;</button>
+      </div>
+      <p class="modal-subtitle">Safely copy new photos and videos into dated folders with instant xxHash64 duplicate skipping.</p>
+
+      <div class="ingest-drives-row hidden" id="ingest-drives-row">
+        <span class="field-label">Detected Camera / SD Cards</span>
+        <div class="ingest-drive-chips" id="ingest-drive-chips"></div>
+      </div>
+
+      <div class="ingest-form">
+        <div class="ingest-field">
+          <label class="field-label" for="input-ingest-source">Source Folder (SD Card / DCIM)</label>
+          <div class="ingest-path-row">
+            <input type="text" class="input-text" id="input-ingest-source" placeholder="e.g. E:\DCIM or camera card folder..." autocomplete="off" spellcheck="false" />
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-ingest-browse-source">Browse&hellip;</button>
+          </div>
+        </div>
+
+        <div class="ingest-field">
+          <label class="field-label" for="input-ingest-dest">Destination Root Folder</label>
+          <div class="ingest-path-row">
+            <input type="text" class="input-text" id="input-ingest-dest" placeholder="e.g. D:\Photos\Archive" autocomplete="off" spellcheck="false" />
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-ingest-browse-dest">Browse&hellip;</button>
+          </div>
+        </div>
+
+        <div class="ingest-two-col">
+          <div class="ingest-field">
+            <label class="field-label" for="input-ingest-event">Event / Shoot Name</label>
+            <input type="text" class="input-text" id="input-ingest-event" placeholder="e.g. Alps_Hike or Wedding_Miller (optional)" maxlength="120" autocomplete="off" />
+          </div>
+          <div class="ingest-field">
+            <label class="field-label" for="select-ingest-pattern">Date Folder Pattern</label>
+            <select class="input-select" id="select-ingest-pattern">
+              <option value="{YYYY}/{YYYY}-{MM}-{DD}_{Event}" selected>YYYY / YYYY-MM-DD_Event</option>
+              <option value="{YYYY}/{MM}/{YYYY}-{MM}-{DD}">YYYY / MM / YYYY-MM-DD</option>
+              <option value="{YYYY}-{MM}-{DD}_{Event}">YYYY-MM-DD_Event</option>
+              <option value="{Event}">Event Folder Only</option>
+              <option value="">Flat (Destination Root)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="ingest-options-row">
+          <label class="settings-toggle-row" for="chk-ingest-skip-dups">
+            <input type="checkbox" id="chk-ingest-skip-dups" class="file-checkbox" checked />
+            <span>Skip already imported duplicates (xxHash64)</span>
+          </label>
+          <label class="settings-toggle-row" for="chk-ingest-videos">
+            <input type="checkbox" id="chk-ingest-videos" class="file-checkbox" checked />
+            <span>Include videos</span>
+          </label>
+          <label class="settings-toggle-row" for="chk-ingest-auto-index">
+            <input type="checkbox" id="chk-ingest-auto-index" class="file-checkbox" checked />
+            <span>Auto-index into Library</span>
+          </label>
+        </div>
+
+        <div class="ingest-preview-box hidden" id="ingest-preview-box" aria-live="polite">
+          <div class="ingest-preview-summary" id="ingest-preview-summary"></div>
+          <div class="ingest-preview-list" id="ingest-preview-list"></div>
+        </div>
+
+        <div class="ingest-progress-wrap hidden" id="ingest-progress-wrap" role="status" aria-live="polite">
+          <div class="ingest-progress-label" id="ingest-progress-label">Preparing import&hellip;</div>
+          <div class="ingest-progress-track">
+            <div class="ingest-progress-fill" id="ingest-progress-fill"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-actions ingest-modal-actions">
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-ingest-preview" disabled>Preview</button>
+        <div class="ingest-modal-actions-right">
+          <button type="button" class="btn btn-danger btn-sm hidden" id="btn-ingest-cancel">Cancel Import</button>
+          <button type="button" class="btn btn-primary btn-sm hidden" id="btn-ingest-open-shoot">Open Imported Shoot</button>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-ingest-start" disabled>Start Import</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-ingest-close">Close</button>
+        </div>
       </div>
     </div>
   </div>

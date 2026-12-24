@@ -1,4 +1,4 @@
-# DupFinder Pro v9.8.1 Development, Test & Build Dependencies
+# GlassBox Photo v9.14.4 Development, Test & Build Dependencies
 -r requirements.txt
 
 pytest>=8.0.0

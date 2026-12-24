@@ -52,6 +52,7 @@ export class ReviewOverlay {
     this.showFaceOverlay = false;
     this.showInfoPanel = false;
     this.previewRev = 0;
+    this.rawPreviewHeld = false;
     this._exifCache = new Map();
     this.isOneToOne = false;
     this.eyeJumpIdx = 0;
@@ -65,6 +66,75 @@ export class ReviewOverlay {
     };
 
     this._onKeyDown = this._handleKeyDown.bind(this);
+    this._onKeyUp = this._handleKeyUp.bind(this);
+    this._onWindowBlur = this._handleWindowBlur.bind(this);
+    this._onContextMenu = this._handleContextMenu.bind(this);
+    this.overlayEl?.addEventListener("contextmenu", this._onContextMenu);
+  }
+
+  _handleContextMenu(e) {
+    if (!this.isOpen || typeof this.callbacks?.onContextMenu !== "function") return;
+    if (e.target?.closest("input, textarea, select")) return;
+
+    let targetMeta = null;
+    const filmItem = e.target?.closest(".rev-film-item[data-film-idx]");
+    if (filmItem) {
+      const idx = Number(filmItem.dataset.filmIdx);
+      const metas = this._getCurrentSet()?.metas || [];
+      if (Number.isInteger(idx) && idx >= 0 && idx < metas.length) {
+        targetMeta = metas[idx];
+      }
+    } else if (e.target?.closest('.rev-pane-b, [data-review-role="B"]')) {
+      targetMeta = this.metaB || this.metaA;
+    } else if (e.target?.closest(".rev-pane-a, .rev-stage-wrap, .rev-wipe-wrap")) {
+      targetMeta = this.metaA;
+    }
+
+    if (!targetMeta?.path) return;
+    e.preventDefault();
+    e.stopPropagation();
+    this.callbacks.onContextMenu(e.clientX, e.clientY, targetMeta.path, targetMeta);
+  }
+
+  _buildImageUrl(path, raw = false) {
+    if (!path) return "";
+    const base = `/api/image?path=${encodeURIComponent(path)}&max_dim=1600${raw ? "&raw_preview=1" : ""}`;
+    return this._withPreviewRev(base);
+  }
+
+  setRawPreviewHeld(active) {
+    const next = Boolean(active && this.isOpen);
+    this.rawPreviewHeld = next;
+    const pill = this.overlayEl?.querySelector("#single-photo-raw-pill");
+    pill?.classList.toggle("hidden", !next);
+    const btn = this.overlayEl?.querySelector("#rev-btn-raw-hold");
+    btn?.classList.toggle("active", next);
+    btn?.setAttribute("aria-pressed", String(next));
+    if (this.metaA?.path) {
+      const urlA = this._buildImageUrl(this.metaA.path, next);
+      this.overlayEl?.querySelectorAll('img[data-review-role="A"]').forEach((img) => {
+        if (img.getAttribute("src") !== urlA) img.src = urlA;
+      });
+    }
+    if (this.metaB?.path && !this._isSingleImageMode()) {
+      const urlB = this._buildImageUrl(this.metaB.path, next);
+      this.overlayEl?.querySelectorAll('img[data-review-role="B"]').forEach((img) => {
+        if (img.getAttribute("src") !== urlB) img.src = urlB;
+      });
+    }
+  }
+
+  _handleKeyUp(e) {
+    if (!this.isOpen) return;
+    if ((e.key === "\\" || e.code === "Backslash") && this.rawPreviewHeld) {
+      this.setRawPreviewHeld(false);
+    }
+  }
+
+  _handleWindowBlur() {
+    if (this.rawPreviewHeld) {
+      this.setRawPreviewHeld(false);
+    }
   }
 
   setPreviewRev(rev) {
@@ -120,12 +190,15 @@ export class ReviewOverlay {
     this._resetCompForCurrentSet(initialCompare);
     this.overlayEl.classList.remove("hidden");
     document.addEventListener("keydown", this._onKeyDown, true);
+    document.addEventListener("keyup", this._onKeyUp, true);
+    window.addEventListener("blur", this._onWindowBlur);
     this.render();
   }
 
   close() {
     if (!this.isOpen) return;
     this.isOpen = false;
+    this.rawPreviewHeld = false;
     this.singleImageMode = false;
     this.initialFocusedPath = null;
     this.metaA = null;
@@ -154,6 +227,8 @@ export class ReviewOverlay {
       </div>
     `;
     document.removeEventListener("keydown", this._onKeyDown, true);
+    document.removeEventListener("keyup", this._onKeyUp, true);
+    window.removeEventListener("blur", this._onWindowBlur);
     this.callbacks.onClose?.();
   }
 
@@ -1001,8 +1076,21 @@ export class ReviewOverlay {
       return;
     }
     const key = e.key;
+    if ((key === "\\" || e.code === "Backslash") && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!e.repeat) this.setRawPreviewHeld(true);
+      return;
+    }
     const isSingle = this._isSingleImageMode();
     if (key === "Escape") {
+      const ctxMenu = document.getElementById("context-menu");
+      if (ctxMenu && !ctxMenu.classList.contains("hidden")) {
+        e.preventDefault();
+        e.stopPropagation();
+        ctxMenu.classList.add("hidden");
+        return;
+      }
       e.preventDefault();
       e.stopPropagation();
       this.close();
@@ -1180,8 +1268,8 @@ export class ReviewOverlay {
       : (isSingle ? "Mark photos with X first to Trash/Vault" : "All files in this set are protected");
     const actionBtnCls = isVaultMode ? "btn-primary" : "btn-danger";
 
-    const leftUrl = this._withPreviewRev(`/api/image?path=${encodeURIComponent(leftMeta.path)}&max_dim=1600`);
-    const rightUrl = this._withPreviewRev(`/api/image?path=${encodeURIComponent(rightMeta.path)}&max_dim=1600`);
+    const leftUrl = this._buildImageUrl(leftMeta.path, this.rawPreviewHeld);
+    const rightUrl = this._buildImageUrl(rightMeta.path, this.rawPreviewHeld);
 
     const leftQ = typeof leftMeta.quality_score === "number" ? ` · Q${Math.round(leftMeta.quality_score)}` : "";
     const rightQ = typeof rightMeta.quality_score === "number" ? ` · Q${Math.round(rightMeta.quality_score)}` : "";
@@ -1215,6 +1303,7 @@ export class ReviewOverlay {
             </div>
             <div class="rev-img-stage">
               <img class="zoomable-img" data-review-role="A" src="${leftUrl}" alt="${escapeHtml(leftMeta.name)}" />
+              <span class="raw-preview-pill ${this.rawPreviewHeld ? "" : "hidden"}" id="single-photo-raw-pill" aria-live="polite">ORIGINAL / RAW</span>
               <canvas class="face-overlay zoomable-img ${faceOverlayVisible ? "" : "hidden"}" data-face-role="A" aria-hidden="true"></canvas>
             </div>
             <div class="rev-pane-foot" title="${escapeHtml(leftMeta.path)}">${escapeHtml(leftMeta.path)}</div>
@@ -1224,6 +1313,7 @@ export class ReviewOverlay {
     } else if (this.mode === "wipe") {
       stageHtml = `
         <div class="rev-wipe-stage" id="rev-wipe-stage">
+          <span class="raw-preview-pill ${this.rawPreviewHeld ? "" : "hidden"}" id="single-photo-raw-pill" aria-live="polite">ORIGINAL / RAW</span>
           <div class="wipe-layer">
             <img class="zoomable-img" data-review-role="B" src="${rightUrl}" alt="${escapeHtml(rightMeta.name)}" />
             <canvas class="face-overlay zoomable-img ${faceOverlayVisible ? "" : "hidden"}" data-face-role="B" aria-hidden="true"></canvas>
@@ -1261,6 +1351,7 @@ export class ReviewOverlay {
             </div>
             <div class="rev-img-stage">
               <img class="zoomable-img" data-review-role="A" src="${leftUrl}" alt="${escapeHtml(leftMeta.name)}" />
+              <span class="raw-preview-pill ${this.rawPreviewHeld ? "" : "hidden"}" id="single-photo-raw-pill" aria-live="polite">ORIGINAL / RAW</span>
               <canvas class="face-overlay zoomable-img ${faceOverlayVisible ? "" : "hidden"}" data-face-role="A" aria-hidden="true"></canvas>
             </div>
             <div class="rev-pane-foot" title="${escapeHtml(leftMeta.path)}">${escapeHtml(leftMeta.path)}</div>
@@ -1430,6 +1521,7 @@ export class ReviewOverlay {
             <button class="btn btn-ghost btn-xs ${hasFaces && this.isOneToOne ? "active" : ""}" id="btn-review-eye-jump" type="button" aria-pressed="${hasFaces && this.isOneToOne ? "true" : "false"}" ${hasFaces ? "" : "disabled"} title="Jump to 1:1 Eye Focus (E) — click again to cycle faces">Eye 1:1</button>
             <button class="btn btn-ghost btn-xs ${faceOverlayVisible ? "active" : ""}" id="btn-review-face-overlay" type="button" aria-pressed="${faceOverlayVisible ? "true" : "false"}" ${hasFaces ? "" : "disabled"} title="Toggle Face &amp; Eye overlay">Faces</button>
             <button class="btn btn-ghost btn-xs ${this.showInfoPanel ? "active" : ""}" id="btn-review-info-panel" type="button" aria-pressed="${this.showInfoPanel ? "true" : "false"}" title="Toggle Histogram &amp; EXIF Info Panel (H)">Info &middot; Hist</button>
+            <button class="btn btn-ghost btn-xs btn-raw-hold ${this.rawPreviewHeld ? "active" : ""}" id="rev-btn-raw-hold" type="button" aria-pressed="${this.rawPreviewHeld ? "true" : "false"}" title="Hold \ (or press &amp; hold) to compare Original / RAW vs. Edited preview">&#92; Original</button>
           </div>
           <button class="btn btn-secondary btn-sm" id="rev-close-btn">Esc &middot; Close</button>
         </div>
@@ -1499,6 +1591,39 @@ export class ReviewOverlay {
       if ("rating" in patch) meta.xmp_rating = prevRating;
       if ("label" in patch) meta.xmp_label = prevLabel;
       if (this.isOpen) this.render();
+    }
+  }
+
+  updatePhotoPeople(path, peopleList) {
+    const raw = String(path || "").trim();
+    if (!raw) return;
+    const norm = raw.toLowerCase();
+    const nextPeople = Array.isArray(peopleList) ? peopleList : [];
+    const matchesPath = (m) => {
+      const mp = String(m?.path || "").trim();
+      return Boolean(mp) && (mp === raw || mp.toLowerCase() === norm);
+    };
+    let visibleHit = false;
+    if (Array.isArray(this.sets)) {
+      for (const dupSet of this.sets) {
+        if (!Array.isArray(dupSet?.metas)) continue;
+        for (const m of dupSet.metas) {
+          if (matchesPath(m)) {
+            m.people = nextPeople;
+          }
+        }
+      }
+    }
+    if (matchesPath(this.metaA)) {
+      this.metaA.people = nextPeople;
+      visibleHit = true;
+    }
+    if (matchesPath(this.metaB)) {
+      this.metaB.people = nextPeople;
+      visibleHit = true;
+    }
+    if (this.isOpen && visibleHit) {
+      this.render();
     }
   }
 
@@ -1602,6 +1727,18 @@ export class ReviewOverlay {
   }
 
   _wireOverlayEvents() {
+    const rawHoldBtn = this.overlayEl.querySelector("#rev-btn-raw-hold");
+    if (rawHoldBtn) {
+      rawHoldBtn.addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        this.setRawPreviewHeld(true);
+      });
+      ["pointerup", "pointerleave", "pointercancel"].forEach((evName) => {
+        rawHoldBtn.addEventListener(evName, () => {
+          if (this.rawPreviewHeld) this.setRawPreviewHeld(false);
+        });
+      });
+    }
     this.overlayEl.querySelectorAll("[data-rev-xmp-target]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const next = btn.dataset.revXmpTarget === "B" ? "B" : "A";

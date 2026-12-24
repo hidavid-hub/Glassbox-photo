@@ -4141,7 +4141,14 @@ class TestWebApiV830Features:
         lr_resp = r_lr.json()
         assert lr_resp["ok"] is True
         assert lr_resp["provider"] == "lightroom"
-        assert lr_resp["counts"] == {"picks": 1, "rejects": 1, "groups": 1, "tags": 1}
+        assert lr_resp["counts"] == {
+            "picks": 1,
+            "rejects": 1,
+            "groups": 1,
+            "tags": 1,
+            "ratings": 0,
+            "color_labels": 2,
+        }
         assert lr_resp["picks"] == 1
         assert lr_resp["rejects"] == 1
         assert lr_resp["groups"] == 1
@@ -4206,7 +4213,14 @@ class TestWebApiV830Features:
         dt_resp = r_dt.json()
         assert dt_resp["ok"] is True
         assert dt_resp["provider"] == "darktable"
-        assert dt_resp["counts"] == {"picks": 1, "rejects": 2, "groups": 1, "tags": 2}
+        assert dt_resp["counts"] == {
+            "picks": 1,
+            "rejects": 2,
+            "groups": 1,
+            "tags": 2,
+            "ratings": 0,
+            "color_labels": 3,
+        }
         assert dt_resp["picks"] == 1
         assert dt_resp["rejects"] == 2
         assert dt_resp["groups"] == 1
@@ -4628,9 +4642,10 @@ class TestWebApiV880MemoryAndCleanup:
         client, _ = isolated_api_client
         ctx = client.app.state.ctx
 
-        # Default v8.8.0 memory limits
-        assert ctx.thumbnail_loader.max_cache_items == 64
+        # Default v9.13.2 memory limits (ThumbnailLoader PIL cache disabled to eliminate double RAM caching alongside 24 MB thumb + 16 MB preview JPEG caches)
+        assert ctx.thumbnail_loader.max_cache_items == 0
         assert ctx._thumb_bytes_max_bytes == 24 * 1024 * 1024
+        assert ctx._preview_bytes_max_bytes == 16 * 1024 * 1024
 
         # Patch byte cap to 1024 bytes to deterministically test LRU eviction
         monkeypatch.setattr(ctx, "_thumb_bytes_max_bytes", 1024)

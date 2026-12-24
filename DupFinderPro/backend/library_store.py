@@ -58,6 +58,7 @@ SMART_QUERY_ALLOWED_KEYS: frozenset[str] = frozenset(
         "xmp_label",
         "edited_only",
         "survey_mark",
+        "catalog_status",
         "lat_min",
         "lat_max",
         "lon_min",
@@ -101,6 +102,12 @@ def sanitize_smart_query(query: Any) -> dict[str, Any]:
                     clean[k] = v.strip().lower() in ("1", "true", "yes")
                 else:
                     clean[k] = bool(v)
+            elif k == "survey_mark":
+                sm = str(v).strip().lower()
+                if sm == "reject":
+                    sm = "loser"
+                if sm in ("winner", "loser", "unmarked"):
+                    clean[k] = sm
             else:
                 s = str(v).strip()[:200]
                 if s:
@@ -414,6 +421,7 @@ class LibraryStore:
                     xmp_label TEXT NOT NULL DEFAULT '',
                     xmp_title TEXT NOT NULL DEFAULT '',
                     xmp_description TEXT NOT NULL DEFAULT '',
+                    xmp_mtime REAL NOT NULL DEFAULT 0.0,
                     people_names TEXT NOT NULL DEFAULT '[]',
                     ocr_text TEXT NOT NULL DEFAULT '',
                     is_offline INTEGER NOT NULL DEFAULT 0,
@@ -465,6 +473,11 @@ class LibraryStore:
                     updated_at REAL NOT NULL DEFAULT 0.0
                 );
                 CREATE INDEX IF NOT EXISTS idx_survey_marks_mark ON survey_marks(mark, canonical_path COLLATE NOCASE);
+                CREATE INDEX IF NOT EXISTS idx_survey_marks_path_nocase ON survey_marks(canonical_path COLLATE NOCASE);
+                CREATE TABLE IF NOT EXISTS stack_exclusions (
+                    canonical_path TEXT PRIMARY KEY COLLATE NOCASE,
+                    created_at REAL NOT NULL
+                );
                 """
             )
             # Safe schema migration for existing library.db instances created before v9.2.0 / v9.4.0 / v9.5.0
@@ -498,6 +511,8 @@ class LibraryStore:
                 conn.execute("ALTER TABLE media_items ADD COLUMN exposure_time_sec REAL")
             if "has_develop_edits" not in cols:
                 conn.execute("ALTER TABLE media_items ADD COLUMN has_develop_edits INTEGER NOT NULL DEFAULT 0")
+            if "xmp_mtime" not in cols:
+                conn.execute("ALTER TABLE media_items ADD COLUMN xmp_mtime REAL NOT NULL DEFAULT 0.0")
             # Create indexes on migrated v9.5.0 / v9.6.0 columns after ALTER TABLE guarantees their existence
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_media_rating_label ON media_items(xmp_rating, xmp_label)"
@@ -608,6 +623,7 @@ class LibraryStore:
             "xmp_label": str(row["xmp_label"] or ""),
             "xmp_title": str(row["xmp_title"] or ""),
             "xmp_description": str(row["xmp_description"] or ""),
+            "xmp_mtime": float(row["xmp_mtime"] or 0.0) if "xmp_mtime" in row.keys() else 0.0,
             "people_names": cls._parse_json_list(row["people_names"]),
             "ocr_text": str(row["ocr_text"] or ""),
             "has_develop_edits": bool(row["has_develop_edits"]) if "has_develop_edits" in row.keys() else False,
@@ -878,11 +894,28 @@ class LibraryStore:
                 for r in rows
             }
 
+    def get_existing_sync_signatures(self, root_id: int) -> dict[str, tuple[float, int, float]]:
+        with self._lock, self._connect() as conn:
+            rows = conn.execute(
+                "SELECT canonical_path, mtime, size, xmp_mtime FROM media_items WHERE root_id = ?",
+                (int(root_id),),
+            ).fetchall()
+            return {
+                str(r["canonical_path"]): (
+                    float(r["mtime"]),
+                    int(r["size"]),
+                    float(r["xmp_mtime"] or 0.0),
+                )
+                for r in rows
+            }
+
     def upsert_items(self, items: list[dict[str, Any]]) -> int:
         if not items:
             return 0
         now = time.time()
-        params: list[tuple[Any, ...]] = []
+        params_preserve: list[tuple[Any, ...]] = []
+        params_xmp_mtime_explicit: list[tuple[Any, ...]] = []
+        params_xmp_synced: list[tuple[Any, ...]] = []
         ocr_updates: list[tuple[str, str]] = []
         for it in items:
             cpath = _canonical_path(str(it.get("canonical_path") or it.get("path") or ""))
@@ -895,120 +928,177 @@ class LibraryStore:
             ocr_text = str(it.get("ocr_text") or "").strip()
             if "ocr_text" in it:
                 ocr_updates.append((cpath, ocr_text))
-            params.append(
-                (
-                    cpath,
-                    int(it["root_id"]),
-                    str(it.get("filename") or os.path.basename(cpath)),
-                    str(it.get("ext") or os.path.splitext(cpath)[1].lower()),
-                    str(it.get("media_type") or "image"),
-                    float(it.get("mtime") or 0.0),
-                    int(it.get("size") or 0),
-                    int(it.get("width") or 0),
-                    int(it.get("height") or 0),
-                    float(it["exif_ts"]) if it.get("exif_ts") is not None else None,
-                    int(it["year"]) if it.get("year") is not None else None,
-                    int(it["month"]) if it.get("month") is not None else None,
-                    str(it.get("camera") or ""),
-                    str(it.get("lens") or ""),
-                    float(it["focal_35mm"]) if it.get("focal_35mm") is not None else None,
-                    float(it["aperture"]) if it.get("aperture") is not None else None,
-                    float(it["exposure_time_sec"]) if it.get("exposure_time_sec") is not None else None,
-                    int(it["iso"]) if it.get("iso") is not None else None,
-                    float(it["lat"]) if it.get("lat") is not None else None,
-                    float(it["lon"]) if it.get("lon") is not None else None,
-                    str(it.get("place_tag") or ""),
-                    float(it["sharpness"]) if it.get("sharpness") is not None else None,
-                    float(it["quality_score"]) if it.get("quality_score") is not None else None,
-                    float(it["aesthetic_score"]) if it.get("aesthetic_score") is not None else None,
-                    str(it.get("exposure_status") or ""),
-                    float(it["horizon_tilt"]) if it.get("horizon_tilt") is not None else None,
-                    1 if it.get("is_blink") else 0,
-                    1 if it.get("any_smile") else 0,
-                    1 if it.get("any_eye_contact") else 0,
-                    1 if it.get("any_talking") else 0,
-                    str(it.get("clutter_type") or ""),
-                    xmp_json,
-                    int(it["xmp_rating"]) if it.get("xmp_rating") is not None else None,
-                    str(it.get("xmp_label") or ""),
-                    str(it.get("xmp_title") or ""),
-                    str(it.get("xmp_description") or ""),
-                    ppl_json,
-                    ocr_text,
-                    1 if it.get("has_develop_edits") else 0,
-                    1 if it.get("is_offline") else 0,
-                    float(it.get("updated_at") or now),
-                )
+            row_tuple = (
+                cpath,
+                int(it["root_id"]),
+                str(it.get("filename") or os.path.basename(cpath)),
+                str(it.get("ext") or os.path.splitext(cpath)[1].lower()),
+                str(it.get("media_type") or "image"),
+                float(it.get("mtime") or 0.0),
+                int(it.get("size") or 0),
+                int(it.get("width") or 0),
+                int(it.get("height") or 0),
+                float(it["exif_ts"]) if it.get("exif_ts") is not None else None,
+                int(it["year"]) if it.get("year") is not None else None,
+                int(it["month"]) if it.get("month") is not None else None,
+                str(it.get("camera") or ""),
+                str(it.get("lens") or ""),
+                float(it["focal_35mm"]) if it.get("focal_35mm") is not None else None,
+                float(it["aperture"]) if it.get("aperture") is not None else None,
+                float(it["exposure_time_sec"]) if it.get("exposure_time_sec") is not None else None,
+                int(it["iso"]) if it.get("iso") is not None else None,
+                float(it["lat"]) if it.get("lat") is not None else None,
+                float(it["lon"]) if it.get("lon") is not None else None,
+                str(it.get("place_tag") or ""),
+                float(it["sharpness"]) if it.get("sharpness") is not None else None,
+                float(it["quality_score"]) if it.get("quality_score") is not None else None,
+                float(it["aesthetic_score"]) if it.get("aesthetic_score") is not None else None,
+                str(it.get("exposure_status") or ""),
+                float(it["horizon_tilt"]) if it.get("horizon_tilt") is not None else None,
+                1 if it.get("is_blink") else 0,
+                1 if it.get("any_smile") else 0,
+                1 if it.get("any_eye_contact") else 0,
+                1 if it.get("any_talking") else 0,
+                str(it.get("clutter_type") or ""),
+                xmp_json,
+                int(it["xmp_rating"]) if it.get("xmp_rating") is not None else None,
+                str(it.get("xmp_label") or ""),
+                str(it.get("xmp_title") or ""),
+                str(it.get("xmp_description") or ""),
+                float(it.get("xmp_mtime") or 0.0),
+                ppl_json,
+                ocr_text,
+                1 if it.get("has_develop_edits") else 0,
+                1 if it.get("is_offline") else 0,
+                float(it.get("updated_at") or now),
             )
-        if not params:
+            if it.get("xmp_synced"):
+                params_xmp_synced.append(row_tuple)
+            elif "xmp_mtime" in it:
+                params_xmp_mtime_explicit.append(row_tuple)
+            else:
+                params_preserve.append(row_tuple)
+
+        total_count = len(params_preserve) + len(params_xmp_mtime_explicit) + len(params_xmp_synced)
+        if total_count == 0:
             return 0
 
-        with self._lock, self._connect() as conn:
-            conn.executemany(
-                """
-                INSERT INTO media_items (
-                    canonical_path, root_id, filename, ext, media_type,
-                    mtime, size, width, height, exif_ts, year, month,
-                    camera, lens, focal_35mm, aperture, exposure_time_sec, iso,
-                    lat, lon, place_tag,
-                    sharpness, quality_score, aesthetic_score, exposure_status, horizon_tilt,
-                    is_blink, any_smile, any_eye_contact, any_talking, clutter_type,
-                    xmp_tags, xmp_rating, xmp_label, xmp_title, xmp_description,
-                    people_names, ocr_text, has_develop_edits, is_offline, updated_at
-                ) VALUES (
-                    ?, ?, ?, ?, ?,
-                    ?, ?, ?, ?, ?, ?, ?,
-                    ?, ?, ?, ?, ?, ?,
-                    ?, ?, ?,
-                    ?, ?, ?, ?, ?,
-                    ?, ?, ?, ?, ?,
-                    ?, ?, ?, ?, ?,
-                    ?, ?, ?, ?, ?
-                )
-                ON CONFLICT(canonical_path) DO UPDATE SET
-                    root_id = excluded.root_id,
-                    filename = excluded.filename,
-                    ext = excluded.ext,
-                    media_type = excluded.media_type,
-                    mtime = excluded.mtime,
-                    size = excluded.size,
-                    width = excluded.width,
-                    height = excluded.height,
-                    exif_ts = excluded.exif_ts,
-                    year = excluded.year,
-                    month = excluded.month,
-                    camera = excluded.camera,
-                    lens = excluded.lens,
-                    focal_35mm = excluded.focal_35mm,
-                    aperture = excluded.aperture,
-                    exposure_time_sec = COALESCE(excluded.exposure_time_sec, media_items.exposure_time_sec),
-                    iso = excluded.iso,
-                    lat = excluded.lat,
-                    lon = excluded.lon,
-                    place_tag = excluded.place_tag,
-                    sharpness = excluded.sharpness,
-                    quality_score = excluded.quality_score,
-                    aesthetic_score = COALESCE(excluded.aesthetic_score, media_items.aesthetic_score),
-                    exposure_status = excluded.exposure_status,
-                    horizon_tilt = excluded.horizon_tilt,
-                    is_blink = excluded.is_blink,
-                    any_smile = excluded.any_smile,
-                    any_eye_contact = excluded.any_eye_contact,
-                    any_talking = excluded.any_talking,
-                    clutter_type = excluded.clutter_type,
-                    xmp_tags = excluded.xmp_tags,
-                    xmp_rating = COALESCE(excluded.xmp_rating, media_items.xmp_rating),
-                    xmp_label = CASE WHEN excluded.xmp_label != '' THEN excluded.xmp_label ELSE media_items.xmp_label END,
-                    xmp_title = CASE WHEN excluded.xmp_title != '' THEN excluded.xmp_title ELSE media_items.xmp_title END,
-                    xmp_description = CASE WHEN excluded.xmp_description != '' THEN excluded.xmp_description ELSE media_items.xmp_description END,
-                    people_names = excluded.people_names,
-                    ocr_text = CASE WHEN excluded.ocr_text != '' THEN excluded.ocr_text ELSE media_items.ocr_text END,
-                    has_develop_edits = excluded.has_develop_edits,
-                    is_offline = excluded.is_offline,
-                    updated_at = excluded.updated_at
-                """,
-                params,
+        insert_head = """
+            INSERT INTO media_items (
+                canonical_path, root_id, filename, ext, media_type,
+                mtime, size, width, height, exif_ts, year, month,
+                camera, lens, focal_35mm, aperture, exposure_time_sec, iso,
+                lat, lon, place_tag,
+                sharpness, quality_score, aesthetic_score, exposure_status, horizon_tilt,
+                is_blink, any_smile, any_eye_contact, any_talking, clutter_type,
+                xmp_tags, xmp_rating, xmp_label, xmp_title, xmp_description, xmp_mtime,
+                people_names, ocr_text, has_develop_edits, is_offline, updated_at
+            ) VALUES (
+                ?, ?, ?, ?, ?,
+                ?, ?, ?, ?, ?, ?, ?,
+                ?, ?, ?, ?, ?, ?,
+                ?, ?, ?,
+                ?, ?, ?, ?, ?,
+                ?, ?, ?, ?, ?,
+                ?, ?, ?, ?, ?, ?,
+                ?, ?, ?, ?, ?
             )
+            ON CONFLICT(canonical_path) DO UPDATE SET
+                root_id = excluded.root_id,
+                filename = excluded.filename,
+                ext = excluded.ext,
+                media_type = excluded.media_type,
+                mtime = excluded.mtime,
+                size = excluded.size,
+                width = excluded.width,
+                height = excluded.height,
+                exif_ts = excluded.exif_ts,
+                year = excluded.year,
+                month = excluded.month,
+                camera = excluded.camera,
+                lens = excluded.lens,
+                focal_35mm = excluded.focal_35mm,
+                aperture = excluded.aperture,
+                exposure_time_sec = COALESCE(excluded.exposure_time_sec, media_items.exposure_time_sec),
+                iso = excluded.iso,
+                lat = excluded.lat,
+                lon = excluded.lon,
+                place_tag = excluded.place_tag,
+                sharpness = excluded.sharpness,
+                quality_score = excluded.quality_score,
+                aesthetic_score = COALESCE(excluded.aesthetic_score, media_items.aesthetic_score),
+                exposure_status = excluded.exposure_status,
+                horizon_tilt = excluded.horizon_tilt,
+                is_blink = excluded.is_blink,
+                any_smile = excluded.any_smile,
+                any_eye_contact = excluded.any_eye_contact,
+                any_talking = excluded.any_talking,
+                clutter_type = excluded.clutter_type,
+                xmp_tags = excluded.xmp_tags,
+        """
+        tail_common = """
+                people_names = excluded.people_names,
+                ocr_text = CASE WHEN excluded.ocr_text != '' THEN excluded.ocr_text ELSE media_items.ocr_text END,
+                has_develop_edits = excluded.has_develop_edits,
+                is_offline = excluded.is_offline,
+                updated_at = excluded.updated_at
+        """
+
+        with self._lock, self._connect() as conn:
+            if params_preserve:
+                conn.executemany(
+                    insert_head
+                    + """
+                xmp_rating = COALESCE(excluded.xmp_rating, media_items.xmp_rating),
+                xmp_label = CASE WHEN excluded.xmp_label != '' THEN excluded.xmp_label ELSE media_items.xmp_label END,
+                xmp_title = CASE WHEN excluded.xmp_title != '' THEN excluded.xmp_title ELSE media_items.xmp_title END,
+                xmp_description = CASE WHEN excluded.xmp_description != '' THEN excluded.xmp_description ELSE media_items.xmp_description END,
+                xmp_mtime = media_items.xmp_mtime,
+                    """
+                    + tail_common,
+                    params_preserve,
+                )
+            if params_xmp_mtime_explicit:
+                conn.executemany(
+                    insert_head
+                    + """
+                xmp_rating = COALESCE(excluded.xmp_rating, media_items.xmp_rating),
+                xmp_label = CASE WHEN excluded.xmp_label != '' THEN excluded.xmp_label ELSE media_items.xmp_label END,
+                xmp_title = CASE WHEN excluded.xmp_title != '' THEN excluded.xmp_title ELSE media_items.xmp_title END,
+                xmp_description = CASE WHEN excluded.xmp_description != '' THEN excluded.xmp_description ELSE media_items.xmp_description END,
+                xmp_mtime = excluded.xmp_mtime,
+                    """
+                    + tail_common,
+                    params_xmp_mtime_explicit,
+                )
+            if params_xmp_synced:
+                conn.executemany(
+                    insert_head
+                    + """
+                xmp_rating = CASE
+                    WHEN excluded.xmp_mtime > 0.0 OR media_items.xmp_mtime > 0.0 THEN excluded.xmp_rating
+                    ELSE COALESCE(excluded.xmp_rating, media_items.xmp_rating)
+                END,
+                xmp_label = CASE
+                    WHEN excluded.xmp_mtime > 0.0 OR media_items.xmp_mtime > 0.0 THEN excluded.xmp_label
+                    WHEN excluded.xmp_label != '' THEN excluded.xmp_label
+                    ELSE media_items.xmp_label
+                END,
+                xmp_title = CASE
+                    WHEN excluded.xmp_mtime > 0.0 OR media_items.xmp_mtime > 0.0 THEN excluded.xmp_title
+                    WHEN excluded.xmp_title != '' THEN excluded.xmp_title
+                    ELSE media_items.xmp_title
+                END,
+                xmp_description = CASE
+                    WHEN excluded.xmp_mtime > 0.0 OR media_items.xmp_mtime > 0.0 THEN excluded.xmp_description
+                    WHEN excluded.xmp_description != '' THEN excluded.xmp_description
+                    ELSE media_items.xmp_description
+                END,
+                xmp_mtime = excluded.xmp_mtime,
+                    """
+                    + tail_common,
+                    params_xmp_synced,
+                )
             for cpath, ocr_text in ocr_updates:
                 row = conn.execute(
                     "SELECT id FROM media_items WHERE canonical_path = ?",
@@ -1023,7 +1113,7 @@ class LibraryStore:
                             (mid, ocr_text),
                         )
             self.invalidate_facets_cache()
-        return len(params)
+        return total_count
 
     def upsert_ocr_by_path(self, canonical_path: str, ocr_text: str) -> bool:
         """Updates `ocr_text` and syncs `media_ocr_fts` for an existing Library item."""
@@ -1118,6 +1208,37 @@ class LibraryStore:
                 "SELECT id, canonical_path FROM media_items WHERE is_offline = 0 ORDER BY id ASC"
             ).fetchall()
             return [(int(r["id"]), str(r["canonical_path"])) for r in rows]
+
+    def get_scoped_id_paths(
+        self,
+        root_id: Optional[int] = None,
+        root_ids: Optional[Sequence[int]] = None,
+        include_offline: bool = False,
+    ) -> list[tuple[int, str]]:
+        """Fast `(id, canonical_path)` scan optionally scoped by `root_id`/`root_ids` and `is_offline`."""
+        where: list[str] = []
+        params: list[Any] = []
+        if not include_offline:
+            where.append("is_offline = 0")
+        norm_roots = self._normalize_root_ids(root_id, root_ids)
+        self._append_root_filter(where, params, norm_roots)
+        where_sql = (" WHERE " + " AND ".join(where)) if where else ""
+        with self._lock, self._connect() as conn:
+            rows = conn.execute(
+                f"SELECT id, canonical_path FROM media_items{where_sql} ORDER BY id ASC",  # nosec B608
+                params,
+            ).fetchall()
+            return [(int(r["id"]), str(r["canonical_path"])) for r in rows]
+
+    def get_online_image_id_signatures(self) -> list[tuple[int, str, int, float]]:
+        with self._lock, self._connect() as conn:
+            rows = conn.execute(
+                "SELECT id, canonical_path, size, mtime FROM media_items WHERE is_offline = 0 AND media_type = 'image' ORDER BY id ASC"
+            ).fetchall()
+            return [
+                (int(r["id"]), str(r["canonical_path"]), int(r["size"]), float(r["mtime"]))
+                for r in rows
+            ]
 
     def get_all_online_video_id_paths(self) -> list[tuple[int, str]]:
         with self._lock, self._connect() as conn:
@@ -1358,6 +1479,7 @@ class LibraryStore:
         title: Any = _XMP_FIELD_UNSET,
         description: Any = _XMP_FIELD_UNSET,
         xmp_tags: Any = _XMP_FIELD_UNSET,
+        xmp_mtime: Any = _XMP_FIELD_UNSET,
     ) -> bool:
         """Mirrors XMP rating/label/title/description/tags onto an existing `media_items` row."""
         cpath = _canonical_path(canonical_path)
@@ -1379,25 +1501,74 @@ class LibraryStore:
             clean_tags = [str(t).strip() for t in (xmp_tags or []) if isinstance(t, str) and t.strip()]
             sets.append("xmp_tags = ?")
             params.append(json.dumps(clean_tags, ensure_ascii=False))
+        if xmp_mtime is not _XMP_FIELD_UNSET:
+            sets.append("xmp_mtime = ?")
+            params.append(0.0 if xmp_mtime is None else float(xmp_mtime))
         if not sets:
             return False
         sets.append("updated_at = ?")
         params.append(time.time())
         params.append(cpath)
         set_sql = ", ".join(sets)
-        with self._lock, self._connect() as conn:
-            cur = conn.execute(
-                f"UPDATE media_items SET {set_sql} WHERE canonical_path = ?",  # nosec B608 - fixed column names
-                params,
-            )
-            if cur.rowcount == 0 and os.name == "nt":
-                cur = conn.execute(
-                    f"UPDATE media_items SET {set_sql} WHERE canonical_path = ? COLLATE NOCASE",  # nosec B608 - fixed column names
-                    params,
-                )
-            if cur.rowcount > 0:
-                self.invalidate_facets_cache()
-            return cur.rowcount > 0
+        with self._lock:
+            conn = self._connect()
+            try:
+                with conn:
+                    cur = conn.execute(
+                        f"UPDATE media_items SET {set_sql} WHERE canonical_path = ?",  # nosec B608 - fixed column names
+                        params,
+                    )
+                    if cur.rowcount == 0 and os.name == "nt":
+                        cur = conn.execute(
+                            f"UPDATE media_items SET {set_sql} WHERE canonical_path = ? COLLATE NOCASE",  # nosec B608 - fixed column names
+                            params,
+                        )
+                if cur.rowcount > 0:
+                    self.invalidate_facets_cache()
+                return cur.rowcount > 0
+            finally:
+                conn.close()
+
+    def update_xmp_rating(
+        self,
+        canonical_path: str,
+        rating: Optional[int],
+        xmp_mtime: Optional[float] = None,
+    ) -> bool:
+        """Updates `xmp_rating` (and optional `xmp_mtime`) on an indexed `media_items` row."""
+        return self.upsert_xmp_metadata_by_path(
+            canonical_path,
+            rating=rating,
+            xmp_mtime=_XMP_FIELD_UNSET if xmp_mtime is None else float(xmp_mtime),
+        )
+
+    def update_xmp_label(
+        self,
+        canonical_path: str,
+        label: str,
+        xmp_mtime: Optional[float] = None,
+    ) -> bool:
+        """Updates `xmp_label` (and optional `xmp_mtime`) on an indexed `media_items` row."""
+        return self.upsert_xmp_metadata_by_path(
+            canonical_path,
+            label=label,
+            xmp_mtime=_XMP_FIELD_UNSET if xmp_mtime is None else float(xmp_mtime),
+        )
+
+    def update_xmp_rating_and_label(
+        self,
+        canonical_path: str,
+        rating: Any = _XMP_FIELD_UNSET,
+        label: Any = _XMP_FIELD_UNSET,
+        xmp_mtime: Optional[float] = None,
+    ) -> bool:
+        """Atomically updates `xmp_rating` and/or `xmp_label` on an indexed `media_items` row."""
+        return self.upsert_xmp_metadata_by_path(
+            canonical_path,
+            rating=rating,
+            label=label,
+            xmp_mtime=_XMP_FIELD_UNSET if xmp_mtime is None else float(xmp_mtime),
+        )
 
     @staticmethod
     def _row_to_collection(row: sqlite3.Row, item_count: Optional[int] = None) -> dict[str, Any]:
@@ -1750,10 +1921,15 @@ class LibraryStore:
         cursor: Optional[str] = None,
         vector_scores: Optional[dict[int, float]] = None,
         video_timestamps: Optional[dict[int, float]] = None,
+        allowed_media_ids: Optional[set[int]] = None,
     ) -> dict[str, Any]:
+        if allowed_media_ids is not None and len(allowed_media_ids) == 0:
+            return {"total": 0, "items": [], "next_cursor": None}
+
         where_clauses: list[str] = []
         params: list[Any] = []
 
+        smart_extra_q = ""
         if collection_id is not None:
             col = self.get_collection(int(collection_id))
             if col is None:
@@ -1766,8 +1942,11 @@ class LibraryStore:
                 params.append(int(collection_id))
             elif col["kind"] == "smart":
                 sq = col.get("query") or {}
-                if not skip_smart_q and vector_scores is None and not q and sq.get("q"):
-                    q = str(sq["q"])
+                if not skip_smart_q and vector_scores is None and sq.get("q"):
+                    if not q:
+                        q = str(sq["q"])
+                    elif str(q).strip().lower() != str(sq["q"]).strip().lower():
+                        smart_extra_q = str(sq["q"])
                 if root_id is None and not root_ids and sq.get("root_ids"):
                     root_ids = [int(x) for x in sq["root_ids"]]
                 if root_id is None and not root_ids and sq.get("root_id") is not None:
@@ -1802,14 +1981,29 @@ class LibraryStore:
                     exposure_status = str(sq["exposure_status"])
                 if not media_type and sq.get("media_type"):
                     media_type = str(sq["media_type"])
-                if min_rating is None and sq.get("min_rating") is not None:
-                    min_rating = int(sq["min_rating"])
-                if not xmp_label and sq.get("xmp_label"):
-                    xmp_label = str(sq["xmp_label"])
+                if sq.get("min_rating") is not None:
+                    sq_min_r = int(sq["min_rating"])
+                    min_rating = sq_min_r if min_rating is None else max(int(min_rating), sq_min_r)
+                if sq.get("xmp_label"):
+                    sq_lbl = str(sq["xmp_label"]).strip()
+                    if not xmp_label:
+                        xmp_label = sq_lbl
+                    elif str(xmp_label).strip().lower() != sq_lbl.lower():
+                        return {"total": 0, "items": [], "next_cursor": None}
                 if edited_only is None and sq.get("edited_only") is not None:
                     edited_only = bool(sq["edited_only"])
-                if not survey_mark and sq.get("survey_mark"):
-                    survey_mark = str(sq["survey_mark"])
+                if sq.get("survey_mark"):
+                    sq_sm = str(sq["survey_mark"]).strip().lower()
+                    if sq_sm == "reject":
+                        sq_sm = "loser"
+                    if not survey_mark:
+                        survey_mark = sq_sm
+                    else:
+                        caller_sm = str(survey_mark).strip().lower()
+                        if caller_sm == "reject":
+                            caller_sm = "loser"
+                        if caller_sm != sq_sm:
+                            return {"total": 0, "items": [], "next_cursor": None}
                 if lat_min is None and sq.get("lat_min") is not None:
                     lat_min = float(sq["lat_min"])
                 if lat_max is None and sq.get("lat_max") is not None:
@@ -1843,11 +2037,17 @@ class LibraryStore:
             where_clauses.append("LOWER(xmp_label) = ?")
             params.append(str(xmp_label).strip().lower())
         sm_clean = str(survey_mark or "").strip().lower()
+        if sm_clean == "reject":
+            sm_clean = "loser"
         if sm_clean in ("winner", "loser"):
             where_clauses.append(
-                "canonical_path IN (SELECT canonical_path FROM survey_marks WHERE mark = ?)"
+                "canonical_path COLLATE NOCASE IN (SELECT canonical_path FROM survey_marks WHERE mark = ?)"
             )
             params.append(sm_clean)
+        elif sm_clean == "unmarked":
+            where_clauses.append(
+                "canonical_path COLLATE NOCASE NOT IN (SELECT canonical_path FROM survey_marks)"
+            )
         if focal_min is not None:
             where_clauses.append("focal_35mm IS NOT NULL AND focal_35mm >= ?")
             params.append(float(focal_min))
@@ -1963,8 +2163,10 @@ class LibraryStore:
             where_clauses.append("lon IS NOT NULL AND lon <= ?")
             params.append(float(lon_max))
 
-        q_clean = str(q or "").strip().lower()
-        if q_clean:
+        for raw_text_q in (smart_extra_q, q):
+            q_clean = str(raw_text_q or "").strip().lower()
+            if not q_clean:
+                continue
             if q_clean.startswith(("text:", "ocr:")):
                 fts_term = q_clean.split(":", 1)[1].strip()
                 fts_hits = self.search_ocr_fts(fts_term, limit=500)
@@ -1992,6 +2194,17 @@ class LibraryStore:
             where_clauses.append(f"id IN ({placeholders})")
             params.extend(v_ids)
 
+        use_temp_allowed_ids = False
+        if allowed_media_ids is not None:
+            if len(allowed_media_ids) <= 900:
+                sorted_allowed = sorted(int(mid) for mid in allowed_media_ids)
+                placeholders = ",".join("?" for _ in sorted_allowed)
+                where_clauses.append(f"id IN ({placeholders})")
+                params.extend(sorted_allowed)
+            else:
+                use_temp_allowed_ids = True
+                where_clauses.append("id IN (SELECT mid FROM _tmp_allowed_ids)")
+
         where_sql = (" WHERE " + " AND ".join(where_clauses)) if where_clauses else ""
 
         sort_map = {
@@ -2011,57 +2224,98 @@ class LibraryStore:
         eff_limit = max(1, min(500, int(limit or 100)))
         eff_offset = max(0, int(offset or 0))
 
-        with self._lock, self._connect() as conn:
-            total_row = conn.execute(
-                f"SELECT COUNT(*) AS cnt FROM media_items{where_sql}",  # nosec B608 - parameterized WHERE
-                params,
-            ).fetchone()
-            total = int(total_row["cnt"]) if total_row else 0
-            if total == 0:
-                return {"total": 0, "items": [], "next_cursor": None}
+        with self._lock:
+            conn = self._connect()
+            try:
+                if use_temp_allowed_ids and allowed_media_ids is not None:
+                    conn.execute(
+                        "CREATE TEMP TABLE IF NOT EXISTS _tmp_allowed_ids (mid INTEGER PRIMARY KEY)"
+                    )
+                    conn.execute("DELETE FROM _tmp_allowed_ids")
+                    conn.executemany(
+                        "INSERT OR IGNORE INTO _tmp_allowed_ids (mid) VALUES (?)",
+                        [(int(mid),) for mid in allowed_media_ids],
+                    )
 
-            if vector_scores is not None and str(sort or "").lower() in ("relevance", "semantic"):
-                rows = conn.execute(
-                    f"SELECT * FROM media_items{where_sql}",  # nosec B608 - parameterized WHERE
+                total_row = conn.execute(
+                    f"SELECT COUNT(*) AS cnt FROM media_items{where_sql}",  # nosec B608 - parameterized WHERE
                     params,
-                ).fetchall()
+                ).fetchone()
+                total = int(total_row["cnt"]) if total_row else 0
+                if total == 0:
+                    return {"total": 0, "items": [], "next_cursor": None}
+
+                def _attach_marks(target_items: list[dict[str, Any]]) -> None:
+                    if not target_items:
+                        return
+                    cpaths = [str(it["canonical_path"]) for it in target_items if it.get("canonical_path")]
+                    mark_map: dict[str, str] = {}
+                    for start in range(0, len(cpaths), 400):
+                        chunk = cpaths[start : start + 400]
+                        ph = ",".join("?" for _ in chunk)
+                        mrows = conn.execute(
+                            f"SELECT canonical_path, mark FROM survey_marks WHERE canonical_path COLLATE NOCASE IN ({ph})",  # nosec B608
+                            chunk,
+                        ).fetchall()
+                        for mr in mrows:
+                            mark_map[os.path.normcase(str(mr["canonical_path"]))] = str(mr["mark"] or "")
+                    for it in target_items:
+                        it["survey_mark"] = mark_map.get(
+                            os.path.normcase(str(it.get("canonical_path") or "")), ""
+                        )
+
+                if vector_scores is not None and str(sort or "").lower() in ("relevance", "semantic"):
+                    rows = conn.execute(
+                        f"SELECT * FROM media_items{where_sql}",  # nosec B608 - parameterized WHERE
+                        params,
+                    ).fetchall()
+                    items = [
+                        self._row_to_item(r, vector_scores=vector_scores, video_timestamps=video_timestamps)
+                        for r in rows
+                    ]
+                    items.sort(key=lambda it: float(it.get("semantic_score", 0.0)), reverse=True)
+                    page_items = items[eff_offset : eff_offset + eff_limit]
+                    _attach_marks(page_items)
+                    return {"total": total, "items": page_items, "next_cursor": None}
+
+                decoded_cursor = self._decode_cursor(cursor, sort_key)
+                cursor_pred = (
+                    self._build_cursor_predicate(sort_key, decoded_cursor[0], decoded_cursor[1])
+                    if decoded_cursor is not None
+                    else None
+                )
+                if cursor_pred is not None:
+                    c_sql, c_params = cursor_pred
+                    page_where_clauses = [*where_clauses, c_sql]
+                    page_where_sql = " WHERE " + " AND ".join(page_where_clauses)
+                    rows = conn.execute(
+                        f"SELECT * FROM media_items{page_where_sql} ORDER BY {order_sql} LIMIT ?",  # nosec B608 - whitelisted ORDER BY & predicate
+                        [*params, *c_params, eff_limit + 1],
+                    ).fetchall()
+                    has_more = len(rows) > eff_limit
+                    rows = rows[:eff_limit]
+                    next_cursor = self._encode_cursor(sort_key, rows[-1]) if (has_more and rows) else None
+                else:
+                    rows = conn.execute(
+                        f"SELECT * FROM media_items{where_sql} ORDER BY {order_sql} LIMIT ? OFFSET ?",  # nosec B608 - whitelisted ORDER BY
+                        [*params, eff_limit, eff_offset],
+                    ).fetchall()
+                    has_more = bool(rows) and (eff_offset + len(rows)) < total
+                    next_cursor = self._encode_cursor(sort_key, rows[-1]) if has_more else None
+
                 items = [
                     self._row_to_item(r, vector_scores=vector_scores, video_timestamps=video_timestamps)
                     for r in rows
                 ]
-                items.sort(key=lambda it: float(it.get("semantic_score", 0.0)), reverse=True)
-                return {"total": total, "items": items[eff_offset : eff_offset + eff_limit], "next_cursor": None}
-
-            decoded_cursor = self._decode_cursor(cursor, sort_key)
-            cursor_pred = (
-                self._build_cursor_predicate(sort_key, decoded_cursor[0], decoded_cursor[1])
-                if decoded_cursor is not None
-                else None
-            )
-            if cursor_pred is not None:
-                c_sql, c_params = cursor_pred
-                page_where_clauses = [*where_clauses, c_sql]
-                page_where_sql = " WHERE " + " AND ".join(page_where_clauses)
-                rows = conn.execute(
-                    f"SELECT * FROM media_items{page_where_sql} ORDER BY {order_sql} LIMIT ?",  # nosec B608 - whitelisted ORDER BY & predicate
-                    [*params, *c_params, eff_limit + 1],
-                ).fetchall()
-                has_more = len(rows) > eff_limit
-                rows = rows[:eff_limit]
-                next_cursor = self._encode_cursor(sort_key, rows[-1]) if (has_more and rows) else None
-            else:
-                rows = conn.execute(
-                    f"SELECT * FROM media_items{where_sql} ORDER BY {order_sql} LIMIT ? OFFSET ?",  # nosec B608 - whitelisted ORDER BY
-                    [*params, eff_limit, eff_offset],
-                ).fetchall()
-                has_more = bool(rows) and (eff_offset + len(rows)) < total
-                next_cursor = self._encode_cursor(sort_key, rows[-1]) if has_more else None
-
-            items = [
-                self._row_to_item(r, vector_scores=vector_scores, video_timestamps=video_timestamps)
-                for r in rows
-            ]
-            return {"total": total, "items": items, "next_cursor": next_cursor}
+                _attach_marks(items)
+                return {"total": total, "items": items, "next_cursor": next_cursor}
+            finally:
+                if use_temp_allowed_ids:
+                    try:
+                        conn.execute("DROP TABLE IF EXISTS _tmp_allowed_ids")
+                    except sqlite3.Error:
+                        pass
+                conn.close()
 
     def get_timeline(
         self,
@@ -3061,12 +3315,66 @@ class LibraryStore:
             ).fetchone()
         return str(row["canonical_path"]) if row is not None else None
 
+    def set_item_xxhash(
+        self,
+        canonical_path: str,
+        digest: str,
+        size: int,
+        mtime_ns: int,
+    ) -> bool:
+        """Persists an already-computed xxHash64 baseline onto an indexed `media_items` row."""
+        cpath = _canonical_path(canonical_path)
+        clean_digest = str(digest or "").strip().lower()
+        if not cpath or not clean_digest:
+            return False
+        now = time.time()
+        params = (clean_digest, int(size), int(mtime_ns), "ok", now, now, cpath)
+        with self._lock:
+            conn = self._connect()
+            try:
+                with conn:
+                    cur = conn.execute(
+                        "UPDATE media_items SET xxhash = ?, xxhash_size = ?, xxhash_mtime_ns = ?, "
+                        "integrity_status = ?, last_scrubbed_at = ?, updated_at = ? WHERE canonical_path = ?",
+                        params,
+                    )
+                    if cur.rowcount == 0 and os.name == "nt":
+                        cur = conn.execute(
+                            "UPDATE media_items SET xxhash = ?, xxhash_size = ?, xxhash_mtime_ns = ?, "
+                            "integrity_status = ?, last_scrubbed_at = ?, updated_at = ? "
+                            "WHERE canonical_path = ? COLLATE NOCASE",
+                            params,
+                        )
+                if cur.rowcount > 0:
+                    self.invalidate_facets_cache()
+                return cur.rowcount > 0
+            finally:
+                conn.close()
+
+    def count_unmarked_online_items(self) -> int:
+        """Returns exact count of online Library items without any Winner/Loser survey mark."""
+        with self._lock:
+            conn = self._connect()
+            try:
+                row = conn.execute(
+                    "SELECT COUNT(*) AS cnt FROM media_items "
+                    "WHERE is_offline = 0 AND canonical_path COLLATE NOCASE NOT IN (SELECT canonical_path FROM survey_marks)"
+                ).fetchone()
+                return int(row["cnt"] or 0) if row is not None else 0
+            finally:
+                conn.close()
+
     def clear_survey_marks(self) -> int:
-        with self._lock, self._connect() as conn:
-            cur = conn.execute("DELETE FROM survey_marks")
-            if cur.rowcount > 0:
-                self.invalidate_facets_cache()
-            return int(cur.rowcount)
+        with self._lock:
+            conn = self._connect()
+            try:
+                with conn:
+                    cur = conn.execute("DELETE FROM survey_marks")
+                if cur.rowcount > 0:
+                    self.invalidate_facets_cache()
+                return int(cur.rowcount)
+            finally:
+                conn.close()
 
     def set_survey_mark(self, path: str, mark: Optional[str]) -> str:
         """Sets or clears a single photo's survey mark (`winner`, `loser`, or `""`)."""
@@ -3077,21 +3385,76 @@ class LibraryStore:
         norm = str(mark or "").strip().lower()
         if norm == "reject":
             norm = "loser"
+        with self._lock:
+            conn = self._connect()
+            try:
+                with conn:
+                    if norm in ("winner", "loser"):
+                        conn.execute(
+                            "DELETE FROM survey_marks WHERE canonical_path = ? COLLATE NOCASE AND canonical_path != ?",
+                            (canonical, canonical),
+                        )
+                        conn.execute(
+                            "INSERT OR REPLACE INTO survey_marks (canonical_path, mark, updated_at) VALUES (?, ?, ?)",
+                            (canonical, norm, time.time()),
+                        )
+                        self.invalidate_facets_cache()
+                        return norm
+                    cur = conn.execute(
+                        "DELETE FROM survey_marks WHERE canonical_path = ? COLLATE NOCASE",
+                        (canonical,),
+                    )
+                if cur.rowcount > 0:
+                    self.invalidate_facets_cache()
+                return ""
+            finally:
+                conn.close()
+
+    # -- Stack Exclusions (Unstacked Photos) --------------------------------
+
+    def list_stack_exclusions(self) -> list[str]:
+        """Returns canonical paths excluded from automatic stacking, ordered by `created_at ASC`."""
         with self._lock, self._connect() as conn:
-            if norm in ("winner", "loser"):
-                conn.execute(
-                    "INSERT OR REPLACE INTO survey_marks (canonical_path, mark, updated_at) VALUES (?, ?, ?)",
-                    (canonical, norm, time.time()),
-                )
-                self.invalidate_facets_cache()
-                return norm
-            cur = conn.execute(
-                "DELETE FROM survey_marks WHERE canonical_path = ? OR lower(canonical_path) = lower(?)",
-                (canonical, canonical),
+            rows = conn.execute(
+                "SELECT canonical_path FROM stack_exclusions ORDER BY created_at ASC"
+            ).fetchall()
+            return [str(r["canonical_path"]) for r in rows if r["canonical_path"]]
+
+    def count_stack_exclusions(self) -> int:
+        """Returns the number of paths currently excluded from automatic stacking."""
+        with self._lock, self._connect() as conn:
+            row = conn.execute("SELECT COUNT(*) AS cnt FROM stack_exclusions").fetchone()
+            return int(row["cnt"] or 0) if row is not None else 0
+
+    def add_stack_exclusion(self, path: str) -> bool:
+        """Adds `path` (canonicalized) to `stack_exclusions` so it remains unstacked."""
+        if not isinstance(path, str) or not path.strip():
+            return False
+        canon = _canonical_path(path)
+        with self._lock, self._connect() as conn:
+            conn.execute(
+                "INSERT OR IGNORE INTO stack_exclusions (canonical_path, created_at) VALUES (?, ?)",
+                (canon, time.time()),
             )
-            if cur.rowcount > 0:
-                self.invalidate_facets_cache()
-            return ""
+        return True
+
+    def remove_stack_exclusion(self, path: str) -> bool:
+        """Removes `path` (canonicalized) from `stack_exclusions`. Returns True if a row was deleted."""
+        if not isinstance(path, str) or not path.strip():
+            return False
+        canon = _canonical_path(path)
+        with self._lock, self._connect() as conn:
+            cur = conn.execute(
+                "DELETE FROM stack_exclusions WHERE canonical_path = ? COLLATE NOCASE",
+                (canon,),
+            )
+            return bool((cur.rowcount or 0) > 0)
+
+    def clear_stack_exclusions(self) -> int:
+        """Deletes all rows from `stack_exclusions` and returns the count deleted."""
+        with self._lock, self._connect() as conn:
+            cur = conn.execute("DELETE FROM stack_exclusions")
+            return int(cur.rowcount or 0)
 
     def get_taste_scores_by_paths(self, paths: list[str]) -> dict[str, float]:
         """Batch-fetches cached `taste_score` mapped by `os.path.normcase(canonical_path)`."""

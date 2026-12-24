@@ -77,6 +77,8 @@ class AppSettings(BaseModel):
     show_help_hints: bool = True
     dismissed_ai_setup_banner: bool = False
     loupe_auto_advance: bool = True
+    pair_raw_jpeg: bool = False
+    offline_thumb_cache_mb: int = 500
 
 
 DEFAULT_SETTINGS: dict[str, Any] = AppSettings().model_dump()
@@ -275,6 +277,9 @@ class CatalogExportActionsRequest(BaseModel):
     include_labels: bool = True
     include_groups: bool = True
     include_tags: bool = True
+    include_ratings: bool = False
+    ratings: dict[str, list[str]] = Field(default_factory=dict)
+    color_labels: dict[str, list[str]] = Field(default_factory=dict)
     groups: list[CatalogActionGroup] = Field(default_factory=list)
     tags: list[CatalogActionTag] = Field(default_factory=list)
     # Single-tag shorthand sent by Web-UI
@@ -535,6 +540,8 @@ class SettingsPatchRequest(BaseModel):
     show_help_hints: Optional[bool] = None
     dismissed_ai_setup_banner: Optional[bool] = None
     loupe_auto_advance: Optional[bool] = None
+    pair_raw_jpeg: Optional[bool] = None
+    offline_thumb_cache_mb: Optional[int] = Field(None, ge=0, le=4096)
 
 
 class ReverseFaceSearchRequest(BaseModel):
@@ -731,6 +738,7 @@ class LibraryHighlightsRequest(BaseModel):
     collection_id: Optional[int] = None
     min_rating: Optional[int] = None
     xmp_label: Optional[str] = None
+    catalog_status: Optional[str] = None
     lat_min: Optional[float] = None
     lat_max: Optional[float] = None
     lon_min: Optional[float] = None
@@ -769,11 +777,25 @@ class LibraryStacksRequest(BaseModel):
     min_rating: Optional[int] = None
     xmp_label: Optional[str] = None
     survey_mark: Optional[str] = None
+    catalog_status: Optional[str] = None
     lat_min: Optional[float] = None
     lat_max: Optional[float] = None
     lon_min: Optional[float] = None
     lon_max: Optional[float] = None
     include_offline: bool = False
+    pair_raw_jpeg: Optional[bool] = None
+
+
+class StackExclusionRequest(BaseModel):
+    model_config = {"extra": "ignore"}
+
+    path: str = Field(..., min_length=1, max_length=4096)
+
+
+class PeopleRematchUnnamedRequest(BaseModel):
+    model_config = {"extra": "ignore"}
+
+    threshold: Optional[float] = Field(default=None, ge=0.30, le=0.70)
 
 
 class OpenReleaseUrlRequest(BaseModel):
@@ -861,6 +883,8 @@ __all__ = [
     "VlmFilterRequest",
     "LibraryHighlightsRequest",
     "LibraryStacksRequest",
+    "StackExclusionRequest",
+    "PeopleRematchUnnamedRequest",
     "OpenReleaseUrlRequest",
     "SettingsPatchRequest",
 ]

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>GlassBox Photo v9.13.0 — Library Inspector</title>
+  <title>GlassBox Photo v9.14.4 — Library Inspector</title>
   <link rel="icon" type="image/png" href="/static/glassbox_icon.png" />
   <link rel="stylesheet" href="/static/styles_tokens.css" />
   <link rel="stylesheet" href="/static/styles.css" />
@@ -17,6 +17,7 @@
         <span class="insp-popout-filename" id="pop-insp-filename">Waiting for photo selection&hellip;</span>
       </div>
       <div class="insp-popout-actions">
+        <button type="button" class="btn btn-ghost btn-xs btn-raw-hold" id="btn-pop-insp-raw-hold" aria-pressed="false" title="Hold \ (or press &amp; hold) to preview Original / RAW vs. Edited">&#92; Original</button>
         <button type="button" class="btn btn-ghost btn-xs" id="btn-pop-insp-hist" aria-pressed="false" title="Toggle Live RGB &amp; Luminance Histogram">Histogram</button>
         <button type="button" class="btn btn-ghost btn-xs" id="btn-pop-insp-peaking" aria-pressed="false" title="Toggle Focus Peaking Overlay">Peaking</button>
         <button type="button" class="btn btn-ghost btn-xs" id="btn-pop-insp-xmp" aria-pressed="false" title="Toggle Inline XMP Metadata &amp; Tags Editor (T)">Edit Tags / XMP</button>
@@ -32,6 +33,7 @@
     <div class="insp-popout-stage" id="pop-insp-stage">
       <div class="insp-popout-media-wrap hidden" id="pop-insp-media-wrap">
         <img class="insp-popout-img" id="pop-insp-img" alt="Inspected photo preview" />
+        <span class="raw-preview-pill hidden" id="pop-insp-raw-pill" aria-live="polite">ORIGINAL / RAW</span>
         <canvas class="insp-popout-peaking-canvas hidden" id="pop-insp-peaking-canvas" aria-hidden="true"></canvas>
       </div>
       <div class="empty-state compact" id="pop-insp-empty">

@@ -300,6 +300,22 @@ def _show_fatal_error_dialog(title: str, message: str) -> None:
         pass
 
 
+def _run_browser_fallback(
+    url: str,
+    server_thread: threading.Thread,
+    reason: Optional[str] = None,
+) -> None:
+    """Opens the local UI in the default system browser and blocks until server exit or Ctrl+C."""
+    if reason:
+        logging.getLogger(__name__).info(
+            "Opening %s in system browser (%s): %s", APP_NAME, reason, url
+        )
+    print(f"{APP_NAME} {APP_VERSION} running at {url} (Press Ctrl+C to stop)")
+    webbrowser.open(url)
+    while server_thread.is_alive():
+        time.sleep(0.5)
+
+
 def _configure_logging() -> None:
     try:
         os.makedirs(os.path.dirname(LOG_FILE), exist_ok=True)
@@ -432,13 +448,21 @@ def main() -> None:
 
     use_webview = not args.browser
     webview_mod: Any = None
+    webview_fallback_reason: Optional[str] = None
     if use_webview:
         try:
             import webview as _webview  # type: ignore[import-untyped]
 
             webview_mod = _webview
-        except ImportError:
+        except ImportError as exc:
             use_webview = False
+            webview_fallback_reason = f"pywebview not installed: {exc}"
+        except Exception as exc:
+            if sys.platform.startswith("linux"):
+                use_webview = False
+                webview_fallback_reason = f"pywebview import failed on Linux: {exc}"
+            else:
+                raise
 
     geom_lock = threading.Lock()
     pending_geom: dict[str, int] = {}
@@ -488,13 +512,6 @@ def main() -> None:
                     win_kwargs["x"] = xi
                     win_kwargs["y"] = yi
 
-            window = webview_mod.create_window(
-                f"{APP_NAME} v{APP_VERSION}",
-                url,
-                **win_kwargs,
-            )
-            ctx.webview_window = window
-
             def _on_resized(width: int, height: int) -> None:
                 _schedule_geometry_save(width=width, height=height)
 
@@ -509,35 +526,48 @@ def main() -> None:
                     pass
                 _cleanup_instance_lock()
 
-            if window is not None:
-                try:
-                    window.events.resized += _on_resized
-                    window.events.moved += _on_moved
-                    window.events.closing += _on_closing
-                    window.events.closed += _on_closing
-                except Exception as exc:
-                    logging.getLogger(__name__).debug("Could not attach webview geometry events: %s", exc)
-
+            fallback_to_browser = False
             try:
+                window = webview_mod.create_window(
+                    f"{APP_NAME} v{APP_VERSION}",
+                    url,
+                    **win_kwargs,
+                )
+                ctx.webview_window = window
+
+                if window is not None:
+                    try:
+                        window.events.resized += _on_resized
+                        window.events.moved += _on_moved
+                        window.events.closing += _on_closing
+                        window.events.closed += _on_closing
+                    except Exception as exc:
+                        logging.getLogger(__name__).debug("Could not attach webview geometry events: %s", exc)
+
                 webview_mod.start()
             except Exception as exc:
-                logging.getLogger(__name__).exception("PyWebView failed to start")
-                _show_fatal_error_dialog(
-                    f"{APP_NAME} — Window Startup Error",
-                    (
-                        f"Could not open the desktop window ({exc}).\n\n"
-                        f"On Windows, {APP_NAME} requires the Microsoft Edge WebView2 Runtime.\n"
-                        "Please install the Microsoft Edge WebView2 Runtime, or launch with the "
-                        f"--browser flag to open {APP_NAME} in your default web browser.\n\n"
-                        f"Log file:\n{LOG_FILE}"
-                    ),
-                )
-                sys.exit(1)
+                if sys.platform.startswith("linux"):
+                    ctx.webview_window = None
+                    fallback_to_browser = True
+                    webview_fallback_reason = f"pywebview GUI backend unavailable on Linux: {exc}"
+                else:
+                    logging.getLogger(__name__).exception("PyWebView failed to start")
+                    _show_fatal_error_dialog(
+                        f"{APP_NAME} — Window Startup Error",
+                        (
+                            f"Could not open the desktop window ({exc}).\n\n"
+                            f"On Windows, {APP_NAME} requires the Microsoft Edge WebView2 Runtime.\n"
+                            "Please install the Microsoft Edge WebView2 Runtime, or launch with the "
+                            f"--browser flag to open {APP_NAME} in your default web browser.\n\n"
+                            f"Log file:\n{LOG_FILE}"
+                        ),
+                    )
+                    sys.exit(1)
+
+            if fallback_to_browser:
+                _run_browser_fallback(url, server_thread, reason=webview_fallback_reason)
         else:
-            print(f"{APP_NAME} {APP_VERSION} running at {url} (Press Ctrl+C to stop)")
-            webbrowser.open(url)
-            while server_thread.is_alive():
-                time.sleep(0.5)
+            _run_browser_fallback(url, server_thread, reason=webview_fallback_reason)
     except KeyboardInterrupt:
         pass
     except Exception:

@@ -87,6 +87,21 @@ def _safe_int(val: Any, default: int = 0) -> int:
         return default
 
 
+def _get_lrcat_mtime_ns(path: Optional[str]) -> int:
+    """Returns max st_mtime_ns across a `.lrcat` database and its `-wal`/`-shm` sidecars."""
+    if not path:
+        return 0
+    max_mtime = 0
+    for candidate in (path, f"{path}-wal", f"{path}-shm"):
+        try:
+            st = os.stat(candidate)
+            if st.st_mtime_ns > max_mtime:
+                max_mtime = st.st_mtime_ns
+        except OSError:
+            continue
+    return max_mtime
+
+
 def _build_full_path(
     root_abs: Any,
     path_from_root: Any,
@@ -261,6 +276,7 @@ class LightroomCatalogIndex:
         self.published_count: int = 0
         self.stack_leader_count: int = 0
         self.last_error: Optional[str] = None
+        self._last_mtime_ns: int = 0
 
     def load_catalog_readonly(self, lrcat_path: str) -> dict[str, Any]:
         """Validates and indexes a `.lrcat` file strictly read-only.
@@ -278,41 +294,41 @@ class LightroomCatalogIndex:
         if not os.path.isfile(norm_path):
             raise ValueError(f"Lightroom catalog file not found: {norm_path}")
 
-        tmp_copy_path: Optional[str] = None
+        tmp_dir_path: Optional[str] = None
         try:
             try:
                 index = _read_lrcat_sqlite_readonly(norm_path)
             except sqlite3.OperationalError as lock_err:
                 logger.info(
-                    "Lightroom catalog '%s' appears locked (%s); reading temporary snapshot.",
+                    "Lightroom catalog '%s' appears locked (%s); reading temporary WAL-aware snapshot.",
                     norm_path,
                     lock_err,
                 )
-                tmp_file = tempfile.NamedTemporaryFile(
-                    prefix="dupfinder_lrcat_",
-                    suffix=".lrcat",
-                    delete=False,
-                )
-                tmp_copy_path = tmp_file.name
-                tmp_file.close()
-                shutil.copy2(norm_path, tmp_copy_path)
-                index = _read_lrcat_sqlite_readonly(tmp_copy_path)
+                tmp_dir_path = tempfile.mkdtemp(prefix="glassbox_lrcat_")
+                tmp_lrcat_path = os.path.join(tmp_dir_path, os.path.basename(norm_path))
+                shutil.copy2(norm_path, tmp_lrcat_path)
+                for suffix in ("-wal", "-shm"):
+                    sidecar_src = f"{norm_path}{suffix}"
+                    if os.path.isfile(sidecar_src):
+                        try:
+                            shutil.copy2(sidecar_src, f"{tmp_lrcat_path}{suffix}")
+                        except OSError:
+                            pass
+                index = _read_lrcat_sqlite_readonly(tmp_lrcat_path)
         except Exception as e:
             with self._lock:
                 self.last_error = str(e)
             raise
         finally:
-            if tmp_copy_path and os.path.exists(tmp_copy_path):
-                try:
-                    os.remove(tmp_copy_path)
-                except OSError as rm_err:
-                    logger.debug("Failed to remove temporary .lrcat snapshot %s: %s", tmp_copy_path, rm_err)
+            if tmp_dir_path and os.path.isdir(tmp_dir_path):
+                shutil.rmtree(tmp_dir_path, ignore_errors=True)
 
         indexed_count = len(index)
         rated_count = sum(1 for v in index.values() if v.get("rating", 0) > 0)
         edited_count = sum(1 for v in index.values() if v.get("edited"))
         published_count = sum(1 for v in index.values() if v.get("published"))
         stack_leader_count = sum(1 for v in index.values() if v.get("stack_leader"))
+        cur_mtime_ns = _get_lrcat_mtime_ns(norm_path)
 
         with self._lock:
             self.catalog_path = norm_path
@@ -323,6 +339,7 @@ class LightroomCatalogIndex:
             self.published_count = published_count
             self.stack_leader_count = stack_leader_count
             self.last_error = None
+            self._last_mtime_ns = cur_mtime_ns
 
         return {
             "catalog_path": norm_path,
@@ -344,6 +361,7 @@ class LightroomCatalogIndex:
             self.published_count = 0
             self.stack_leader_count = 0
             self.last_error = None
+            self._last_mtime_ns = 0
 
     def is_connected(self) -> bool:
         with self._lock:

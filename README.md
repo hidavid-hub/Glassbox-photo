@@ -1,12 +1,12 @@
-# GlassBox Photo v9.13.0
+# GlassBox Photo v9.14.4
 
 [![Latest Release](https://img.shields.io/github/v/release/hidavid-hub/Glassbox-photo?style=flat-square)](https://github.com/hidavid-hub/Glassbox-photo/releases/latest)
 [[User Manual]](https://hidavid-hub.github.io/Glassbox-photo/DupFinderPro/USER_MANUAL.html)
 [![Downloads](https://img.shields.io/github/downloads/hidavid-hub/Glassbox-photo/total?style=flat-square&color=brightgreen)](https://github.com/hidavid-hub/Glassbox-photo/releases)
 [![License: MIT](https://img.shields.io/github/license/hidavid-hub/Glassbox-photo?style=flat-square)](LICENSE)
-![Windows](https://img.shields.io/badge/platform-Windows%2010%2F11-0078D6?style=flat-square)
+![Windows](https://img.shields.io/badge/platform-Windows%2010%2F11%20%7C%20Linux%20(Source)-0078D6?style=flat-square)
 
-**100% Local, Privacy-First Photo Archive, Glass-Box AI Culling & Archive Integrity Suite for Windows.**
+**100% Local, Privacy-First Photo Archive, Glass-Box AI Culling & Archive Integrity Suite for Windows (Standalone & Source) and Linux (Source & Ubuntu CI).**
 
 Built on multi-core Python engines (`ONNX Runtime`, `PyAV`, `LibRaw`, `SQLite WAL`) and a zero-build desktop Web-UI (`FastAPI` + `PyWebView`).
 
@@ -51,6 +51,17 @@ python main.py
 ```
 
 Or run the standalone Windows build from the [GitHub Releases](../../releases) page (verify with the included `SHA256SUMS.txt`).
+
+> **Linux (Source & Ubuntu CI):** GlassBox Photo also runs directly from Python source on Linux (`python3 -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt && python main.py`), with native `xdg-open` / `nautilus` / `dolphin` / `thunar` file-manager helpers, automatic Linux darktable discovery (`~/.config/darktable`, `$XDG_CONFIG_HOME`, Flatpak & Snap), automatic browser fallback if PyWebView GTK/Qt is unavailable, and continuous `ubuntu-latest` CI verification. *(Note: No prebuilt AppImage/Flatpak binary yet; Windows-only extras are the Explorer registry menu, DirectML GPU acceleration [use CPU or `onnxruntime-gpu` on Linux], and Windows WinRT OCR [use optional `rapidocr-onnxruntime` on Linux].)*
+
+### Building Standalone Full & Lite Releases
+
+```powershell
+cd DupFinderPro
+python build_exe.py --models lite --zip   # Compact Lite Win64 .zip
+python build_exe.py --models all --zip    # Full Offline AI Win64 .zip (all 7 ONNX models)
+python build_exe.py --models both --zip   # Builds both Lite & Full .zip + unified dist/SHA256SUMS.txt
+```
 
 ---
 

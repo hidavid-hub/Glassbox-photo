@@ -155,6 +155,7 @@ export function createCatalogBridgeController({
       el.btnLrPluginFolder.textContent = meta.pluginFolderText;
       el.btnLrPluginFolder.title = meta.pluginFolderTitle;
     }
+    el.btnInstallLrPlugin?.classList.toggle("hidden", meta.id !== "lightroom");
     if (el.btnInstallDtBridge) {
       el.btnInstallDtBridge.classList.toggle("hidden", meta.id !== "darktable");
     }
@@ -272,7 +273,19 @@ export function createCatalogBridgeController({
       }
     }
     if (fetchStatus) {
-      fetchLightroomStatus();
+      fetchLightroomStatus().then(() => {
+        if (changed) {
+          const lib = resolveLibraryView();
+          if (lib) {
+            lib.loadFacets?.();
+            if (state.workspace === "library") {
+              lib.queryItems?.();
+            } else {
+              lib.markDirty?.();
+            }
+          }
+        }
+      });
     }
   }
 
@@ -347,6 +360,15 @@ export function createCatalogBridgeController({
       }
       if (state.activeTab === "dashboard") {
         fetchCatalogAudit({ silent: true });
+      }
+      const lib = resolveLibraryView();
+      if (lib) {
+        lib.loadFacets?.();
+        if (state.workspace === "library") {
+          lib.queryItems?.();
+        } else {
+          lib.markDirty?.();
+        }
       }
     } catch (err) {
       showToast(`Failed to connect ${meta.label} catalog: ${err.message}`, "error");
@@ -453,6 +475,19 @@ export function createCatalogBridgeController({
       if (Array.isArray(state.sets) && state.sets.length > 0 && typeof fetchResults === "function") {
         await fetchResults(true);
       }
+      const lib = resolveLibraryView();
+      if (lib) {
+        if (lib.filters?.catalog_status) {
+          lib.filters.catalog_status = null;
+          lib.filters.offset = 0;
+        }
+        lib.loadFacets?.();
+        if (state.workspace === "library") {
+          lib.queryItems?.();
+        } else {
+          lib.markDirty?.();
+        }
+      }
     } catch (err) {
       showToast(`Failed to disconnect ${meta.label} catalog: ${err.message}`, "error");
     } finally {
@@ -496,6 +531,15 @@ export function createCatalogBridgeController({
       if (state.activeTab === "dashboard") {
         fetchCatalogAudit({ silent: true });
       }
+      const lib = resolveLibraryView();
+      if (lib) {
+        lib.loadFacets?.();
+        if (state.workspace === "library") {
+          lib.queryItems?.();
+        } else {
+          lib.markDirty?.();
+        }
+      }
       showToast(
         `Reloaded ${meta.label} catalog (${state.lightroom.photoCount.toLocaleString()} photos, ${state.lightroom.ratedCount.toLocaleString()} rated).`,
         "success"
@@ -509,6 +553,38 @@ export function createCatalogBridgeController({
     }
   }
 
+  async function installLightroomPlugin() {
+    try {
+      if (el.btnInstallLrPlugin) el.btnInstallLrPlugin.disabled = true;
+      const res = await apiFetch("/api/catalog/install-lr-plugin", {
+        method: "POST",
+      });
+      if (res?.already_installed) {
+        showToast(
+          "Lightroom Classic plugin is already up to date in Adobe Modules. Open Plug-in Manager in Lightroom if needed.",
+          "info",
+          { durationMs: 5500 }
+        );
+      } else if (res?.updated) {
+        showToast(
+          "Updated GlassBox Photo plugin in Lightroom Modules folder. Restart Lightroom Classic to reload.",
+          "success",
+          { durationMs: 5500 }
+        );
+      } else {
+        showToast(
+          "Installed GlassBox Photo plugin into Lightroom Classic Modules! Restart Lightroom Classic to activate.",
+          "success",
+          { durationMs: 5500 }
+        );
+      }
+    } catch (err) {
+      showToast(`Failed to install Lightroom Classic plugin: ${err.message}`, "error");
+    } finally {
+      if (el.btnInstallLrPlugin) el.btnInstallLrPlugin.disabled = false;
+    }
+  }
+
   async function installDarktableLuaBridge() {
     try {
       if (el.btnInstallDtBridge) el.btnInstallDtBridge.disabled = true;
@@ -519,6 +595,12 @@ export function createCatalogBridgeController({
         showToast(
           "darktable Lua bridge is already registered in luarc. Restart darktable if it is currently open.",
           "info",
+          { durationMs: 5500 }
+        );
+      } else if (res?.updated_path) {
+        showToast(
+          "Updated darktable Lua bridge path in luarc (backup created). Restart darktable to activate.",
+          "success",
           { durationMs: 5500 }
         );
       } else if (res?.backup_path) {
@@ -542,22 +624,110 @@ export function createCatalogBridgeController({
   }
 
   function collectCatalogExportPayloadData() {
+    const ratings = { "1": [], "2": [], "3": [], "4": [], "5": [] };
+    const colorLabels = { red: [], yellow: [], green: [], blue: [], purple: [] };
+    const seenRatingByBucket = {
+      "1": new Set(),
+      "2": new Set(),
+      "3": new Set(),
+      "4": new Set(),
+      "5": new Set(),
+    };
+    const seenColorByBucket = {
+      red: new Set(),
+      yellow: new Set(),
+      green: new Set(),
+      blue: new Set(),
+      purple: new Set(),
+    };
+    const ratedOrLabeledSet = new Set();
+
+    const hasValidRatingOrLabel = (m) => {
+      const rNum = Math.round(Number(m?.xmp_rating || 0));
+      if (Number.isFinite(rNum) && rNum >= 1 && rNum <= 5) return true;
+      const lbl = String(m?.xmp_label || "").trim().toLowerCase();
+      return lbl === "red" || lbl === "yellow" || lbl === "green" || lbl === "blue" || lbl === "purple";
+    };
+
+    const recordRatingAndLabel = (m) => {
+      const p = String(m?.path || "").trim();
+      if (!p) return;
+      const rNum = Math.round(Number(m?.xmp_rating || 0));
+      if (Number.isFinite(rNum) && rNum >= 1 && rNum <= 5) {
+        const rKey = String(rNum);
+        if (!seenRatingByBucket[rKey].has(p)) {
+          seenRatingByBucket[rKey].add(p);
+          ratings[rKey].push(p);
+        }
+        ratedOrLabeledSet.add(p);
+      }
+      const lbl = String(m?.xmp_label || "").trim().toLowerCase();
+      if (lbl === "red" || lbl === "yellow" || lbl === "green" || lbl === "blue" || lbl === "purple") {
+        if (!seenColorByBucket[lbl].has(p)) {
+          seenColorByBucket[lbl].add(p);
+          colorLabels[lbl].push(p);
+        }
+        ratedOrLabeledSet.add(p);
+      }
+    };
+
     const lib = resolveLibraryView();
     if (state.workspace === "library" && lib) {
       const selected = [...(lib.selectedPaths || [])];
+      const selectedSet = new Set(selected);
       const winners = [...(lib.winnerPaths || [])];
       const losers = [...(lib.loserPaths || [])];
-      const visible = (Array.isArray(lib.items) ? lib.items : []).map((it) => it.path).filter(Boolean);
+      const allLibItems = Array.isArray(lib.items) ? lib.items : [];
+      const visible = allLibItems.map((it) => it.path).filter(Boolean);
       const rejectPaths = selected.length > 0 ? selected : losers;
       const pickPaths = winners.length > 0 ? winners : selected.length > 0 ? selected : visible;
       const tagPaths = selected.length > 0 ? selected : winners.length > 0 ? winners : visible;
-      return { rejectPaths, pickPaths, groups: [], tagPaths };
+
+      const candidateItems = selectedSet.size > 0
+        ? allLibItems.filter((it) => it?.path && selectedSet.has(it.path))
+        : allLibItems;
+      for (const it of candidateItems) {
+        recordRatingAndLabel(it);
+      }
+
+      const libGroups = [];
+      if (lib.stackMode && Array.isArray(lib.stackData?.entries)) {
+        let stackOrdinal = 0;
+        for (const entry of lib.stackData.entries) {
+          if (entry?.kind !== "stack") continue;
+          stackOrdinal += 1;
+          const ordered = typeof lib._getOrderedStackItems === "function"
+            ? lib._getOrderedStackItems(entry)
+            : (Array.isArray(entry.items) ? entry.items : []);
+          const orderedPaths = ordered.map((i) => String(i?.path || "").trim()).filter(Boolean);
+          if (orderedPaths.length >= 2) {
+            libGroups.push({
+              name: `Stack ${stackOrdinal}`,
+              best_path: orderedPaths[0],
+              paths: orderedPaths,
+            });
+          }
+        }
+      }
+
+      return {
+        rejectPaths,
+        pickPaths,
+        groups: libGroups,
+        tagPaths,
+        ratings,
+        colorLabels,
+        ratedOrLabeledCount: ratedOrLabeledSet.size,
+      };
     }
 
     const rejectPaths = [...(state.selectedPaths || [])];
+    const selectedSet = new Set(rejectPaths);
+    const loserSet = new Set(state.surveyLosers || []);
     const pickSet = new Set(state.surveyWinners || []);
     const groups = [];
     const allResultPathsSet = new Set();
+    const allResultMetas = [];
 
     const setsSource = state.mode !== "empty" ? state.sets : [];
     void getVisibleSets;
@@ -581,6 +751,7 @@ export function createCatalogBridgeController({
           if (m?.path) {
             allResultPathsSet.add(m.path);
             setPaths.push(m.path);
+            allResultMetas.push(m);
           }
         }
         if (setPaths.length >= 2) {
@@ -595,16 +766,39 @@ export function createCatalogBridgeController({
       });
     }
 
+    const isNonDupBrowseMode = ["highlights", "keywords", "reverse", "all_photos"].includes(state.mode);
+    const nonRejectSelectedMetas = selectedSet.size > 0
+      ? allResultMetas.filter(
+          (m) => m?.path && selectedSet.has(m.path) && !loserSet.has(m.path) && Number(m.xmp_rating || 0) >= 0
+        )
+      : [];
+    const hasScopedRatingSelection =
+      nonRejectSelectedMetas.length > 0 &&
+      (isNonDupBrowseMode || nonRejectSelectedMetas.some((m) => hasValidRatingOrLabel(m)));
+    const ratingCandidateMetas = hasScopedRatingSelection ? nonRejectSelectedMetas : allResultMetas;
+    for (const m of ratingCandidateMetas) {
+      recordRatingAndLabel(m);
+    }
+
     const pickPaths = [...pickSet];
     const tagPaths = rejectPaths.length > 0 ? rejectPaths : [...allResultPathsSet];
-    return { rejectPaths, pickPaths, groups, tagPaths };
+    return {
+      rejectPaths,
+      pickPaths,
+      groups,
+      tagPaths,
+      ratings,
+      colorLabels,
+      ratedOrLabeledCount: ratedOrLabeledSet.size,
+    };
   }
 
   function updateCatalogExportConfirmState() {
     if (!el.btnCatExportConfirm) return;
-    const { rejectPaths, pickPaths, groups, tagPaths } = collectCatalogExportPayloadData();
+    const { rejectPaths, pickPaths, groups, tagPaths, ratedOrLabeledCount } = collectCatalogExportPayloadData();
     const wantRejects = Boolean(el.chkCatExportRejects?.checked) && rejectPaths.length > 0;
     const wantPicks = Boolean(el.chkCatExportPicks?.checked) && pickPaths.length > 0;
+    const wantRatings = Boolean(el.chkCatExportRatings?.checked) && ratedOrLabeledCount > 0;
     const wantGroups = Boolean(el.chkCatExportGroups?.checked) && groups.length > 0;
     const tagTerm = String(el.inputCatExportTag?.value || "").trim();
     const wantTags = Boolean(el.chkCatExportTags?.checked) && tagTerm.length > 0 && tagPaths.length > 0;
@@ -612,7 +806,8 @@ export function createCatalogBridgeController({
     if (el.inputCatExportTag) {
       el.inputCatExportTag.disabled = !el.chkCatExportTags?.checked;
     }
-    el.btnCatExportConfirm.disabled = Boolean(state.actionInProgress) || !(wantRejects || wantPicks || wantGroups || wantTags);
+    el.btnCatExportConfirm.disabled =
+      Boolean(state.actionInProgress) || !(wantRejects || wantPicks || wantRatings || wantGroups || wantTags);
   }
 
   function closeCatalogExportModal() {
@@ -626,7 +821,7 @@ export function createCatalogBridgeController({
 
     const provider = normalizeCatalogProvider(state.catalogProvider);
     const meta = getCatalogProviderMeta(provider);
-    const { rejectPaths, pickPaths, groups, tagPaths } = collectCatalogExportPayloadData();
+    const { rejectPaths, pickPaths, groups, tagPaths, ratedOrLabeledCount } = collectCatalogExportPayloadData();
 
     if (el.catalogExportModalTitle) {
       el.catalogExportModalTitle.textContent = `Export Actions to ${meta.label}`;
@@ -636,6 +831,9 @@ export function createCatalogBridgeController({
     }
     if (el.catExportPicksCount) {
       el.catExportPicksCount.textContent = `${pickPaths.length.toLocaleString()} ${pickPaths.length === 1 ? "file" : "files"}`;
+    }
+    if (el.catExportRatingsCount) {
+      el.catExportRatingsCount.textContent = `${ratedOrLabeledCount.toLocaleString()} ${ratedOrLabeledCount === 1 ? "file" : "files"}`;
     }
     if (el.catExportGroupsCount) {
       el.catExportGroupsCount.textContent = `${groups.length.toLocaleString()} ${groups.length === 1 ? "set" : "sets"}`;
@@ -652,7 +850,7 @@ export function createCatalogBridgeController({
     if (el.catExportTagHint) {
       el.catExportTagHint.innerHTML =
         provider === "darktable"
-          ? "Format: <code>dupfinder|&lt;term&gt;</code>"
+          ? "Format: <code>GlassBox|&lt;term&gt;</code>"
           : "Format: <code>GlassBox Photo &gt; &lt;term&gt;</code>";
     }
 
@@ -666,6 +864,10 @@ export function createCatalogBridgeController({
         ? rejectPaths.length === 0 && pickPaths.length > 0
         : state.mode !== "empty" && Array.isArray(state.sets) && state.sets.length > 0 && pickPaths.length > 0;
       el.chkCatExportPicks.disabled = pickPaths.length === 0;
+    }
+    if (el.chkCatExportRatings) {
+      el.chkCatExportRatings.checked = ratedOrLabeledCount > 0;
+      el.chkCatExportRatings.disabled = ratedOrLabeledCount === 0;
     }
     if (el.chkCatExportGroups) {
       el.chkCatExportGroups.checked = false;
@@ -696,24 +898,36 @@ export function createCatalogBridgeController({
   async function confirmCatalogExportModal() {
     if (state.actionInProgress) return;
     const provider = normalizeCatalogProvider(state.catalogProvider);
-    const { rejectPaths, pickPaths, groups, tagPaths } = collectCatalogExportPayloadData();
+    const {
+      rejectPaths,
+      pickPaths,
+      groups,
+      tagPaths,
+      ratings,
+      colorLabels,
+      ratedOrLabeledCount,
+    } = collectCatalogExportPayloadData();
 
     const includeRejects = Boolean(el.chkCatExportRejects?.checked) && rejectPaths.length > 0;
     const includePicks = Boolean(el.chkCatExportPicks?.checked) && pickPaths.length > 0;
+    const includeRatings = Boolean(el.chkCatExportRatings?.checked) && ratedOrLabeledCount > 0;
     const includeGroups = Boolean(el.chkCatExportGroups?.checked) && groups.length > 0;
     const tagTerm = String(el.inputCatExportTag?.value || "").trim();
     const includeTags = Boolean(el.chkCatExportTags?.checked) && tagTerm.length > 0 && tagPaths.length > 0;
 
-    if (!includeRejects && !includePicks && !includeGroups && !includeTags) return;
+    if (!includeRejects && !includePicks && !includeRatings && !includeGroups && !includeTags) return;
 
     const payload = {
       provider,
       include_rejects: includeRejects,
       include_picks: includePicks,
+      include_ratings: includeRatings,
       include_groups: includeGroups,
       include_tags: includeTags,
       reject_paths: includeRejects ? rejectPaths : [],
       pick_paths: includePicks ? pickPaths : [],
+      ratings: includeRatings ? ratings : {},
+      color_labels: includeRatings ? colorLabels : {},
       groups: includeGroups ? groups : [],
       tag: includeTags ? tagTerm : "",
       tag_paths: includeTags ? tagPaths : [],
@@ -737,15 +951,28 @@ export function createCatalogBridgeController({
       const rejectsCount = Number(
         res?.rejects ?? res?.rejects_count ?? res?.exported_rejects ?? (includeRejects ? rejectPaths.length : 0)
       ) || 0;
+      let ratingsCount = 0;
+      if (typeof res?.ratings_and_labels === "number") {
+        ratingsCount = res.ratings_and_labels;
+      } else if (typeof res?.ratings === "number" || typeof res?.color_labels === "number") {
+        ratingsCount = (Number(res?.ratings) || 0) + (Number(res?.color_labels) || 0);
+      } else if (typeof res?.ratings_count === "number" || typeof res?.color_labels_count === "number") {
+        ratingsCount = (Number(res?.ratings_count) || 0) + (Number(res?.color_labels_count) || 0);
+      } else if (typeof res?.exported_ratings === "number") {
+        ratingsCount = Number(res.exported_ratings) || 0;
+      } else if (includeRatings) {
+        ratingsCount = ratedOrLabeledCount;
+      }
       const groupsCount = Number(
         res?.groups ?? res?.groups_count ?? res?.exported_groups ?? (includeGroups ? groups.length : 0)
       ) || 0;
       const tagsCount = Number(
         res?.tags ?? res?.tags_count ?? res?.exported_tags ?? (includeTags ? tagPaths.length : 0)
       ) || 0;
+      const ratingsPart = ratingsCount > 0 ? `, ${ratingsCount} ratings/labels` : "";
 
       showToast(
-        `Exported ${picksCount} picks, ${rejectsCount} rejects, ${groupsCount} groups, ${tagsCount} tags for ${providerToastLabel}`,
+        `Exported ${picksCount} picks, ${rejectsCount} rejects${ratingsPart}, ${groupsCount} groups, ${tagsCount} tags for ${providerToastLabel}`,
         "success",
         { durationMs: 5500 }
       );
@@ -782,6 +1009,7 @@ export function createCatalogBridgeController({
     el.btnCatalogRefresh?.addEventListener("click", refreshConnectedCatalog);
     el.btnLrDisconnect?.addEventListener("click", disconnectLightroomCatalog);
     el.btnLrPluginFolder?.addEventListener("click", openLightroomPluginFolder);
+    el.btnInstallLrPlugin?.addEventListener("click", installLightroomPlugin);
     el.btnInstallDtBridge?.addEventListener("click", installDarktableLuaBridge);
 
     el.lrDetectedList?.addEventListener("click", (e) => {
@@ -802,6 +1030,7 @@ export function createCatalogBridgeController({
     [
       el.chkCatExportRejects,
       el.chkCatExportPicks,
+      el.chkCatExportRatings,
       el.chkCatExportGroups,
       el.chkCatExportTags,
     ].forEach((chk) => {
@@ -840,6 +1069,7 @@ export function createCatalogBridgeController({
     refreshConnectedCatalog,
     disconnectLightroomCatalog,
     openLightroomPluginFolder,
+    installLightroomPlugin,
     installDarktableLuaBridge,
     collectCatalogExportPayloadData,
     updateCatalogExportConfirmState,

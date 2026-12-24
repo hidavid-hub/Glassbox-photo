@@ -1,12 +1,13 @@
 --[[----------------------------------------------------------------------------
-ImportRejects.lua — GlassBox Photo Bridge for Adobe Lightroom Classic (v9.13.0)
+ImportRejects.lua — GlassBox Photo Bridge for Adobe Lightroom Classic (v9.14.4)
 Reads primarily ~/.GlassBoxPhoto/catalog_actions.json (schema v2, provider == "lightroom")
 with automatic fallback to legacy ~/.DupFinderPro/catalog_actions.json and lightroom_rejects.json (v1).
 
 Applies (configurable via confirmation dialog):
   - picks   -> pickStatus = 1 (Flagged / Pick) + optional color label
   - rejects -> pickStatus = -1 (Rejected) + "GlassBox Photo — Rejects" collection + optional color label
-  - labels  -> colorNameForLabel (Keep Existing / green / red / yellow / blue / purple)
+  - ratings -> rating = 1..5 (1★–5★ star ratings)
+  - labels  -> colorNameForLabel (Keep Existing / red / yellow / green / blue / purple)
   - groups  -> Collection Set "GlassBox Photo — Review Sets" with sub-collections
   - tags    -> Hierarchical keywords under parent "GlassBox Photo"
 ------------------------------------------------------------------------------]]
@@ -297,6 +298,7 @@ LrTasks.startAsyncTask(function()
         payload = {
             picks = {},
             rejects = parsed.paths,
+            ratings = {},
             labels = {},
             groups = {},
             tags = {},
@@ -308,9 +310,58 @@ LrTasks.startAsyncTask(function()
 
     local pickPhotos = collectUniquePhotos(catalog, payload.picks, photoCache)
     local rejectPhotos = collectUniquePhotos(catalog, payload.rejects, photoCache)
+
+    local pickIdSet = {}
+    for _, photo in ipairs(pickPhotos) do
+        pickIdSet[photo.localIdentifier] = true
+    end
+    local rejectIdSet = {}
+    for _, photo in ipairs(rejectPhotos) do
+        rejectIdSet[photo.localIdentifier] = true
+    end
+
+    local resolvedRatings = { {}, {}, {}, {}, {} }
+    local totalRatedPhotos = 0
+    if type(payload.ratings) == "table" then
+        for star = 1, 5 do
+            local starPaths = payload.ratings[tostring(star)] or payload.ratings[star]
+            local starPhotos = collectUniquePhotos(catalog, starPaths, photoCache)
+            resolvedRatings[star] = starPhotos
+            totalRatedPhotos = totalRatedPhotos + #starPhotos
+        end
+    end
+
+    local colorNames = { "red", "yellow", "green", "blue", "purple" }
     local labelsTbl = type(payload.labels) == "table" and payload.labels or {}
-    local greenPhotos = collectUniquePhotos(catalog, labelsTbl.green, photoCache)
-    local redPhotos = collectUniquePhotos(catalog, labelsTbl.red, photoCache)
+    local allColorPhotos = {}
+    for _, colorName in ipairs(colorNames) do
+        allColorPhotos[colorName] = collectUniquePhotos(catalog, labelsTbl[colorName], photoCache)
+    end
+    local greenPhotos = allColorPhotos.green
+    local redPhotos = allColorPhotos.red
+
+    local explicitColorBuckets = {
+        red = {},
+        yellow = allColorPhotos.yellow,
+        green = {},
+        blue = allColorPhotos.blue,
+        purple = allColorPhotos.purple,
+    }
+    for _, photo in ipairs(greenPhotos) do
+        if not pickIdSet[photo.localIdentifier] then
+            explicitColorBuckets.green[#explicitColorBuckets.green + 1] = photo
+        end
+    end
+    for _, photo in ipairs(redPhotos) do
+        if not rejectIdSet[photo.localIdentifier] then
+            explicitColorBuckets.red[#explicitColorBuckets.red + 1] = photo
+        end
+    end
+
+    local extraColorPhotosCount = 0
+    for _, colorName in ipairs(colorNames) do
+        extraColorPhotosCount = extraColorPhotosCount + #explicitColorBuckets[colorName]
+    end
 
     local resolvedGroups = {}
     if type(payload.groups) == "table" then
@@ -354,8 +405,9 @@ LrTasks.startAsyncTask(function()
         end
     end
 
-    if #pickPhotos == 0 and #rejectPhotos == 0 and #greenPhotos == 0
-        and #redPhotos == 0 and #resolvedGroups == 0 and #resolvedTags == 0 then
+    if #pickPhotos == 0 and #rejectPhotos == 0 and totalRatedPhotos == 0
+        and extraColorPhotosCount == 0 and #greenPhotos == 0 and #redPhotos == 0
+        and #resolvedGroups == 0 and #resolvedTags == 0 then
         LrDialogs.message(
             "GlassBox Photo Bridge",
             "None of the exported paths matched photos in the currently open Lightroom catalog.",
@@ -372,6 +424,8 @@ LrTasks.startAsyncTask(function()
         confirmed = false,
         applyPicks = (#pickPhotos > 0),
         applyRejects = (#rejectPhotos > 0),
+        applyRatings = (totalRatedPhotos > 0),
+        applyColorLabels = (extraColorPhotosCount > 0),
         applyGroups = (#resolvedGroups > 0),
         applyTags = (#resolvedTags > 0),
         pickLabel = (#greenPhotos > 0) and "green" or "keep",
@@ -391,6 +445,8 @@ LrTasks.startAsyncTask(function()
         local props = LrBinding.makePropertyTable(context)
         props.applyPicks = opts.applyPicks
         props.applyRejects = opts.applyRejects
+        props.applyRatings = opts.applyRatings
+        props.applyColorLabels = opts.applyColorLabels
         props.applyGroups = opts.applyGroups
         props.applyTags = opts.applyTags
         props.pickLabel = opts.pickLabel
@@ -399,13 +455,19 @@ LrTasks.startAsyncTask(function()
         local f = LrView.osFactory()
         local bind = LrView.bind
 
-        local summaryText = string.format(
-            "Loaded: %d Picks, %d Rejects, %d Review Sets, %d Tags",
-            #pickPhotos,
-            #rejectPhotos,
-            #resolvedGroups,
-            #resolvedTags
-        )
+        local summaryParts = {
+            string.format("%d Picks", #pickPhotos),
+            string.format("%d Rejects", #rejectPhotos),
+        }
+        if totalRatedPhotos > 0 then
+            summaryParts[#summaryParts + 1] = string.format("%d Ratings", totalRatedPhotos)
+        end
+        if extraColorPhotosCount > 0 then
+            summaryParts[#summaryParts + 1] = string.format("%d Color Labels", extraColorPhotosCount)
+        end
+        summaryParts[#summaryParts + 1] = string.format("%d Review Sets", #resolvedGroups)
+        summaryParts[#summaryParts + 1] = string.format("%d Tags", #resolvedTags)
+        local summaryText = "Loaded: " .. table.concat(summaryParts, ", ")
 
         local contents = f:column {
             bind_to_object = props,
@@ -424,6 +486,16 @@ LrTasks.startAsyncTask(function()
                 title = string.format("Apply Rejects (%d)", #rejectPhotos),
                 value = bind "applyRejects",
                 enabled = (#rejectPhotos > 0),
+            },
+            f:checkbox {
+                title = string.format("Apply Star Ratings 1-5★ (%d)", totalRatedPhotos),
+                value = bind "applyRatings",
+                enabled = (totalRatedPhotos > 0),
+            },
+            f:checkbox {
+                title = string.format("Apply Color Labels (%d)", extraColorPhotosCount),
+                value = bind "applyColorLabels",
+                enabled = (extraColorPhotosCount > 0),
             },
             f:checkbox {
                 title = string.format("Create Review Collection Set (%d)", #resolvedGroups),
@@ -473,6 +545,8 @@ LrTasks.startAsyncTask(function()
             opts.confirmed = true
             opts.applyPicks = props.applyPicks
             opts.applyRejects = props.applyRejects
+            opts.applyRatings = props.applyRatings
+            opts.applyColorLabels = props.applyColorLabels
             opts.applyGroups = props.applyGroups
             opts.applyTags = props.applyTags
             opts.pickLabel = props.pickLabel
@@ -486,6 +560,8 @@ LrTasks.startAsyncTask(function()
 
     local appliedPickLabels = 0
     local appliedRejectLabels = 0
+    local appliedRatingsCount = 0
+    local appliedExplicitColorLabels = 0
 
     catalog:withWriteAccessDo("GlassBox Photo: Apply Catalog Actions", function()
         if opts.applyPicks then
@@ -494,14 +570,6 @@ LrTasks.startAsyncTask(function()
                 if opts.pickLabel ~= "keep" then
                     photo:setRawMetadata("colorNameForLabel", opts.pickLabel)
                     appliedPickLabels = appliedPickLabels + 1
-                end
-            end
-            if opts.pickLabel ~= "keep" and #greenPhotos > 0 then
-                for _, photo in ipairs(greenPhotos) do
-                    photo:setRawMetadata("colorNameForLabel", opts.pickLabel)
-                end
-                if appliedPickLabels == 0 then
-                    appliedPickLabels = #greenPhotos
                 end
             end
         end
@@ -520,12 +588,22 @@ LrTasks.startAsyncTask(function()
                     rejectCol:addPhotos(rejectPhotos)
                 end
             end
-            if opts.rejectLabel ~= "keep" and #redPhotos > 0 then
-                for _, photo in ipairs(redPhotos) do
-                    photo:setRawMetadata("colorNameForLabel", opts.rejectLabel)
+        end
+
+        if opts.applyRatings and totalRatedPhotos > 0 then
+            for star = 1, 5 do
+                for _, photo in ipairs(resolvedRatings[star]) do
+                    photo:setRawMetadata("rating", star)
+                    appliedRatingsCount = appliedRatingsCount + 1
                 end
-                if appliedRejectLabels == 0 then
-                    appliedRejectLabels = #redPhotos
+            end
+        end
+
+        if opts.applyColorLabels and extraColorPhotosCount > 0 then
+            for _, colorName in ipairs(colorNames) do
+                for _, photo in ipairs(explicitColorBuckets[colorName]) do
+                    photo:setRawMetadata("colorNameForLabel", colorName)
+                    appliedExplicitColorLabels = appliedExplicitColorLabels + 1
                 end
             end
         end
@@ -584,6 +662,9 @@ LrTasks.startAsyncTask(function()
             rejectCollectionName
         )
     end
+    if appliedRatingsCount > 0 then
+        summaryLines[#summaryLines + 1] = string.format("• Star Ratings (1–5★): %d", appliedRatingsCount)
+    end
     if appliedPickLabels > 0 or appliedRejectLabels > 0 then
         summaryLines[#summaryLines + 1] = string.format(
             "• Color Labels: %d pick (%s), %d reject (%s)",
@@ -592,6 +673,9 @@ LrTasks.startAsyncTask(function()
             appliedRejectLabels,
             opts.rejectLabel
         )
+    end
+    if appliedExplicitColorLabels > 0 then
+        summaryLines[#summaryLines + 1] = string.format("• Explicit Color Labels: %d", appliedExplicitColorLabels)
     end
     if opts.applyGroups and #resolvedGroups > 0 then
         summaryLines[#summaryLines + 1] = string.format(

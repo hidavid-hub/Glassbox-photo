@@ -579,6 +579,7 @@ export class CompareInspector {
     this.selectedPaths = new Set();
     this.exifCache = new Map();
     this.previewRev = 0;
+    this.rawPreviewHeld = false;
     this._renderToken = 0;
     this.showHistogram = false;
     this.showPeaking = false;
@@ -600,6 +601,7 @@ export class CompareInspector {
     this.btnFaceOverlayEl = document.getElementById("btn-face-overlay");
     this.btnPeakingEl = document.getElementById("btn-toggle-peaking");
     this.btnHistogramEl = document.getElementById("btn-toggle-histogram");
+    this.btnRawHoldEl = document.getElementById("btn-compare-raw-hold");
     this.videoBarEl = document.getElementById("inspector-video-bar");
     this.videoModeControlEl = document.getElementById("video-mode-control");
     this.btnVideoPlayBothEl = document.getElementById("btn-video-play-both");
@@ -643,6 +645,72 @@ export class CompareInspector {
     this.btnVideoPlayBothEl?.addEventListener("click", () => {
       this.togglePlayPauseBoth();
     });
+
+    this.btnRawHoldEl?.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      this.setRawPreviewHeld(true);
+    });
+    ["pointerup", "pointerleave", "pointercancel"].forEach((evName) => {
+      this.btnRawHoldEl?.addEventListener(evName, () => {
+        if (this.rawPreviewHeld) this.setRawPreviewHeld(false);
+      });
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if ((e.key !== "\\" && e.code !== "Backslash") || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+      const tag = (e.target?.tagName || "").toUpperCase();
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || e.target?.isContentEditable) return;
+      if (
+        document.querySelector(
+          ".modal-backdrop:not(.hidden), .survey-overlay:not(.hidden), .review-overlay:not(.hidden), .cmd-palette-backdrop:not(.hidden)"
+        )
+      ) {
+        return;
+      }
+      if (!this.bodyEl || this.bodyEl.offsetParent === null) return;
+      if (!this.metaA?.path && !this.metaB?.path) return;
+      e.preventDefault();
+      this.setRawPreviewHeld(true);
+    });
+
+    document.addEventListener("keyup", (e) => {
+      if ((e.key === "\\" || e.code === "Backslash") && this.rawPreviewHeld) {
+        this.setRawPreviewHeld(false);
+      }
+    });
+
+    window.addEventListener("blur", () => {
+      if (this.rawPreviewHeld) this.setRawPreviewHeld(false);
+    });
+  }
+
+  _buildImageUrl(path, raw = false) {
+    if (!path) return "";
+    const base = `/api/image?path=${encodeURIComponent(path)}&max_dim=1400${raw ? "&raw_preview=1" : ""}`;
+    return this._withPreviewRev(base);
+  }
+
+  setRawPreviewHeld(active) {
+    const hasImg = Boolean(this.metaA?.path || this.metaB?.path);
+    const next = Boolean(active && hasImg);
+    this.rawPreviewHeld = next;
+    const pill = document.getElementById("compare-raw-pill");
+    pill?.classList.toggle("hidden", !next);
+    this.btnRawHoldEl?.classList.toggle("active", next);
+    this.btnRawHoldEl?.setAttribute("aria-pressed", String(next));
+    if (!this.bodyEl) return;
+    if (this.metaA?.path) {
+      const urlA = this._buildImageUrl(this.metaA.path, next);
+      this.bodyEl.querySelectorAll('img[data-hist-role="A"]').forEach((img) => {
+        if (img.getAttribute("src") !== urlA) img.src = urlA;
+      });
+    }
+    if (this.metaB?.path) {
+      const urlB = this._buildImageUrl(this.metaB.path, next);
+      this.bodyEl.querySelectorAll('img[data-hist-role="B"]').forEach((img) => {
+        if (img.getAttribute("src") !== urlB) img.src = urlB;
+      });
+    }
   }
 
   setPreviewRev(rev) {
@@ -1046,8 +1114,8 @@ export class CompareInspector {
     this.modeControlEl?.classList.toggle("hidden", isAudioCompare || isVideoPlay || metas.length < 2);
     this.zoomControlsEl?.classList.toggle("hidden", isAudioCompare || isVideoPlay);
 
-    const refUrl = this._withPreviewRev(`/api/image?path=${encodeURIComponent(refMeta.path)}&max_dim=1400`);
-    const compUrl = this._withPreviewRev(`/api/image?path=${encodeURIComponent(compMeta.path)}&max_dim=1400`);
+    const refUrl = this._buildImageUrl(refMeta.path, this.rawPreviewHeld);
+    const compUrl = this._buildImageUrl(compMeta.path, this.rawPreviewHeld);
 
     const isASelected = !refMeta.is_protected && this.selectedPaths.has(refMeta.path);
     const isBSelected = !compMeta.is_protected && this.selectedPaths.has(compMeta.path);
@@ -1160,6 +1228,7 @@ export class CompareInspector {
       if (this.mode === "wipe") {
         visualHtml = `
           <div class="wipe-stage" id="wipe-stage" title="Drag handle to wipe, wheel to zoom, drag when zoomed to pan">
+            <span class="raw-preview-pill ${this.rawPreviewHeld ? "" : "hidden"}" id="compare-raw-pill" aria-live="polite">ORIGINAL / RAW</span>
             <div class="wipe-layer">
               <img class="zoomable-img" data-hist-role="B" src="${compUrl}" alt="${escapeHtml(compMeta.name)}" data-img-fallback="hide" />
               <canvas class="peaking-overlay zoomable-img ${this.showPeaking ? "" : "hidden"}" data-peaking-role="B" aria-hidden="true"></canvas>
@@ -1197,6 +1266,7 @@ export class CompareInspector {
       } else {
         visualHtml = `
           <div class="sbs-grid">
+            <span class="raw-preview-pill ${this.rawPreviewHeld ? "" : "hidden"}" id="compare-raw-pill" aria-live="polite">ORIGINAL / RAW</span>
             <div class="sbs-card sbs-card-a">
               <div class="sbs-card-head">
                 <div class="sbs-card-pills">
@@ -1251,6 +1321,7 @@ export class CompareInspector {
             </div>
           </div>
           <div class="sbs-img-stage" data-ocr-path="${escapeHtml(compMeta.path)}" title="Wheel to zoom, drag to pan">
+            <span class="raw-preview-pill ${this.rawPreviewHeld ? "" : "hidden"}" id="compare-raw-pill" aria-live="polite">ORIGINAL / RAW</span>
             <img class="zoomable-img" data-hist-role="A" src="${compUrl}" alt="${escapeHtml(compMeta.name)}" data-img-fallback="no-preview" />
             <canvas class="peaking-overlay zoomable-img ${this.showPeaking ? "" : "hidden"}" data-peaking-role="A" aria-hidden="true"></canvas>
             <canvas class="face-overlay zoomable-img ${this.showFaceOverlay && hasFaces ? "" : "hidden"}" data-face-role="A" aria-hidden="true"></canvas>

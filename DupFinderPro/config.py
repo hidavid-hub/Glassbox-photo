@@ -8,7 +8,7 @@ from PIL import Image
 # --- Application Info ---
 APP_NAME = "GlassBox Photo"
 APP_SLUG = "GlassBoxPhoto"
-APP_VERSION = "9.13.0"
+APP_VERSION = "9.14.4"
 VERSION = APP_VERSION
 
 # --- Constants ---

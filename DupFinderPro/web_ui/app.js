@@ -19,6 +19,7 @@ import { createModelManagerController } from "./model_manager.js";
 import { createMobileCompanionController } from "./mobile_companion_ui.js";
 import { createBatchRenameController } from "./batch_rename.js";
 import { createGalleryExportController } from "./gallery_export_ui.js";
+import { createCardIngestController } from "./ingest_modal.js";
 import {
   createResultsViewController,
   formatClutterLabel,
@@ -241,6 +242,9 @@ const el = {
   btnCachePrune: document.getElementById("btn-cache-prune"),
   btnCacheCompact: document.getElementById("btn-cache-compact"),
   btnCacheClear: document.getElementById("btn-cache-clear"),
+  selectOfflineThumbCacheMb: document.getElementById("select-offline-thumb-cache-mb"),
+  offlineThumbCacheStats: document.getElementById("offline-thumb-cache-stats"),
+  btnClearOfflineThumbCache: document.getElementById("btn-clear-offline-thumb-cache"),
   selectDefaultAction: document.getElementById("select-default-action"),
   togglePreserveDate: document.getElementById("toggle-preserve-date"),
   chkFaceCullingEnabled: document.getElementById("chk-face-culling-enabled"),
@@ -259,6 +263,7 @@ const el = {
   btnCatalogRefresh: document.getElementById("btn-catalog-refresh"),
   btnLrDisconnect: document.getElementById("btn-lr-disconnect"),
   btnLrPluginFolder: document.getElementById("btn-lr-plugin-folder"),
+  btnInstallLrPlugin: document.getElementById("btn-install-lr-plugin"),
   btnInstallDtBridge: document.getElementById("btn-install-dt-bridge"),
   lrDetectedList: document.getElementById("lr-detected-list"),
   chkCatalogEditedPreviews: document.getElementById("chk-catalog-edited-previews"),
@@ -286,6 +291,7 @@ const el = {
   btnPeopleCluster: document.getElementById("btn-people-cluster"),
   btnPeopleReverseFace: document.getElementById("btn-people-reverse-face"),
   btnPeopleRebuildProtos: document.getElementById("btn-people-rebuild-protos"),
+  btnPeopleRematchUnnamed: document.getElementById("btn-people-rematch-unnamed"),
   btnPeopleClearAll: document.getElementById("btn-people-clear-all"),
   btnPeopleCloseX: document.getElementById("btn-people-close-x"),
   btnPeopleClose: document.getElementById("btn-people-close"),
@@ -460,6 +466,7 @@ const el = {
   btnLibVideoGrab: document.getElementById("btn-lib-video-grab"),
   btnLibVideoCloseX: document.getElementById("btn-lib-video-close-x"),
   btnLibVideoClose: document.getElementById("btn-lib-video-close"),
+  btnLibImportCard: document.getElementById("btn-lib-import-card"),
   headerJobPill: document.getElementById("header-job-pill"),
   headerJobLabel: document.getElementById("header-job-label"),
   btnHeaderJobCancel: document.getElementById("btn-header-job-cancel"),
@@ -640,6 +647,8 @@ const el = {
   catExportRejectsCount: document.getElementById("cat-export-rejects-count"),
   chkCatExportPicks: document.getElementById("chk-cat-export-picks"),
   catExportPicksCount: document.getElementById("cat-export-picks-count"),
+  chkCatExportRatings: document.getElementById("chk-cat-export-ratings"),
+  catExportRatingsCount: document.getElementById("cat-export-ratings-count"),
   chkCatExportGroups: document.getElementById("chk-cat-export-groups"),
   catExportGroupsCount: document.getElementById("cat-export-groups-count"),
   catExportGroupsSubtitle: document.getElementById("cat-export-groups-subtitle"),
@@ -801,6 +810,17 @@ const reviewOverlay = new ReviewOverlay(el.reviewOverlay, {
   },
   onEditXmp: (path) => {
     if (path) openXmpEditorModal(Array.isArray(path) ? path : [path]);
+  },
+  onContextMenu: (x, y, path, meta) => {
+    if (!path) return;
+    const isLib = state.workspace === "library";
+    const libItem = isLib
+      ? (libraryView?.items?.find((it) => it.path === path || it.canonical_path === path) || meta || null)
+      : null;
+    showContextMenu(x, y, path, {
+      source: isLib ? "library" : "session",
+      item: libItem,
+    });
   },
   onQuickXmp: async (path, patch) => {
     if (!path) return false;
@@ -1272,6 +1292,12 @@ function applyBootstrapSettings(settings) {
   if (typeof settings.default_cleanup_action === "string" && settings.default_cleanup_action) {
     applyDefaultAction(settings.default_cleanup_action);
   }
+  if (el.selectOfflineThumbCacheMb) {
+    const val = String(settings.offline_thumb_cache_mb ?? 500);
+    if ([...el.selectOfflineThumbCacheMb.options].some((o) => o.value === val)) {
+      el.selectOfflineThumbCacheMb.value = val;
+    }
+  }
   if (typeof settings.active_ai_model === "string" && settings.active_ai_model) {
     state.activeAiModel = settings.active_ai_model;
   }
@@ -1333,6 +1359,9 @@ function applyBootstrapSettings(settings) {
       libraryView.applyPersistedSettings(settings);
     } else if (typeof libraryView.setEditedPreviewEnabled === "function") {
       libraryView.setEditedPreviewEnabled(state.showCatalogEditedPreviews, { bumpRev: false, rerender: false });
+    }
+    if (typeof settings.pair_raw_jpeg === "boolean") {
+      libraryView.setPairRawJpeg?.(Boolean(settings.pair_raw_jpeg));
     }
   }
 }
@@ -1398,6 +1427,32 @@ async function fetchCacheStats() {
     el.btnCacheClear.disabled = count === 0 && bytes === 0;
   } catch {
     el.settingsCacheStats.textContent = "Cache stats unavailable.";
+  }
+}
+
+function renderOfflineThumbCacheStats(st) {
+  if (!el.offlineThumbCacheStats) return;
+  const count = Number(st?.file_count ?? 0);
+  const bytes = Number(st?.total_bytes ?? 0);
+  const maxMb = Number(st?.max_mb ?? 500);
+  if (!st || !st.enabled) {
+    el.offlineThumbCacheStats.textContent = "Disabled (0 MB)";
+  } else {
+    el.offlineThumbCacheStats.textContent = `${count.toLocaleString()} cached · ${formatBytes(bytes)} / ${maxMb} MB`;
+  }
+  if (el.btnClearOfflineThumbCache) {
+    el.btnClearOfflineThumbCache.disabled = count === 0;
+  }
+}
+
+async function refreshOfflineThumbCacheStats() {
+  if (!el.offlineThumbCacheStats) return;
+  try {
+    const st = await apiFetch("/api/cache/offline-thumbs/stats");
+    renderOfflineThumbCacheStats(st);
+  } catch {
+    el.offlineThumbCacheStats.textContent = "Offline cache stats unavailable.";
+    if (el.btnClearOfflineThumbCache) el.btnClearOfflineThumbCache.disabled = true;
   }
 }
 
@@ -1833,6 +1888,7 @@ function openSettingsPopover(tab = null) {
   el.btnSettings.classList.add("active");
   el.btnSettings.setAttribute("aria-expanded", "true");
   fetchCacheStats();
+  refreshOfflineThumbCacheStats();
   fetchIgnoredStats();
   fetchExplorerMenuSetting();
   fetchAiModels();
@@ -1911,6 +1967,7 @@ const peopleManager = createPeopleManager({
   btnClusterEl: el.btnPeopleCluster,
   btnReverseFaceEl: el.btnPeopleReverseFace,
   btnRebuildProtosEl: el.btnPeopleRebuildProtos,
+  btnRematchUnnamedEl: el.btnPeopleRematchUnnamed,
   btnClearEl: el.btnPeopleClearAll,
   btnCloseXEl: el.btnPeopleCloseX,
   btnCloseEl: el.btnPeopleClose,
@@ -3013,6 +3070,219 @@ async function handleExternalReverseImage(rawPath) {
 // SSE Stream & Status Hydration
 // ============================================================================
 let eventSource = null;
+let _mobileUploadRefreshTimer = null;
+
+function _normDesktopPathKey(p) {
+  return String(p || "").replace(/\//g, "\\").toLowerCase();
+}
+
+function _resolveMobileSyncPaths(rawPath) {
+  const clean = String(rawPath || "").trim();
+  if (!clean) {
+    return { matchedPaths: [], libPath: "", sessPath: "", hasSessMatch: false };
+  }
+  const needle = _normDesktopPathKey(clean);
+  const matched = new Set([clean]);
+  let libPath = "";
+  let sessPath = "";
+  let hasSessMatch = false;
+
+  const hasLib = typeof libraryView !== "undefined" && libraryView;
+  if (hasLib) {
+    if (Array.isArray(libraryView.items)) {
+      for (const it of libraryView.items) {
+        const ip = String(it?.path || "");
+        if (ip && _normDesktopPathKey(ip) === needle) {
+          matched.add(ip);
+          if (!libPath) libPath = ip;
+        }
+      }
+    }
+    for (const wp of libraryView.winnerPaths || []) {
+      if (wp && _normDesktopPathKey(wp) === needle) matched.add(wp);
+    }
+    for (const lp of libraryView.loserPaths || []) {
+      if (lp && _normDesktopPathKey(lp) === needle) matched.add(lp);
+    }
+  }
+
+  for (const wp of state.surveyWinners || []) {
+    if (wp && _normDesktopPathKey(wp) === needle) matched.add(wp);
+  }
+  for (const lp of state.surveyLosers || []) {
+    if (lp && _normDesktopPathKey(lp) === needle) matched.add(lp);
+  }
+
+  for (const dupSet of state.sets || []) {
+    for (const m of dupSet?.metas || []) {
+      const mp = String(m?.path || "");
+      if (mp && _normDesktopPathKey(mp) === needle) {
+        matched.add(mp);
+        hasSessMatch = true;
+        if (!sessPath) sessPath = mp;
+      }
+    }
+  }
+
+  return {
+    matchedPaths: [...matched],
+    libPath: libPath || clean,
+    sessPath: sessPath || clean,
+    hasSessMatch,
+  };
+}
+
+function _handleMobileActivityEvent(msg) {
+  if (!msg || typeof msg !== "object") return;
+  const hasLib = typeof libraryView !== "undefined" && libraryView;
+
+  if (msg.action === "mark") {
+    const rawPath = String(msg.path || "").trim();
+    if (!rawPath) return;
+    if (!state.surveyWinners) state.surveyWinners = new Set();
+    if (!state.surveyLosers) state.surveyLosers = new Set();
+
+    const rawMark = String(msg.mark || "").trim().toLowerCase();
+    const normMark =
+      rawMark === "winner"
+        ? "winner"
+        : rawMark === "loser" || rawMark === "reject"
+          ? "loser"
+          : "";
+
+    const { matchedPaths, libPath, sessPath, hasSessMatch } = _resolveMobileSyncPaths(rawPath);
+    for (const p of matchedPaths) {
+      state.surveyWinners.delete(p);
+      state.surveyLosers.delete(p);
+      if (hasLib) {
+        libraryView.winnerPaths?.delete(p);
+        libraryView.loserPaths?.delete(p);
+      }
+    }
+
+    if (normMark === "winner") {
+      state.surveyWinners.add(sessPath);
+      if (libPath !== sessPath) state.surveyWinners.add(libPath);
+      state.selectedPaths.delete(sessPath);
+      if (hasLib) {
+        libraryView.winnerPaths?.add(libPath);
+        libraryView.selectedPaths?.delete(libPath);
+      }
+    } else if (normMark === "loser") {
+      state.surveyLosers.add(sessPath);
+      if (libPath !== sessPath) state.surveyLosers.add(libPath);
+      if (hasLib) {
+        libraryView.loserPaths?.add(libPath);
+      }
+    }
+
+    try {
+      const payload = _collectSurveyOutcomes();
+      if (payload.winners.length === 0 && payload.losers.length === 0) {
+        localStorage.removeItem(SURVEY_OUTCOMES_STORAGE_KEY);
+      } else {
+        localStorage.setItem(SURVEY_OUTCOMES_STORAGE_KEY, JSON.stringify(payload));
+      }
+    } catch {
+      // Ignore storage quota errors
+    }
+
+    if (hasLib) {
+      const needle = _normDesktopPathKey(rawPath);
+      if (Array.isArray(libraryView.items)) {
+        for (const it of libraryView.items) {
+          if (it && _normDesktopPathKey(it.path) === needle) {
+            it.survey_mark = normMark;
+          }
+        }
+      }
+      for (const p of matchedPaths) {
+        libraryView.patchCardInPlace?.(p);
+      }
+      libraryView.renderStatusBar?.();
+      libraryView.renderFacets?.();
+    }
+
+    if (state.workspace === "session" && state.sets.length > 0 && hasSessMatch) {
+      renderResults();
+      updateSelectionUI();
+    }
+  } else if (msg.action === "rate") {
+    const rawPath = String(msg.path || "").trim();
+    if (!rawPath) return;
+    const patch = {};
+    if (msg.has_rating || (msg.rating !== undefined && msg.rating !== null)) {
+      const rVal = Number(msg.rating);
+      patch.rating = rVal;
+      patch.xmp_rating = rVal;
+    }
+    if (msg.has_label || typeof msg.label === "string") {
+      const lVal = String(msg.label || "");
+      patch.label = lVal;
+      patch.xmp_label = lVal;
+    }
+    if (!("rating" in patch) && !("label" in patch)) return;
+
+    const { matchedPaths, hasSessMatch } = _resolveMobileSyncPaths(rawPath);
+    const needle = _normDesktopPathKey(rawPath);
+
+    for (const p of matchedPaths) {
+      inspector?.exifCache?.delete(p);
+    }
+
+    if (hasSessMatch) {
+      for (const dupSet of state.sets || []) {
+        for (const m of dupSet?.metas || []) {
+          if (m && _normDesktopPathKey(m.path) === needle) {
+            if ("rating" in patch) m.xmp_rating = patch.rating;
+            if ("label" in patch) m.xmp_label = patch.label;
+          }
+        }
+      }
+      if (state.workspace === "session") {
+        renderResults();
+      }
+    }
+
+    if (hasLib) {
+      libraryView.invalidateExifCache?.(matchedPaths);
+      if (Array.isArray(libraryView.items)) {
+        for (const it of libraryView.items) {
+          if (it && _normDesktopPathKey(it.path) === needle) {
+            if ("rating" in patch) it.xmp_rating = patch.rating;
+            if ("label" in patch) it.xmp_label = patch.label;
+          }
+        }
+      }
+      const patched = libraryView.applyXmpPatch?.(matchedPaths, patch);
+      if (!patched) {
+        for (const p of matchedPaths) {
+          libraryView.patchCardInPlace?.(p);
+        }
+      }
+      if (state.workspace === "library") {
+        libraryView.loadFacets?.();
+      } else {
+        libraryView.markDirty?.(matchedPaths);
+      }
+    }
+  } else if (msg.action === "upload") {
+    showToast(`📱 Mobile upload: ${msg.filename || "file"}`, "info");
+    if (msg.library_indexed && hasLib) {
+      if (state.workspace !== "library") {
+        libraryView.markDirty?.(msg.path ? [msg.path] : null);
+      }
+      if (_mobileUploadRefreshTimer) clearTimeout(_mobileUploadRefreshTimer);
+      _mobileUploadRefreshTimer = setTimeout(() => {
+        _mobileUploadRefreshTimer = null;
+        if (typeof libraryView !== "undefined" && libraryView) {
+          libraryView.queryItems?.();
+          libraryView.loadFacets?.();
+        }
+      }, 600);
+    }
+  }
+}
 
 function connectSSE() {
   if (eventSource) eventSource.close();
@@ -3111,6 +3381,8 @@ function connectSSE() {
         showActionProgress(msg.action, msg.done, msg.total, msg.pct, msg.file);
       } else if (msg.type === "action_complete") {
         hideActionProgress();
+      } else if (msg.type === "mobile_activity") {
+        _handleMobileActivityEvent(msg);
       }
     } catch {
       // Ignore malformed heartbeat frames
@@ -5621,6 +5893,21 @@ function renderFaceAssignModal() {
     });
   });
 
+  const syncReviewOverlayPeople = () => {
+    if (!reviewOverlay?.isOpen) return;
+    const updatedPeopleForPhoto = (_faceAssignState.faces || [])
+      .filter((f) => f && !f.is_ignored && String(f.person_id || "").trim())
+      .map((f) => ({
+        person_id: f.person_id,
+        name: f.name,
+        is_named: Boolean(f.is_named),
+        is_priority: Boolean(f.is_priority),
+        face_index: f.face_index,
+        bbox: f.bbox,
+      }));
+    reviewOverlay.updatePhotoPeople(path, updatedPeopleForPhoto);
+  };
+
   body.querySelectorAll("[data-assign-save]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       const fIdx = Number(btn.dataset.assignSave);
@@ -5650,6 +5937,7 @@ function renderFaceAssignModal() {
             targetFace.is_ignored = true;
           }
           renderFaceAssignModal();
+          syncReviewOverlayPeople();
           const rmSuffix = propRemoved > 0 ? ` (+${propRemoved} similar ${propRemoved === 1 ? "face" : "faces"} removed)` : "";
           showToast(`Removed assignment for Face #${fIdx + 1}${rmSuffix}.`, "info");
           if (state.sets.length > 0) await fetchResults(false);
@@ -5697,6 +5985,7 @@ function renderFaceAssignModal() {
           targetFace.is_ignored = false;
         }
         renderFaceAssignModal();
+        syncReviewOverlayPeople();
         const propSuffix =
           propagatedCount > 0
             ? ` (+${propagatedCount} similar ${propagatedCount === 1 ? "face" : "faces"} updated)`
@@ -5753,6 +6042,7 @@ function renderFaceAssignModal() {
           targetFace.is_ignored = true;
         }
         renderFaceAssignModal();
+        syncReviewOverlayPeople();
         const rmSuffix = propRemoved > 0 ? ` (+${propRemoved} similar ${propRemoved === 1 ? "face" : "faces"} removed)` : "";
         showToast(`Removed assignment for Face #${fIdx + 1}${rmSuffix}.`, "info");
         if (state.sets.length > 0) await fetchResults(false);
@@ -6997,6 +7287,7 @@ const libraryView = new LibraryView({
   onOpenHighlightsModal: () => openLibraryHighlightsModal(),
   onEditXmp: (path) => openXmpEditorModal(Array.isArray(path) ? path : [path]),
   onAutoTag: (path) => openAutoTagModal([path]),
+  onOpenAutoTag: (paths) => openAutoTagModal(paths),
   onVlmCaption: (path) => vlmController.openCaption([path]),
   onRunOcr: (path) => runInspectorOcr(path, { force: false, openPanel: true, fromLibrary: true }),
   onIdentifyFaces: (path) => identifyFacesInPhoto(path),
@@ -7062,6 +7353,41 @@ const libraryView = new LibraryView({
 const galleryExportController = createGalleryExportController({
   apiFetch,
   showToast,
+});
+
+const cardIngestController = createCardIngestController({
+  apiFetch,
+  showToast,
+  onBrowseFolder: async () => {
+    try {
+      const res = await apiFetch("/api/dialog/folder", { method: "POST" });
+      return res?.path || "";
+    } catch (err) {
+      showToast(`Could not open folder picker: ${err.message}`, "error");
+      return "";
+    }
+  },
+  onIngestComplete: async () => {
+    if (typeof libraryView !== "undefined" && libraryView) {
+      await libraryView.loadRoots();
+      await Promise.all([libraryView.loadFacets(), libraryView.queryItems()]);
+    }
+  },
+  onOpenImportedShoot: async (result) => {
+    switchWorkspace("library");
+    if (typeof libraryView !== "undefined" && libraryView) {
+      await libraryView.loadRoots();
+      if (result?.root_id) {
+        libraryView._setSelectedRootIds([String(result.root_id)]);
+        libraryView.filters.offset = 0;
+      }
+      await Promise.all([
+        libraryView.loadTimeline(),
+        libraryView.loadFacets(),
+        libraryView.queryItems(),
+      ]);
+    }
+  },
 });
 
 function openSessionGalleryExport() {
@@ -7170,6 +7496,7 @@ const {
   refreshConnectedCatalog,
   disconnectLightroomCatalog,
   openLightroomPluginFolder,
+  installLightroomPlugin,
   installDarktableLuaBridge,
   updateCatalogExportConfirmState,
   openCatalogExportModal,
@@ -8490,6 +8817,7 @@ function handleKeyboard(e) {
     closeRenameModal();
     batchRenameController.close();
     galleryExportController.close();
+    cardIngestController.close();
     closeShortcutsModal();
     closeAboutModal();
     closeModelsModal();
@@ -8638,6 +8966,13 @@ function wireEvents() {
   commandPaletteController.bindEvents();
   batchRenameController.bindEvents();
   galleryExportController.bindEvents();
+  cardIngestController.bindEvents();
+  el.btnLibImportCard?.addEventListener("click", () => {
+    const roots = Array.isArray(libraryView?.roots) ? libraryView.roots : [];
+    const onlineRoot =
+      roots.find((r) => r && !r.is_offline && r.path) || roots.find((r) => r && r.path);
+    cardIngestController.open(onlineRoot?.path || "");
+  });
 
   // Settings Popover & AI Model
   el.btnSettings?.addEventListener("click", (e) => {
@@ -8670,6 +9005,38 @@ function wireEvents() {
   el.btnCachePrune?.addEventListener("click", pruneHashCache);
   el.btnCacheCompact?.addEventListener("click", compactHashCache);
   el.btnCacheClear?.addEventListener("click", clearHashCache);
+  el.selectOfflineThumbCacheMb?.addEventListener("change", async () => {
+    const mb = Number(el.selectOfflineThumbCacheMb.value);
+    try {
+      await apiFetch("/api/settings", {
+        method: "PATCH",
+        body: { offline_thumb_cache_mb: mb },
+      });
+      await refreshOfflineThumbCacheStats();
+      showToast(
+        mb === 0
+          ? "Offline USB thumbnail cache disabled."
+          : `Offline USB thumbnail cache limit set to ${mb >= 1024 ? `${mb / 1024} GB` : `${mb} MB`}.`,
+        "info"
+      );
+    } catch (err) {
+      showToast(`Failed to update offline cache limit: ${err.message}`, "error");
+    }
+  });
+  el.btnClearOfflineThumbCache?.addEventListener("click", async () => {
+    try {
+      el.btnClearOfflineThumbCache.disabled = true;
+      const res = await apiFetch("/api/cache/offline-thumbs/clear", { method: "POST" });
+      renderOfflineThumbCacheStats(res);
+      showToast(
+        `Cleared ${Number(res?.removed_files ?? 0)} cached offline thumbnails (${formatBytes(Number(res?.reclaimed_bytes ?? 0))} freed)`,
+        "success"
+      );
+    } catch (err) {
+      showToast(`Failed to clear offline thumbnail cache: ${err.message}`, "error");
+      await refreshOfflineThumbCacheStats();
+    }
+  });
   el.selectDefaultAction?.addEventListener("change", () => {
     applyDefaultAction(el.selectDefaultAction.value);
     saveSettingsPatch({ default_cleanup_action: state.defaultAction });

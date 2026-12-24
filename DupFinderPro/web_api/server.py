@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import asynccontextmanager
 import csv
 from datetime import datetime, timezone
+import functools
 import gc
 from io import BytesIO
 import json
@@ -32,6 +33,7 @@ import re
 import secrets
 import shutil
 import sqlite3
+import stat
 import subprocess
 import sys
 import threading
@@ -40,7 +42,7 @@ from typing import Any, Callable, Optional
 from urllib.parse import urlparse
 import webbrowser
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import Body, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 import numpy as np
@@ -84,6 +86,7 @@ from backend.face_identity import (
 )
 from backend.geo_tagger import release_geo_index
 from backend.highlight_picker import BLUR_ABSOLUTE_FLOOR, select_highlights_mmr
+from backend.raw_jpeg_pairing import expand_paths_with_pairs
 from backend.commands import (
     BatchRenameCommand,
     Command,
@@ -212,6 +215,7 @@ from utils.explorer_menu import (
 )
 from utils.helpers import win_long_path
 from utils.image_io import HEIC_SUPPORTED, RAW_SUPPORTED, open_image_safe
+from utils.offline_thumb_cache import OfflineThumbCache
 from utils.report_generator import generate_enhanced_html_report
 from utils.thumbnail_cache import ThumbnailLoader
 from web_api.routers.catalog import build_catalog_router
@@ -279,6 +283,7 @@ from web_api.schemas import (
     OcrEngineSelectRequest,
     OcrExtractRequest,
     PeopleRebuildPrototypesRequest,
+    PeopleRematchUnnamedRequest,
     VideoGrabFrameRequest,
     VideoSceneIndexRequest,
     MapSettingsRequest,
@@ -317,6 +322,7 @@ logger = logging.getLogger(__name__)
 
 WEB_UI_DIR = CONFIG_WEB_UI_DIR
 EXPORTS_DIR = CONFIG_EXPORTS_DIR
+OFFLINE_THUMBS_DIR = os.path.join(APP_DIR, "offline_thumbs")
 LAST_SESSION_FILE = os.path.join(SESSIONS_DIR, "last_session.json")
 _PROFILE_NAME_RE = re.compile(r"^[A-Za-z0-9 _-]{1,64}$")
 _VALID_CLEANUP_ACTIONS = ("trash", "vault", "quarantine", "hardlink")
@@ -813,12 +819,30 @@ class AppContext:
         self.lock = threading.Lock()
         self.instance_token: Optional[str] = instance_token
         self.state = WebStateManager()
-        self.thumbnail_loader = ThumbnailLoader(max_cache_items=64, max_workers=4)
+        self.thumbnail_loader = ThumbnailLoader(max_cache_items=0, max_workers=4)
         self._thumb_bytes_lock = threading.Lock()
-        self._thumb_bytes_cache: OrderedDict[tuple[str, int], bytes] = OrderedDict()
+        self._thumb_bytes_cache: OrderedDict[tuple, bytes] = OrderedDict()
         self._thumb_bytes_max = 500
         self._thumb_bytes_max_bytes: int = 24 * 1024 * 1024
         self._thumb_bytes_total: int = 0
+
+        self._preview_bytes_lock = threading.Lock()
+        self._preview_bytes_cache: OrderedDict[tuple, bytes] = OrderedDict()
+        self._preview_bytes_max = 160
+        self._preview_bytes_max_bytes: int = 16 * 1024 * 1024
+        self._preview_bytes_total: int = 0
+
+        self._path_guard_lock = threading.Lock()
+        self._path_guard_gen: int = 0
+        self._session_roots_cache: Optional[
+            tuple[tuple[str, ...], str, str, tuple[str, ...], Optional[str], Optional[str]]
+        ] = None
+        self._lib_roots_cache: Optional[
+            tuple[float, int, tuple[str, ...], tuple[str, ...]]
+        ] = None
+        self._known_paths_cache: Optional[
+            tuple[tuple[Any, ...], Any, Any, frozenset[str]]
+        ] = None
 
         self.scanning: bool = False
         self.status: str = "Ready"
@@ -833,6 +857,10 @@ class AppContext:
         self.active_ai_model: Optional[str] = default_model_name
         self.compute_device: str = "auto"
         self.settings: dict[str, Any] = build_default_settings(active_ai_model=default_model_name)
+        self.offline_thumb_cache = OfflineThumbCache(
+            OFFLINE_THUMBS_DIR,
+            max_bytes=int(self.settings.get("offline_thumb_cache_mb", 500)) * 1024 * 1024,
+        )
         self.lightroom_index = LightroomCatalogIndex()
         self.lightroom_adapter = LightroomCatalogAdapter(self.lightroom_index)
         self.darktable_adapter = DarktableCatalogAdapter()
@@ -1264,6 +1292,7 @@ class AppContext:
             "show_help_hints",
             "dismissed_ai_setup_banner",
             "loupe_auto_advance",
+            "pair_raw_jpeg",
         ):
             _bval = data.get(_bool_key)
             if isinstance(_bval, bool):
@@ -1280,6 +1309,12 @@ class AppContext:
         _stk_win = data.get("library_stack_window")
         if isinstance(_stk_win, (int, float)) and not isinstance(_stk_win, bool):
             self.settings["library_stack_window"] = max(5, min(86400, int(_stk_win)))
+
+        _otc_mb = data.get("offline_thumb_cache_mb")
+        if isinstance(_otc_mb, (int, float)) and not isinstance(_otc_mb, bool):
+            _otc_clamped = max(0, min(4096, int(_otc_mb)))
+            self.settings["offline_thumb_cache_mb"] = _otc_clamped
+            self.offline_thumb_cache.set_max_bytes(_otc_clamped * 1024 * 1024)
 
         lib_sort_val = data.get("library_sort")
         if isinstance(lib_sort_val, str):
@@ -1412,14 +1447,14 @@ class AppContext:
                 except queue.Empty:
                     pass
 
-    def get_thumb_bytes(self, key: tuple[str, int]) -> Optional[bytes]:
+    def get_thumb_bytes(self, key: tuple) -> Optional[bytes]:
         with self._thumb_bytes_lock:
             if key in self._thumb_bytes_cache:
                 self._thumb_bytes_cache.move_to_end(key)
                 return self._thumb_bytes_cache[key]
             return None
 
-    def put_thumb_bytes(self, key: tuple[str, int], data: bytes) -> None:
+    def put_thumb_bytes(self, key: tuple, data: bytes) -> None:
         with self._thumb_bytes_lock:
             existing = self._thumb_bytes_cache.get(key)
             if existing is not None:
@@ -1433,6 +1468,38 @@ class AppContext:
             ):
                 _evicted_key, evicted_data = self._thumb_bytes_cache.popitem(last=False)
                 self._thumb_bytes_total = max(0, self._thumb_bytes_total - len(evicted_data))
+
+    def clear_thumb_bytes(self) -> None:
+        with self._thumb_bytes_lock:
+            self._thumb_bytes_cache.clear()
+            self._thumb_bytes_total = 0
+
+    def get_preview_bytes(self, key: tuple) -> Optional[bytes]:
+        with self._preview_bytes_lock:
+            if key in self._preview_bytes_cache:
+                self._preview_bytes_cache.move_to_end(key)
+                return self._preview_bytes_cache[key]
+            return None
+
+    def put_preview_bytes(self, key: tuple, data: bytes) -> None:
+        with self._preview_bytes_lock:
+            existing = self._preview_bytes_cache.get(key)
+            if existing is not None:
+                self._preview_bytes_total = max(0, self._preview_bytes_total - len(existing))
+            self._preview_bytes_cache[key] = data
+            self._preview_bytes_total += len(data)
+            self._preview_bytes_cache.move_to_end(key)
+            while self._preview_bytes_cache and (
+                len(self._preview_bytes_cache) > self._preview_bytes_max
+                or self._preview_bytes_total > self._preview_bytes_max_bytes
+            ):
+                _evicted_key, evicted_data = self._preview_bytes_cache.popitem(last=False)
+                self._preview_bytes_total = max(0, self._preview_bytes_total - len(evicted_data))
+
+    def clear_preview_bytes(self) -> None:
+        with self._preview_bytes_lock:
+            self._preview_bytes_cache.clear()
+            self._preview_bytes_total = 0
 
     def get_avatar_cached(self, key: tuple[str, int, str, int]) -> Optional[bytes]:
         with self._avatar_cache_lock:
@@ -1496,10 +1563,10 @@ class AppContext:
             self._survey_tile_cache_bytes = 0
 
     def clear_thumb_caches(self) -> None:
-        """Clears encoded thumbnail bytes, decoded PIL thumbnail caches, avatar LRU, survey tile LRU, and gear cache."""
-        with self._thumb_bytes_lock:
-            self._thumb_bytes_cache.clear()
-            self._thumb_bytes_total = 0
+        """Clears encoded thumbnail bytes, preview bytes, decoded PIL thumbnail caches, avatar LRU, survey tile LRU, and gear cache."""
+        self.clear_thumb_bytes()
+        self.clear_preview_bytes()
+        self.invalidate_allowed_roots_cache()
         self.invalidate_avatar_cache(None)
         self.clear_survey_tile_cache()
         with self._gear_cache_lock:
@@ -2124,12 +2191,131 @@ class AppContext:
                 continue
         return False
 
+    def _hook_library_store_invalidation(self, store: Any) -> None:
+        if store is None or getattr(store, "_path_guard_hooked", False):
+            return
+        try:
+            for meth_name in ("add_root", "remove_root", "delete_root", "clear_all", "clear"):
+                orig = getattr(store, meth_name, None)
+                if callable(orig):
+                    def _make_wrapper(fn: Callable[..., Any]) -> Callable[..., Any]:
+                        @functools.wraps(fn)
+                        def _wrapped(*args: Any, **kwargs: Any) -> Any:
+                            try:
+                                return fn(*args, **kwargs)
+                            finally:
+                                self.invalidate_allowed_roots_cache()
+
+                        return _wrapped
+
+                    setattr(store, meth_name, _make_wrapper(orig))
+            setattr(store, "_path_guard_hooked", True)
+        except Exception:
+            pass
+
+    def invalidate_allowed_roots_cache(self) -> None:
+        """Invalidates cached resolved roots and session known-paths for `is_path_allowed`."""
+        with self._path_guard_lock:
+            self._path_guard_gen += 1
+            self._session_roots_cache = None
+            self._lib_roots_cache = None
+            self._known_paths_cache = None
+
     def get_library_store(self) -> LibraryStore:
         """Lazily initializes and returns the shared persistent `LibraryStore`."""
         with self._library_store_lock:
             if self._library_store is None:
                 self._library_store = LibraryStore()
-            return self._library_store
+            store = self._library_store
+        self._hook_library_store_invalidation(store)
+        return store
+
+    def _get_resolved_lib_roots(self, force_refresh: bool = False) -> tuple[tuple[str, ...], bool]:
+        now = time.monotonic()
+        with self._library_store_lock:
+            current_store = self._library_store
+        if not force_refresh and current_store is not None:
+            with self._path_guard_lock:
+                lib_cached = self._lib_roots_cache
+            if (
+                lib_cached is not None
+                and lib_cached[1] == id(current_store)
+                and (now - lib_cached[0]) <= 1.0
+            ):
+                return lib_cached[3], True
+
+        try:
+            store = self.get_library_store()
+            raw_roots = tuple(r for r in store.get_root_paths() if r)
+            store_id = id(store)
+        except Exception:
+            return (), False
+
+        with self._path_guard_lock:
+            prev = self._lib_roots_cache
+        if prev is not None and prev[1] == store_id and prev[2] == raw_roots:
+            resolved_nc = prev[3]
+        else:
+            r_list: list[str] = []
+            for root in raw_roots:
+                try:
+                    r_list.append(os.path.normcase(os.path.realpath(root)))
+                except (ValueError, OSError):
+                    continue
+            resolved_nc = tuple(r_list)
+
+        with self._path_guard_lock:
+            self._lib_roots_cache = (time.monotonic(), store_id, raw_roots, resolved_nc)
+        return resolved_nc, False
+
+    def _get_resolved_known_paths(self) -> frozenset[str]:
+        with self._path_guard_lock:
+            gen = self._path_guard_gen
+            kp_cached = self._known_paths_cache
+        with self.lock:
+            dups_ref = self.duplicates
+            empty_ref = self.empty_folders
+            if not dups_ref and not empty_ref:
+                return frozenset()
+            first_m = dups_ref[0].get("metas", ()) if dups_ref else ()
+            last_m = dups_ref[-1].get("metas", ()) if dups_ref else ()
+            kp_sig = (
+                gen,
+                id(dups_ref),
+                len(dups_ref),
+                len(first_m),
+                first_m[0].get("path") if first_m else None,
+                first_m[-1].get("path") if first_m else None,
+                len(last_m),
+                last_m[0].get("path") if last_m else None,
+                last_m[-1].get("path") if last_m else None,
+                id(empty_ref),
+                len(empty_ref),
+                empty_ref[0] if empty_ref else None,
+                empty_ref[-1] if empty_ref else None,
+            )
+            if kp_cached is not None and kp_cached[0] == kp_sig:
+                return kp_cached[3]
+            raw_known = {
+                meta["path"]
+                for dup_set in dups_ref
+                for meta in dup_set.get("metas", [])
+                if "path" in meta and not meta.get("is_query")
+            }
+            raw_known.update(empty_ref)
+
+        resolved_set: set[str] = set()
+        for kp in raw_known:
+            if not kp or not isinstance(kp, str):
+                continue
+            try:
+                resolved_set.add(os.path.normcase(os.path.realpath(kp)))
+            except (OSError, ValueError):
+                continue
+        frozen = frozenset(resolved_set)
+        with self._path_guard_lock:
+            self._known_paths_cache = (kp_sig, dups_ref, empty_ref, frozen)
+        return frozen
 
     def is_path_allowed(
         self,
@@ -2144,63 +2330,111 @@ class AppContext:
         try:
             abs_target = os.path.abspath(path)
             real_target = os.path.realpath(path)
-        except OSError:
+        except (OSError, ValueError):
             return False
 
-        with self.lock:
-            allowed_roots = list(self.folders)
-            known_paths = {
-                meta["path"]
-                for dup_set in self.duplicates
-                for meta in dup_set.get("metas", [])
-                if "path" in meta and not meta.get("is_query")
-            }
-            known_paths.update(self.empty_folders)
-            reference_paths = set(self.allowed_reference_paths) if allow_reference else set()
+        real_target_nc = os.path.normcase(real_target)
 
-        if allow_reference and reference_paths:
+        with self.lock:
+            folders_tuple = tuple(self.folders)
+            reference_paths = (
+                set(self.allowed_reference_paths)
+                if (allow_reference and self.allowed_reference_paths)
+                else None
+            )
+
+        if reference_paths:
             abs_key = os.path.normcase(abs_target)
-            real_key = os.path.normcase(real_target)
-            if abs_key in reference_paths or real_key in reference_paths:
+            if abs_key in reference_paths or real_target_nc in reference_paths:
                 return True
 
-        if allow_vault:
-            allowed_roots.append(VAULT_DIR)
-        if allow_exports:
-            allowed_roots.append(EXPORTS_DIR)
+        vault_raw = VAULT_DIR or ""
+        exports_raw = EXPORTS_DIR or ""
+        with self._path_guard_lock:
+            sess_cached = self._session_roots_cache
+        if (
+            sess_cached is not None
+            and sess_cached[0] == folders_tuple
+            and sess_cached[1] == vault_raw
+            and sess_cached[2] == exports_raw
+        ):
+            resolved_folders_nc, resolved_vault_nc, resolved_exports_nc = (
+                sess_cached[3],
+                sess_cached[4],
+                sess_cached[5],
+            )
+        else:
+            f_list: list[str] = []
+            for root in folders_tuple:
+                if not root:
+                    continue
+                try:
+                    f_list.append(os.path.normcase(os.path.realpath(root)))
+                except (ValueError, OSError):
+                    continue
+            resolved_folders_nc = tuple(f_list)
+            resolved_vault_nc = None
+            if vault_raw:
+                try:
+                    resolved_vault_nc = os.path.normcase(os.path.realpath(vault_raw))
+                except (ValueError, OSError):
+                    resolved_vault_nc = None
+            resolved_exports_nc = None
+            if exports_raw:
+                try:
+                    resolved_exports_nc = os.path.normcase(os.path.realpath(exports_raw))
+                except (ValueError, OSError):
+                    resolved_exports_nc = None
+            with self._path_guard_lock:
+                self._session_roots_cache = (
+                    folders_tuple,
+                    vault_raw,
+                    exports_raw,
+                    resolved_folders_nc,
+                    resolved_vault_nc,
+                    resolved_exports_nc,
+                )
 
-        real_target_nc = os.path.normcase(real_target)
-        for root in allowed_roots:
-            if not root:
-                continue
+        for root_nc in resolved_folders_nc:
             try:
-                real_root = os.path.realpath(root)
-                if os.path.normcase(os.path.commonpath([real_target, real_root])) == os.path.normcase(real_root):
+                if os.path.commonpath([real_target_nc, root_nc]) == root_nc:
                     return True
-            except (ValueError, OSError):
+            except ValueError:
+                continue
+        if allow_vault and resolved_vault_nc:
+            try:
+                if os.path.commonpath([real_target_nc, resolved_vault_nc]) == resolved_vault_nc:
+                    return True
+            except ValueError:
+                pass
+        if allow_exports and resolved_exports_nc:
+            try:
+                if os.path.commonpath([real_target_nc, resolved_exports_nc]) == resolved_exports_nc:
+                    return True
+            except ValueError:
+                pass
+
+        # Authorize paths strictly inside registered persistent library_roots BEFORE scanning known_paths
+        lib_roots_nc, lib_from_cache = self._get_resolved_lib_roots(force_refresh=False)
+        for root_nc in lib_roots_nc:
+            try:
+                if os.path.commonpath([real_target_nc, root_nc]) == root_nc:
+                    return True
+            except ValueError:
                 continue
 
-        for kp in known_paths:
-            try:
-                if os.path.normcase(os.path.realpath(kp)) == real_target_nc:
-                    return True
-            except OSError:
-                continue
+        if lib_from_cache:
+            fresh_roots_nc, _ = self._get_resolved_lib_roots(force_refresh=True)
+            if fresh_roots_nc != lib_roots_nc:
+                for root_nc in fresh_roots_nc:
+                    try:
+                        if os.path.commonpath([real_target_nc, root_nc]) == root_nc:
+                            return True
+                    except ValueError:
+                        continue
 
-        # Also authorize paths strictly inside registered persistent library_roots
-        try:
-            lib_roots = self.get_library_store().get_root_paths()
-        except Exception:
-            lib_roots = []
-        for root in lib_roots:
-            if not root:
-                continue
-            try:
-                real_root = os.path.realpath(root)
-                if os.path.normcase(os.path.commonpath([real_target, real_root])) == os.path.normcase(real_root):
-                    return True
-            except (ValueError, OSError):
-                continue
+        if real_target_nc in self._get_resolved_known_paths():
+            return True
 
         return False
 
@@ -3852,6 +4086,15 @@ def create_app(
             "total_reclaimed_bytes": total_reclaimed,
         }
 
+    @app.get("/api/cache/offline-thumbs/stats")
+    def get_offline_thumb_cache_stats() -> dict[str, Any]:
+        return {"ok": True, **ctx.offline_thumb_cache.get_stats()}
+
+    @app.post("/api/cache/offline-thumbs/clear")
+    def clear_offline_thumb_cache() -> dict[str, Any]:
+        cleared = ctx.offline_thumb_cache.clear()
+        return {"ok": True, **cleared, **ctx.offline_thumb_cache.get_stats()}
+
     @app.get("/api/settings")
     def get_settings() -> dict[str, Any]:
         return ctx.get_settings()
@@ -4223,6 +4466,12 @@ def create_app(
         if payload.loupe_auto_advance is not None:
             updates["loupe_auto_advance"] = bool(payload.loupe_auto_advance)
 
+        if payload.pair_raw_jpeg is not None:
+            updates["pair_raw_jpeg"] = bool(payload.pair_raw_jpeg)
+
+        if payload.offline_thumb_cache_mb is not None:
+            updates["offline_thumb_cache_mb"] = max(0, min(4096, int(payload.offline_thumb_cache_mb)))
+
         if payload.map_online_tiles is not None:
             updates["map_online_tiles"] = bool(payload.map_online_tiles)
 
@@ -4244,6 +4493,10 @@ def create_app(
                 if "compute_device" in updates:
                     ctx.compute_device = updates["compute_device"]
             ctx._save_settings()
+            if "offline_thumb_cache_mb" in updates:
+                ctx.offline_thumb_cache.set_max_bytes(
+                    int(updates["offline_thumb_cache_mb"]) * 1024 * 1024
+                )
             if clear_thumbs_after_save:
                 ctx.clear_thumb_caches()
             if "ocr_engine" in updates:
@@ -5173,32 +5426,105 @@ def create_app(
         except Exception:
             return raw_jpeg
 
+    def _get_preview_cache_context() -> tuple[bool, str]:
+        with ctx.lock:
+            show_edited = bool(ctx.settings.get("show_catalog_edited_previews", True))
+            raw_prov = str(ctx.settings.get("catalog_provider") or "lightroom").strip().lower()
+        cat_provider = raw_prov if raw_prov in _VALID_CATALOG_PROVIDERS else "lightroom"
+        adapter = ctx.get_active_catalog_adapter(refresh=False)
+        active_prov = (
+            str(getattr(adapter, "provider", "") or cat_provider).strip().lower()
+            if adapter is not None
+            else cat_provider
+        )
+        if active_prov not in _VALID_CATALOG_PROVIDERS:
+            active_prov = cat_provider
+        cat_sig = f"{active_prov}{1 if adapter is not None else 0}"
+        return show_edited, cat_sig
+
+    def _stat_regular_file_or_404(target_path: str) -> os.stat_result:
+        if not target_path:
+            raise HTTPException(status_code=404, detail="File not found")
+        try:
+            st = os.stat(win_long_path(target_path))
+        except (OSError, ValueError):
+            raise HTTPException(status_code=404, detail="File not found")
+        if not stat.S_ISREG(st.st_mode):
+            raise HTTPException(status_code=404, detail="File not found")
+        return st
+
+    def _etag_matches(inm_header: Optional[str], etag: str) -> bool:
+        if not inm_header:
+            return False
+        raw = inm_header.strip()
+        if raw == "*" or raw == etag:
+            return True
+        target_opaque = etag[2:] if etag.startswith("W/") else etag
+        for token in raw.split(","):
+            tok = token.strip()
+            if tok == etag or tok == "*":
+                return True
+            tok_opaque = tok[2:] if tok.startswith("W/") else tok
+            if tok_opaque == target_opaque:
+                return True
+        return False
+
     @app.get("/api/thumbnail")
     async def get_thumbnail(
+        request: Request,
         path: str = Query(...),
         size: int = Query(default=96, ge=16, le=512),
     ) -> Response:
         _require_allowed_path(path, allow_vault=True, allow_reference=True)
-        if not path or not os.path.isfile(win_long_path(path)):
-            raise HTTPException(status_code=404, detail="File not found")
+        try:
+            st = _stat_regular_file_or_404(path)
+        except HTTPException as exc:
+            if exc.status_code == 404 and ctx.offline_thumb_cache.max_bytes > 0:
+                offline_webp = await asyncio.to_thread(ctx.offline_thumb_cache.get_bytes, path)
+                if offline_webp is not None:
+                    return Response(
+                        content=offline_webp,
+                        media_type="image/webp",
+                        headers={
+                            "Cache-Control": "private, max-age=300",
+                            "X-GlassBox-Thumb-Source": "offline-disk-cache",
+                        },
+                    )
+            raise
+        mtime_ns = int(st.st_mtime_ns)
+        file_size = int(st.st_size)
+        show_edited, cat_sig = _get_preview_cache_context()
+        etag = f'W/"{mtime_ns:x}-{file_size:x}-{size}-{int(show_edited)}{cat_sig}"'
+        resp_headers = {"ETag": etag, "Cache-Control": "public, max-age=3600"}
 
-        cache_key = (path, size)
+        if _etag_matches(request.headers.get("if-none-match"), etag):
+            return Response(status_code=304, headers=resp_headers)
+
+        cache_key = (os.path.normcase(path), size, mtime_ns, file_size, show_edited, cat_sig)
         cached_bytes = ctx.get_thumb_bytes(cache_key)
         if cached_bytes is not None:
             return Response(
                 content=cached_bytes,
                 media_type="image/jpeg",
-                headers={"Cache-Control": "public, max-age=3600"},
+                headers=resp_headers,
             )
 
-        edited_preview = await asyncio.to_thread(_try_catalog_preview_jpeg, path, size, 82)
-        if edited_preview is not None:
-            ctx.put_thumb_bytes(cache_key, edited_preview)
-            return Response(
-                content=edited_preview,
-                media_type="image/jpeg",
-                headers={"Cache-Control": "public, max-age=3600"},
-            )
+        if show_edited and cat_sig.endswith("1"):
+            edited_preview = await asyncio.to_thread(_try_catalog_preview_jpeg, path, size, 82)
+            if edited_preview is not None:
+                ctx.put_thumb_bytes(cache_key, edited_preview)
+                if size >= 160 and ctx.offline_thumb_cache.max_bytes > 0:
+                    await asyncio.to_thread(
+                        ctx.offline_thumb_cache.put_from_jpeg_bytes,
+                        path,
+                        edited_preview,
+                        src_mtime_ns=mtime_ns,
+                    )
+                return Response(
+                    content=edited_preview,
+                    media_type="image/jpeg",
+                    headers=resp_headers,
+                )
 
         pil_img = ctx.thumbnail_loader.get_cached(path, (size, size))
         if pil_img is None:
@@ -5216,27 +5542,73 @@ def create_app(
         if pil_img is None:
             raise HTTPException(status_code=404, detail="Thumbnail unavailable")
 
+        if size >= 160 and ctx.offline_thumb_cache.max_bytes > 0:
+            await asyncio.to_thread(
+                ctx.offline_thumb_cache.put_from_pil,
+                path,
+                pil_img,
+                src_mtime_ns=mtime_ns,
+            )
+
         jpeg_bytes = await asyncio.to_thread(_encode_jpeg_bytes, pil_img, 82)
         ctx.put_thumb_bytes(cache_key, jpeg_bytes)
         return Response(
             content=jpeg_bytes,
             media_type="image/jpeg",
-            headers={"Cache-Control": "public, max-age=3600"},
+            headers=resp_headers,
         )
 
     @app.get("/api/image")
     async def get_image(
+        request: Request,
         path: str = Query(...),
         max_dim: int = Query(default=1400, ge=64, le=4096),
+        raw_preview: bool = Query(default=False),
     ) -> Response:
         _require_allowed_path(path, allow_vault=True, allow_reference=True)
-        if not path or not os.path.isfile(win_long_path(path)):
-            raise HTTPException(status_code=404, detail="File not found")
+        try:
+            st = _stat_regular_file_or_404(path)
+        except HTTPException as exc:
+            if exc.status_code == 404 and ctx.offline_thumb_cache.max_bytes > 0:
+                offline_webp = await asyncio.to_thread(ctx.offline_thumb_cache.get_bytes, path)
+                if offline_webp is not None:
+                    return Response(
+                        content=offline_webp,
+                        media_type="image/webp",
+                        headers={
+                            "Cache-Control": "private, max-age=300",
+                            "X-GlassBox-Thumb-Source": "offline-disk-cache",
+                        },
+                    )
+            raise
+        mtime_ns = int(st.st_mtime_ns)
+        file_size = int(st.st_size)
+        if raw_preview:
+            eff_show_edited, eff_cat_sig = False, ""
+            mode_tag = "raw"
+        else:
+            eff_show_edited, eff_cat_sig = _get_preview_cache_context()
+            mode_tag = "ed"
+        etag = f'W/"{mtime_ns:x}-{file_size:x}-{max_dim}-{int(eff_show_edited)}{eff_cat_sig}-{mode_tag}"'
+        resp_headers = {"ETag": etag, "Cache-Control": "public, max-age=3600"}
+
+        if _etag_matches(request.headers.get("if-none-match"), etag):
+            return Response(status_code=304, headers=resp_headers)
+
+        cache_key = (os.path.normcase(path), max_dim, mtime_ns, file_size, eff_show_edited, eff_cat_sig)
+        cached_bytes = ctx.get_preview_bytes(cache_key)
+        if cached_bytes is not None:
+            return Response(
+                content=cached_bytes,
+                media_type="image/jpeg",
+                headers=resp_headers,
+            )
 
         def _render() -> Optional[bytes]:
-            edited_preview = _try_catalog_preview_jpeg(path, max_dim, 88)
-            if edited_preview is not None:
-                return edited_preview
+            if not raw_preview and eff_show_edited and eff_cat_sig.endswith("1"):
+                edited_preview = _try_catalog_preview_jpeg(path, max_dim, 88)
+                if edited_preview is not None:
+                    return edited_preview
             try:
                 if path.lower().endswith(SUPPORTED_VIDEO_EXTENSIONS):
                     frame = extract_video_thumbnail(path, (max_dim, max_dim))
@@ -5263,10 +5635,11 @@ def create_app(
         if jpeg_bytes is None:
             raise HTTPException(status_code=404, detail="Image could not be decoded")
 
+        ctx.put_preview_bytes(cache_key, jpeg_bytes)
         return Response(
             content=jpeg_bytes,
             media_type="image/jpeg",
-            headers={"Cache-Control": "public, max-age=3600"},
+            headers=resp_headers,
         )
 
     @app.get("/api/exif")
@@ -5468,9 +5841,8 @@ def create_app(
                     is_protected=bool(best_meta.get("is_protected")),
                 )
 
-        action_label = payload.mode
-        total_items = len(unique_paths)
         with ctx.lock:
+            pair_raw_jpeg = bool(ctx.settings.get("pair_raw_jpeg", False))
             sync_xmp = (
                 bool(payload.sync_xmp)
                 if payload.sync_xmp is not None
@@ -5479,6 +5851,20 @@ def create_app(
             sidecar_extensions = ctx.settings.get("sidecar_extensions")
             if sidecar_extensions is not None:
                 sidecar_extensions = list(sidecar_extensions)
+
+        if pair_raw_jpeg:
+            expanded_paths = expand_paths_with_pairs(
+                list(unique_paths),
+                enabled=True,
+                allowed_fn=lambda p: (
+                    ctx.is_path_allowed(p, allow_vault=False, allow_reference=False)
+                    and not ctx.is_path_protected(p)
+                ),
+            )
+            unique_paths = set(expanded_paths)
+
+        action_label = payload.mode
+        total_items = len(unique_paths)
         cmd = MoveFilesCommand(
             app_state=ctx.state,
             file_paths=unique_paths,
@@ -5781,6 +6167,7 @@ def create_app(
 
         norm_target = os.path.normpath(raw_target)
         with ctx.lock:
+            pair_raw_jpeg = bool(ctx.settings.get("pair_raw_jpeg", False))
             sync_xmp = (
                 bool(payload.sync_xmp)
                 if payload.sync_xmp is not None
@@ -5788,6 +6175,13 @@ def create_app(
             )
             raw_exts = ctx.settings.get("sidecar_extensions")
             sidecar_extensions = tuple(raw_exts) if raw_exts is not None else None
+
+        if pair_raw_jpeg:
+            clean_paths = expand_paths_with_pairs(
+                clean_paths,
+                enabled=True,
+                allowed_fn=lambda p: ctx.is_path_allowed(p, allow_vault=False, allow_reference=True),
+            )
 
         cmd = CopyFilesCommand(
             file_paths=clean_paths,
@@ -5837,6 +6231,17 @@ def create_app(
                 removed = ctx._thumb_bytes_cache.pop(k, None)
                 if removed is not None:
                     ctx._thumb_bytes_total = max(0, ctx._thumb_bytes_total - len(removed))
+        with ctx._preview_bytes_lock:
+            stale_prev_keys = [
+                k
+                for k in ctx._preview_bytes_cache.keys()
+                if os.path.normcase(os.path.normpath(k[0])) == src_key
+            ]
+            for k in stale_prev_keys:
+                removed_prev = ctx._preview_bytes_cache.pop(k, None)
+                if removed_prev is not None:
+                    ctx._preview_bytes_total = max(0, ctx._preview_bytes_total - len(removed_prev))
+        ctx.invalidate_allowed_roots_cache()
         matched_sel = [
             p
             for p in list(ctx.state.selection)
@@ -7005,10 +7410,14 @@ def create_app(
             raise HTTPException(status_code=400, detail="person_id or new_person_name is required")
 
         store = get_people_store(PEOPLE_DB)
+        with ctx.lock:
+            cfg_face_thresh = float(
+                ctx.settings.get("face_cluster_threshold", DEFAULT_FACE_CLUSTER_THRESHOLD)
+            )
         eff_prop_thresh = (
             float(payload.propagate_threshold)
             if payload.propagate_threshold is not None
-            else 0.50
+            else cfg_face_thresh
         )
         res = store.assign_face(
             clean_path,
@@ -7033,6 +7442,30 @@ def create_app(
             "person": person_out,
             "people": people_out,
             "propagated_count": int(res.get("propagated_count", 0)),
+        }
+
+    @app.post("/api/people/rematch-unnamed")
+    def rematch_unnamed_people(
+        payload: PeopleRematchUnnamedRequest = Body(default_factory=PeopleRematchUnnamedRequest),
+    ) -> dict[str, Any]:
+        store = get_people_store(PEOPLE_DB)
+        with ctx.lock:
+            cfg_thresh = float(
+                ctx.settings.get("face_cluster_threshold", DEFAULT_FACE_CLUSTER_THRESHOLD)
+            )
+        eff_thresh = (
+            float(payload.threshold)
+            if payload is not None and payload.threshold is not None
+            else cfg_thresh
+        )
+        res = store.rematch_unnamed_faces(threshold=eff_thresh)
+        if int(res.get("matched_faces", 0)) > 0:
+            ctx.invalidate_avatar_cache(None)
+            _sync_library_people_names(store, paths=res.get("affected_paths") or [])
+        return {
+            "ok": True,
+            **res,
+            "people": [_format_person_row(p) for p in store.list_people()],
         }
 
     @app.get("/api/people/face-crop")
@@ -7274,13 +7707,26 @@ def create_app(
         _require_allowed_path(raw_p, allow_vault=False, allow_reference=True)
         long_p = win_long_path(raw_p)
         if not os.path.isfile(long_p):
+            if crop is None and ctx.offline_thumb_cache.max_bytes > 0:
+                offline_webp = ctx.offline_thumb_cache.get_bytes(raw_p)
+                if offline_webp is not None:
+                    return Response(
+                        content=offline_webp,
+                        media_type="image/webp",
+                        headers={
+                            "Cache-Control": "private, max-age=300",
+                            "X-GlassBox-Thumb-Source": "offline-disk-cache",
+                        },
+                    )
             raise HTTPException(status_code=404, detail="Image file not found")
 
         eff_size = max(240, min(1200, int(size or 640)))
         crop_tuple = _parse_survey_crop(crop)
 
         try:
-            mtime_ns = int(os.stat(long_p).st_mtime_ns)
+            tile_st = os.stat(long_p)
+            mtime_ns = int(tile_st.st_mtime_ns)
+            tile_fsize = int(tile_st.st_size)
         except OSError:
             raise HTTPException(status_code=404, detail="Image file not found")
 
@@ -7295,7 +7741,12 @@ def create_app(
             )
 
         if crop_tuple is None and eff_size <= 320:
-            thumb_cached = ctx.get_thumb_bytes((raw_p, eff_size))
+            show_ed, cat_s = _get_preview_cache_context()
+            thumb_cached = ctx.get_thumb_bytes(
+                (os.path.normcase(raw_p), eff_size, mtime_ns, tile_fsize, show_ed, cat_s)
+            )
+            if thumb_cached is None:
+                thumb_cached = ctx.get_thumb_bytes((raw_p, eff_size))
             if thumb_cached is None and resolved_key != raw_p:
                 thumb_cached = ctx.get_thumb_bytes((resolved_key, eff_size))
             if thumb_cached is not None:
@@ -7310,6 +7761,8 @@ def create_app(
                 edited_tile = _try_catalog_preview_jpeg(raw_p, eff_size, 84)
                 if edited_tile is not None:
                     ctx.put_survey_tile_cached(cache_key, edited_tile)
+                    if ctx.offline_thumb_cache.max_bytes > 0:
+                        ctx.offline_thumb_cache.put_from_jpeg_bytes(raw_p, edited_tile, src_mtime_ns=mtime_ns)
                     return Response(
                         content=edited_tile,
                         media_type="image/jpeg",
@@ -7425,6 +7878,8 @@ def create_app(
                     else:
                         jpeg_bytes = _decode_tile(low_mem=True)
             ctx.put_survey_tile_cached(cache_key, jpeg_bytes)
+            if crop_tuple is None and ctx.offline_thumb_cache.max_bytes > 0:
+                ctx.offline_thumb_cache.put_from_jpeg_bytes(raw_p, jpeg_bytes, src_mtime_ns=mtime_ns)
             return Response(
                 content=jpeg_bytes,
                 media_type="image/jpeg",
@@ -7810,6 +8265,17 @@ def create_app(
 
         with ctx.lock:
             naming = normalize_xmp_naming(ctx.settings.get("xmp_sidecar_naming", "filename"))
+            pair_raw_jpeg = bool(ctx.settings.get("pair_raw_jpeg", False))
+
+        if pair_raw_jpeg:
+            validated_paths = expand_paths_with_pairs(
+                validated_paths,
+                enabled=True,
+                allowed_fn=lambda p: (
+                    ctx.is_path_allowed(p, allow_vault=False, allow_reference=True)
+                    and not ctx.is_path_protected(p)
+                ),
+            )
 
         def _mirror_xmp_to_library(_action: str, _sidecars: list[str]) -> None:
             try:

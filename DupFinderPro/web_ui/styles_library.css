@@ -926,6 +926,7 @@
 }
 
 .library-main {
+  position: relative;
   flex: 1;
   min-width: 0;
   min-height: 0;
@@ -969,6 +970,15 @@
   gap: 10px;
 }
 
+.library-grid.is-virtualized {
+  box-sizing: border-box;
+  align-content: start;
+}
+
+.library-grid.is-virtualized .lib-card {
+  content-visibility: visible;
+}
+
 .lib-card {
   display: flex;
   flex-direction: column;
@@ -978,6 +988,8 @@
   overflow: hidden;
   cursor: pointer;
   transition: border-color 0.14s ease, box-shadow 0.14s ease;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 236px;
 }
 
 .lib-card:hover {
@@ -1128,6 +1140,67 @@
 
 .lib-q-dot:hover {
   transform: scale(1.25);
+}
+
+.lib-stack-member-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+.lib-stack-member-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+  cursor: pointer;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.lib-stack-member-cover {
+  border-color: rgba(99, 102, 241, 0.45);
+  background: rgba(99, 102, 241, 0.16);
+  color: #c7d2fe;
+}
+
+.lib-stack-member-cover:hover {
+  background: rgba(99, 102, 241, 0.3);
+  border-color: rgba(129, 140, 248, 0.7);
+  color: #ffffff;
+}
+
+.lib-stack-member-unstack {
+  border-color: rgba(148, 163, 184, 0.3);
+  background: rgba(148, 163, 184, 0.1);
+  color: var(--text-secondary);
+}
+
+.lib-stack-member-unstack:hover {
+  border-color: rgba(248, 113, 113, 0.5);
+  background: rgba(239, 68, 68, 0.16);
+  color: #fca5a5;
+}
+
+[data-theme="light"] .lib-stack-member-cover {
+  color: #3730a3;
+  background: rgba(99, 102, 241, 0.12);
+}
+
+[data-theme="light"] .lib-stack-member-unstack:hover {
+  color: #b91c1c;
+  background: rgba(239, 68, 68, 0.12);
 }
 
 .lib-q-dot.is-on {
@@ -1923,7 +1996,8 @@ body.light-theme .grid-card-pill.is-loser-pill {
   display: none;
 }
 
-#btn-lib-edited-preview.active {
+#btn-lib-edited-preview.active,
+#btn-lib-pair-raw-jpeg.active {
   background: var(--accent-soft);
   color: var(--accent);
   border-color: var(--accent);
@@ -2576,4 +2650,186 @@ body.light-theme .grid-card-pill.is-loser-pill {
 .lib-smart-help-wrap:focus-within .lib-smart-help-card {
   opacity: 1;
   transform: translateY(0);
+}
+
+/* v9.13.5 Floating Multi-Selection Action Bar */
+.lib-floating-action-bar {
+  position: absolute;
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 45;
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 6px;
+  max-width: calc(100% - 28px);
+  overflow-x: auto;
+  padding: 7px 12px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.88);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.48), 0 0 0 1px rgba(255, 255, 255, 0.05) inset;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  color: var(--text-primary, #f8fafc);
+}
+
+.lib-floating-action-bar.hidden {
+  display: none;
+}
+
+[data-theme="light"] .lib-floating-action-bar {
+  background: rgba(255, 255, 255, 0.92);
+  border-color: rgba(15, 23, 42, 0.16);
+  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.18);
+  color: var(--text-primary, #0f172a);
+}
+
+.lib-fab-count {
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(99, 102, 241, 0.22);
+  color: #c7d2fe;
+}
+
+[data-theme="light"] .lib-fab-count {
+  background: rgba(79, 70, 229, 0.12);
+  color: #4338ca;
+}
+
+.lib-fab-sep {
+  width: 1px;
+  height: 18px;
+  background: rgba(148, 163, 184, 0.24);
+  flex-shrink: 0;
+}
+
+.lib-fab-btn {
+  white-space: nowrap;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  color: inherit;
+}
+
+.lib-fab-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+[data-theme="light"] .lib-fab-btn {
+  background: rgba(15, 23, 42, 0.05);
+  border-color: rgba(15, 23, 42, 0.14);
+}
+
+[data-theme="light"] .lib-fab-btn:hover:not(:disabled) {
+  background: rgba(15, 23, 42, 0.1);
+}
+
+.lib-fab-winner {
+  color: #34d399;
+  border-color: rgba(52, 211, 153, 0.35);
+}
+
+.lib-fab-reject {
+  color: #f87171;
+  border-color: rgba(248, 113, 113, 0.35);
+}
+
+[data-theme="light"] .lib-fab-winner {
+  color: #059669;
+  border-color: rgba(5, 150, 105, 0.35);
+}
+
+[data-theme="light"] .lib-fab-reject {
+  color: #dc2626;
+  border-color: rgba(220, 38, 38, 0.35);
+}
+
+.lib-fab-stars {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.lib-fab-star-btn {
+  border: 1px solid rgba(251, 191, 36, 0.28);
+  background: rgba(251, 191, 36, 0.08);
+  color: #fbbf24;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 6px;
+  border-radius: 999px;
+  cursor: pointer;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.lib-fab-star-btn:hover {
+  background: rgba(251, 191, 36, 0.22);
+  border-color: rgba(251, 191, 36, 0.6);
+}
+
+[data-theme="light"] .lib-fab-star-btn {
+  color: #b45309;
+  background: rgba(245, 158, 11, 0.1);
+  border-color: rgba(217, 119, 6, 0.3);
+}
+
+.lib-fab-clear {
+  white-space: nowrap;
+  border-radius: 999px;
+  color: var(--text-secondary, #94a3b8);
+}
+
+/* ============================================================================
+   RAW + JPEG Pairing Badge & Inspector Row
+   ============================================================================ */
+.lib-pill-pair,
+.grid-card-pill.lib-pill-pair {
+  display: inline-flex;
+  align-items: center;
+  background: rgba(14, 165, 233, 0.24);
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  color: #bae6fd;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  padding: 1px 6px;
+  border-radius: 999px;
+  line-height: 1.35;
+}
+
+[data-theme="light"] .lib-pill-pair,
+[data-theme="light"] .grid-card-pill.lib-pill-pair,
+body.light-theme .lib-pill-pair,
+body.light-theme .grid-card-pill.lib-pill-pair {
+  background: rgba(2, 132, 199, 0.14);
+  border-color: rgba(2, 132, 199, 0.45);
+  color: #0369a1;
+}
+
+.lib-insp-pair-row td {
+  background: rgba(14, 165, 233, 0.07);
+}
+
+.lib-insp-pair-row td:last-child {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.lib-insp-pair-name {
+  font-size: 11.5px;
+  color: var(--text-primary);
+  word-break: break-all;
+}
+
+[data-theme="light"] .lib-insp-pair-row td {
+  background: rgba(2, 132, 199, 0.06);
 }

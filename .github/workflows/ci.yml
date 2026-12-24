@@ -52,3 +52,50 @@ jobs:
           OPENBLAS_NUM_THREADS: "2"
           OMP_NUM_THREADS: "2"
         run: pytest tests -q
+
+  verify-linux:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: DupFinderPro
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: |
+            DupFinderPro/requirements.txt
+            DupFinderPro/requirements-dev.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install -r requirements-dev.txt
+
+      - name: Run Contract & SHA-256 Catalog Audit
+        run: python tools/audit_contracts.py
+
+      - name: Run Bandit Security Scan
+        run: bandit -r backend web_api utils main.py -ll -q
+
+      - name: Run Core Cross-Platform Pytest Suite
+        env:
+          OPENBLAS_NUM_THREADS: "2"
+          OMP_NUM_THREADS: "2"
+        run: >-
+          pytest
+          tests/test_v9140_step1_ux_face_wins.py
+          tests/test_v9141_step2_raw_jpeg_pairing.py
+          tests/test_v9142_step3_offline_thumb_cache.py
+          tests/test_v9143_step4_card_ingest.py
+          tests/test_v9131_perf_engine.py
+          tests/test_v9132_cache_and_ui_perf.py
+          tests/test_v9133_catalog_bridge_pro.py
+          tests/test_v9134_mobile_companion_v2.py
+          -q

@@ -1,4 +1,4 @@
-/* DupFinder Pro v9.11.0 — Touch-First Mobile Companion Styles */
+/* GlassBox Photo — Touch-First Mobile & Tablet Companion Styles */
 * {
   box-sizing: border-box;
   -webkit-tap-highlight-color: transparent;
@@ -92,6 +92,12 @@ body.loupe-open {
   align-items: center;
   justify-content: center;
   gap: 4px;
+  white-space: nowrap;
+}
+
+.m-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
 }
 
 .m-btn-primary {
@@ -117,7 +123,7 @@ body.loupe-open {
   padding: 8px 12px;
   overflow-x: auto;
   background: #0f172a;
-  border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+  border-bottom: 1px solid rgba(148, 163, 184, 0.1);
 }
 
 .m-chip {
@@ -148,6 +154,83 @@ body.loupe-open {
   font-family: inherit;
   background: #1e293b;
   color: #f1f5f9;
+  outline: none;
+}
+
+.m-select:focus {
+  border-color: #3b82f6;
+}
+
+/* Secondary Filter Strip: Search + Rating + Color */
+.m-subfilter-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  background: #0d1324;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.m-search-wrap {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 110px;
+  display: flex;
+  align-items: center;
+}
+
+.m-search-input {
+  width: 100%;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 8px;
+  padding: 6px 28px 6px 10px;
+  font-size: 12.5px;
+  font-family: inherit;
+  background: #141c2f;
+  color: #f1f5f9;
+  outline: none;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.m-search-input::placeholder {
+  color: #64748b;
+}
+
+.m-search-input:focus {
+  border-color: #3b82f6;
+  background: #172138;
+}
+
+.m-search-input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.m-search-clear {
+  position: absolute;
+  right: 4px;
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: 999px;
+  padding: 0;
+  background: rgba(148, 163, 184, 0.18);
+  color: #cbd5e1;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.m-subselect {
+  border-radius: 8px;
+  padding: 6px 8px;
+  font-size: 12px;
+  background: #141c2f;
 }
 
 .m-select-bar {
@@ -202,6 +285,7 @@ body.loupe-open {
 
 .m-main {
   flex: 1;
+  width: 100%;
   padding: 8px;
 }
 
@@ -242,12 +326,6 @@ body.loupe-open {
   }
 }
 
-@media (min-width: 960px) {
-  .m-grid {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-  }
-}
-
 .m-card {
   position: relative;
   aspect-ratio: 1 / 1;
@@ -284,6 +362,7 @@ body.loupe-open {
   top: 4px;
   right: 4px;
   display: flex;
+  align-items: center;
   gap: 3px;
 }
 
@@ -309,6 +388,35 @@ body.loupe-open {
 .m-badge-star {
   background: rgba(234, 179, 8, 0.92);
   color: #0f172a;
+}
+
+.m-card-color-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(15, 23, 42, 0.92);
+  box-shadow: 0 0 0 1px rgba(248, 250, 252, 0.45);
+  flex-shrink: 0;
+}
+
+.m-card-color-dot.is-red {
+  background: #ef4444;
+}
+
+.m-card-color-dot.is-yellow {
+  background: #eab308;
+}
+
+.m-card-color-dot.is-green {
+  background: #22c55e;
+}
+
+.m-card-color-dot.is-blue {
+  background: #3b82f6;
+}
+
+.m-card-color-dot.is-purple {
+  background: #a855f7;
 }
 
 .m-select-check {
@@ -339,7 +447,7 @@ body.loupe-open {
   padding: 16px 0 24px;
 }
 
-/* Fullscreen Swipe Loupe */
+/* Fullscreen Swipe & Zoom Loupe */
 .m-loupe {
   position: fixed;
   inset: 0;
@@ -357,6 +465,13 @@ body.loupe-open {
   padding: calc(10px + env(safe-area-inset-top, 0px)) 12px 10px;
   background: rgba(15, 23, 42, 0.88);
   border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.m-loupe-top-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
 }
 
 .m-loupe-meta {
@@ -378,7 +493,7 @@ body.loupe-open {
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  touch-action: pan-y;
+  touch-action: none;
 }
 
 .m-loupe-img {
@@ -386,7 +501,31 @@ body.loupe-open {
   max-height: 100%;
   object-fit: contain;
   user-select: none;
-  transition: transform 0.14s ease-out;
+  -webkit-user-drag: none;
+  transform-origin: center center;
+  will-change: transform;
+  transition: transform 0.16s ease-out;
+}
+
+.m-loupe-img.is-gesturing {
+  transition: none !important;
+}
+
+.m-loupe-zoom-pill {
+  position: absolute;
+  bottom: 12px;
+  right: 12px;
+  z-index: 5;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  border-radius: 999px;
+  padding: 5px 11px;
+  font-size: 12px;
+  font-weight: 700;
+  font-family: inherit;
+  background: rgba(15, 23, 42, 0.88);
+  color: #93c5fd;
+  cursor: pointer;
+  backdrop-filter: blur(6px);
 }
 
 .m-swipe-badge {
@@ -415,7 +554,7 @@ body.loupe-open {
 .m-loupe-dock {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 7px;
   padding: 10px 12px calc(12px + env(safe-area-inset-bottom, 0px));
   background: rgba(15, 23, 42, 0.95);
   border-top: 1px solid rgba(148, 163, 184, 0.16);
@@ -430,7 +569,7 @@ body.loupe-open {
 .m-star-btn {
   border: 1px solid rgba(148, 163, 184, 0.25);
   border-radius: 8px;
-  padding: 8px 4px;
+  padding: 7px 4px;
   font-size: 13px;
   font-weight: 700;
   font-family: inherit;
@@ -445,6 +584,63 @@ body.loupe-open {
   color: #0f172a;
 }
 
+.m-color-row {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.m-color-btn {
+  height: 34px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 8px;
+  padding: 0;
+  background: #172032;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.m-color-swatch {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 255, 255, 0.45);
+  transition: transform 0.12s ease;
+}
+
+.m-color-btn.is-red .m-color-swatch {
+  background: #ef4444;
+}
+
+.m-color-btn.is-yellow .m-color-swatch {
+  background: #eab308;
+}
+
+.m-color-btn.is-green .m-color-swatch {
+  background: #22c55e;
+}
+
+.m-color-btn.is-blue .m-color-swatch {
+  background: #3b82f6;
+}
+
+.m-color-btn.is-purple .m-color-swatch {
+  background: #a855f7;
+}
+
+.m-color-btn.active {
+  background: rgba(59, 130, 246, 0.22);
+  border-color: #f8fafc;
+  box-shadow: 0 0 0 1px rgba(248, 250, 252, 0.45);
+}
+
+.m-color-btn.active .m-color-swatch {
+  transform: scale(1.22);
+  border-color: #ffffff;
+}
+
 .m-cull-row {
   display: grid;
   grid-template-columns: 48px 1fr 1fr 48px;
@@ -454,7 +650,7 @@ body.loupe-open {
 .m-cull-btn {
   border: 1px solid rgba(148, 163, 184, 0.25);
   border-radius: 10px;
-  padding: 12px 8px;
+  padding: 11px 8px;
   font-size: 14px;
   font-weight: 700;
   font-family: inherit;
@@ -501,4 +697,55 @@ body.loupe-open {
   font-weight: 600;
   white-space: nowrap;
   box-shadow: 0 10px 25px rgba(0, 0, 0, 0.45);
+}
+
+/* Tablet / iPad Ergonomics */
+@media (min-width: 768px) {
+  .m-header {
+    padding: calc(12px + env(safe-area-inset-top, 0px)) 20px 12px;
+  }
+
+  .m-brand-title {
+    font-size: 18px;
+  }
+
+  .m-filters,
+  .m-subfilter-bar,
+  .m-select-bar,
+  .m-upload-bar {
+    padding-left: 20px;
+    padding-right: 20px;
+  }
+
+  .m-search-wrap {
+    max-width: 440px;
+  }
+
+  .m-main {
+    max-width: 1280px;
+    margin: 0 auto;
+    padding: 14px 20px;
+  }
+
+  .m-grid {
+    grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+    gap: 10px;
+    max-width: 1280px;
+    margin: 0 auto;
+  }
+
+  .m-loupe-top {
+    padding: calc(12px + env(safe-area-inset-top, 0px)) 20px 12px;
+  }
+
+  .m-loupe-dock {
+    width: 100%;
+    max-width: 640px;
+    margin: 0 auto;
+    padding: 12px 16px calc(14px + env(safe-area-inset-bottom, 0px));
+    border-left: 1px solid rgba(148, 163, 184, 0.16);
+    border-right: 1px solid rgba(148, 163, 184, 0.16);
+    border-top-left-radius: 14px;
+    border-top-right-radius: 14px;
+  }
 }

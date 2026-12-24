@@ -1,6 +1,6 @@
 --[[
   GlassBox Photo — darktable Bridge (Lua Script)
-  Version: 9.13.0
+  Version: 9.14.4
 
   Reads primarily unified catalog actions (schema v2, provider == "darktable") from:
     Windows:     %USERPROFILE%\.GlassBoxPhoto\catalog_actions.json
@@ -11,11 +11,12 @@
     Linux/macOS: ~/.GlassBoxPhoto/darktable_rejects.json
 
   Applies:
-    - picks   -> img.green = true
-    - rejects -> img.rating = -1, img.red = true
-    - labels  -> img.green / img.red
+    - picks   -> img.green = true (or selected Pick Label)
+    - rejects -> img.rating = -1, img.red = true (or selected Reject Label)
+    - ratings -> img.rating = 1..5 (1★–5★ star ratings)
+    - labels  -> img.red / img.yellow / img.green / img.blue / img.purple
     - groups  -> member:group_with(leader) + leader:make_group_leader()
-    - tags    -> dt.tags.create("dupfinder|" .. term) + dt.tags.attach(tag, img)
+    - tags    -> dt.tags.create("GlassBox|" .. term) + dt.tags.attach(tag, img)
 
   Setup (add these 2 lines to your darktable `luarc` file):
     package.path = package.path .. ";<PATH_TO_GLASSBOXPHOTO>/darktable_plugin/?.lua"
@@ -303,6 +304,12 @@ local chk_apply_rejects = dt.new_widget("check_button") {
   tooltip = "Mark rejected duplicates (rating = -1) and apply Reject color label.",
 }
 
+local chk_apply_ratings = dt.new_widget("check_button") {
+  label = "Apply Star Ratings (1-5★)",
+  value = true,
+  tooltip = "Apply 1 to 5 star ratings exported from GlassBox Photo.",
+}
+
 local chk_apply_groups = dt.new_widget("check_button") {
   label = "Apply Groups",
   value = true,
@@ -312,7 +319,7 @@ local chk_apply_groups = dt.new_widget("check_button") {
 local chk_apply_tags = dt.new_widget("check_button") {
   label = "Apply Tags",
   value = true,
-  tooltip = "Attach dupfinder|<term> keyword tags to matched images.",
+  tooltip = "Attach GlassBox|<term> (or hierarchical) keyword tags to matched images.",
 }
 
 local chk_auto_select = dt.new_widget("check_button") {
@@ -323,7 +330,7 @@ local chk_auto_select = dt.new_widget("check_button") {
 
 local cmb_pick_label = dt.new_widget("combobox") {
   label = "Pick Label",
-  tooltip = "Color label applied to DupFinder Pro Picks (choose None to preserve existing labels).",
+  tooltip = "Color label applied to GlassBox Photo Picks (choose None to preserve existing labels).",
   value = 1,
   "Green",
   "None",
@@ -335,7 +342,7 @@ local cmb_pick_label = dt.new_widget("combobox") {
 
 local cmb_reject_label = dt.new_widget("combobox") {
   label = "Reject Label",
-  tooltip = "Color label applied to DupFinder Pro Rejects (choose None to preserve existing labels).",
+  tooltip = "Color label applied to GlassBox Photo Rejects (choose None to preserve existing labels).",
   value = 1,
   "Red",
   "None",
@@ -364,7 +371,7 @@ local function import_actions_from_dupfinder()
   if not use_v2 then
     local raw_rejects = read_file_content(rejects_path)
     if not raw_rejects or raw_rejects == "" then
-      dt.print("DupFinder Pro: No catalog_actions.json or darktable_rejects.json found. Export from DupFinder Pro first.")
+      dt.print("GlassBox Photo: No catalog_actions.json or darktable_rejects.json found. Export from GlassBox Photo first.")
       return
     end
     local parsed = decode_json(raw_rejects)
@@ -375,6 +382,7 @@ local function import_actions_from_dupfinder()
     payload = {
       picks = {},
       rejects = parsed.paths,
+      ratings = {},
       labels = {},
       groups = {},
       tags = {},
@@ -383,6 +391,7 @@ local function import_actions_from_dupfinder()
 
   local do_picks = chk_apply_picks.value
   local do_rejects = chk_apply_rejects.value
+  local do_ratings = chk_apply_ratings.value
   local do_groups = chk_apply_groups.value
   local do_tags = chk_apply_tags.value
   local do_auto_select = chk_auto_select.value
@@ -414,18 +423,45 @@ local function import_actions_from_dupfinder()
 
   local pick_count = 0
   local reject_count = 0
+  local rating_count = 0
+  local label_count = 0
   local group_count = 0
   local tag_count = 0
+
+  local all_pick_norm_set = {}
+  if type(payload.picks) == "table" then
+    for _, p in ipairs(payload.picks) do
+      local norm_p = normalize_path(p)
+      if norm_p ~= "" then
+        all_pick_norm_set[norm_p] = true
+      end
+    end
+  end
+
+  local all_reject_norm_set = {}
+  if type(payload.rejects) == "table" then
+    for _, p in ipairs(payload.rejects) do
+      local norm_p = normalize_path(p)
+      if norm_p ~= "" then
+        all_reject_norm_set[norm_p] = true
+      end
+    end
+  end
+
+  local reject_norm_set = {}
 
   -- 1. Picks -> selected Pick Label
   if do_picks and type(payload.picks) == "table" then
     for _, p in ipairs(payload.picks) do
-      local bucket = db_by_path[normalize_path(p)]
-      if bucket then
-        for _, img in ipairs(bucket) do
-          apply_color_label(img, pick_label)
-          record_matched(img)
-          pick_count = pick_count + 1
+      local norm_p = normalize_path(p)
+      if norm_p ~= "" then
+        local bucket = db_by_path[norm_p]
+        if bucket then
+          for _, img in ipairs(bucket) do
+            apply_color_label(img, pick_label)
+            record_matched(img)
+            pick_count = pick_count + 1
+          end
         end
       end
     end
@@ -434,45 +470,107 @@ local function import_actions_from_dupfinder()
   -- 2. Rejects -> rating = -1 & selected Reject Label
   if do_rejects and type(payload.rejects) == "table" then
     for _, p in ipairs(payload.rejects) do
-      local bucket = db_by_path[normalize_path(p)]
-      if bucket then
-        for _, img in ipairs(bucket) do
-          img.rating = -1
-          apply_color_label(img, reject_label)
-          record_matched(img)
-          reject_count = reject_count + 1
-        end
-      end
-    end
-  end
-
-  -- 3. Explicit color labels (if provided and corresponding category enabled)
-  if type(payload.labels) == "table" then
-    if do_picks and pick_label ~= "None" and type(payload.labels.green) == "table" then
-      for _, p in ipairs(payload.labels.green) do
-        local bucket = db_by_path[normalize_path(p)]
+      local norm_p = normalize_path(p)
+      if norm_p ~= "" then
+        reject_norm_set[norm_p] = true
+        local bucket = db_by_path[norm_p]
         if bucket then
           for _, img in ipairs(bucket) do
-            apply_color_label(img, pick_label)
-            record_matched(img)
-          end
-        end
-      end
-    end
-    if do_rejects and reject_label ~= "None" and type(payload.labels.red) == "table" then
-      for _, p in ipairs(payload.labels.red) do
-        local bucket = db_by_path[normalize_path(p)]
-        if bucket then
-          for _, img in ipairs(bucket) do
+            img.rating = -1
             apply_color_label(img, reject_label)
             record_matched(img)
+            reject_count = reject_count + 1
           end
         end
       end
     end
   end
 
-  -- 4. Groups -> member:group_with(leader) + leader:make_group_leader()
+  -- 3. Star Ratings -> rating = 1..5 (do not overwrite active -1 rejects)
+  if do_ratings and type(payload.ratings) == "table" then
+    for star = 1, 5 do
+      local star_paths = payload.ratings[tostring(star)] or payload.ratings[star]
+      if type(star_paths) == "table" then
+        for _, p in ipairs(star_paths) do
+          local norm_p = normalize_path(p)
+          if norm_p ~= "" and not reject_norm_set[norm_p] then
+            local bucket = db_by_path[norm_p]
+            if bucket then
+              for _, img in ipairs(bucket) do
+                img.rating = star
+                record_matched(img)
+                rating_count = rating_count + 1
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+
+  -- 4. Explicit color labels (red, yellow, green, blue, purple)
+  if type(payload.labels) == "table" then
+    if type(payload.labels.green) == "table" then
+      for _, p in ipairs(payload.labels.green) do
+        local norm_p = normalize_path(p)
+        local bucket = db_by_path[norm_p]
+        if bucket then
+          if all_pick_norm_set[norm_p] then
+            if do_picks and pick_label ~= "None" then
+              for _, img in ipairs(bucket) do
+                apply_color_label(img, pick_label)
+                record_matched(img)
+              end
+            end
+          else
+            for _, img in ipairs(bucket) do
+              apply_color_label(img, "green")
+              record_matched(img)
+              label_count = label_count + 1
+            end
+          end
+        end
+      end
+    end
+    if type(payload.labels.red) == "table" then
+      for _, p in ipairs(payload.labels.red) do
+        local norm_p = normalize_path(p)
+        local bucket = db_by_path[norm_p]
+        if bucket then
+          if all_reject_norm_set[norm_p] then
+            if do_rejects and reject_label ~= "None" then
+              for _, img in ipairs(bucket) do
+                apply_color_label(img, reject_label)
+                record_matched(img)
+              end
+            end
+          else
+            for _, img in ipairs(bucket) do
+              apply_color_label(img, "red")
+              record_matched(img)
+              label_count = label_count + 1
+            end
+          end
+        end
+      end
+    end
+    for _, cname in ipairs({ "yellow", "blue", "purple" }) do
+      if type(payload.labels[cname]) == "table" then
+        for _, p in ipairs(payload.labels[cname]) do
+          local bucket = db_by_path[normalize_path(p)]
+          if bucket then
+            for _, img in ipairs(bucket) do
+              apply_color_label(img, cname)
+              record_matched(img)
+              label_count = label_count + 1
+            end
+          end
+        end
+      end
+    end
+  end
+
+  -- 5. Groups -> member:group_with(leader) + leader:make_group_leader()
   if do_groups and type(payload.groups) == "table" then
     for _, grp in ipairs(payload.groups) do
       if type(grp) == "table" and type(grp.leader) == "string" then
@@ -502,31 +600,34 @@ local function import_actions_from_dupfinder()
     end
   end
 
-  -- 5. Tags -> dt.tags.create(full_tag) + dt.tags.attach(tag, img)
-  --    Preserves pre-prefixed hierarchical tags (e.g. "dupfinder|ai|scene|mountain")
-  --    without double-prefixing.
+  -- 6. Tags -> dt.tags.create(full_tag) + dt.tags.attach(tag, img)
+  --    Preserves hierarchical tags containing "|" (e.g. "GlassBox|sunset",
+  --    "dupfinder|ai|scene|mountain", "travel|alps") without double-prefixing;
+  --    flat single-term tags are prefixed with "GlassBox|".
   if do_tags and type(payload.tags) == "table" then
     for _, item in ipairs(payload.tags) do
       if type(item) == "table" and type(item.tag) == "string" and item.tag ~= "" then
-        local full_tag = item.tag
-        if full_tag:sub(1, 10) ~= "dupfinder|" then
-          full_tag = "dupfinder|" .. full_tag
-        end
-        local tag_obj = dt.tags.create(full_tag)
-        if tag_obj and type(item.paths) == "table" then
-          local tagged_any = false
-          for _, p in ipairs(item.paths) do
-            local bucket = db_by_path[normalize_path(p)]
-            if bucket then
-              for _, img in ipairs(bucket) do
-                dt.tags.attach(tag_obj, img)
-                record_matched(img)
-                tagged_any = true
+        local full_tag = item.tag:match("^%s*(.-)%s*$")
+        if full_tag ~= "" then
+          if not full_tag:find("|", 1, true) then
+            full_tag = "GlassBox|" .. full_tag
+          end
+          local tag_obj = dt.tags.create(full_tag)
+          if tag_obj and type(item.paths) == "table" then
+            local tagged_any = false
+            for _, p in ipairs(item.paths) do
+              local bucket = db_by_path[normalize_path(p)]
+              if bucket then
+                for _, img in ipairs(bucket) do
+                  dt.tags.attach(tag_obj, img)
+                  record_matched(img)
+                  tagged_any = true
+                end
               end
             end
-          end
-          if tagged_any then
-            tag_count = tag_count + 1
+            if tagged_any then
+              tag_count = tag_count + 1
+            end
           end
         end
       end
@@ -537,16 +638,25 @@ local function import_actions_from_dupfinder()
     dt.gui.selection(matched_images)
   end
 
-  if pick_count == 0 and reject_count == 0 and group_count == 0 and tag_count == 0 then
+  if pick_count == 0 and reject_count == 0 and rating_count == 0 and label_count == 0 and group_count == 0 and tag_count == 0 then
     dt.print("GlassBox Photo: No exported paths matched images in this darktable library.")
   else
+    local summary_parts = {
+      string.format("%d pick(s)", pick_count),
+      string.format("%d reject(s)", reject_count),
+    }
+    if rating_count > 0 then
+      summary_parts[#summary_parts + 1] = string.format("%d rating(s)", rating_count)
+    end
+    if label_count > 0 then
+      summary_parts[#summary_parts + 1] = string.format("%d label(s)", label_count)
+    end
+    summary_parts[#summary_parts + 1] = string.format("%d group(s)", group_count)
+    summary_parts[#summary_parts + 1] = string.format("%d tag(s)", tag_count)
     dt.print(
       string.format(
-        "GlassBox Photo: Applied %d pick(s), %d reject(s), %d group(s), %d tag(s) (%d matched).",
-        pick_count,
-        reject_count,
-        group_count,
-        tag_count,
+        "GlassBox Photo: Applied %s (%d matched).",
+        table.concat(summary_parts, ", "),
         #matched_images
       )
     )
@@ -555,7 +665,7 @@ end
 
 local import_button = dt.new_widget("button") {
   label = "Import Actions from GlassBox Photo",
-  tooltip = "Reads ~/.GlassBoxPhoto/catalog_actions.json (or legacy ~/.DupFinderPro) and applies selected picks, rejects, groups, and tags.",
+  tooltip = "Reads ~/.GlassBoxPhoto/catalog_actions.json (or legacy ~/.DupFinderPro) and applies selected picks, rejects, ratings, labels, groups, and tags.",
   clicked_callback = import_actions_from_dupfinder,
 }
 
@@ -563,6 +673,7 @@ local module_widget = dt.new_widget("box") {
   orientation = "vertical",
   chk_apply_picks,
   chk_apply_rejects,
+  chk_apply_ratings,
   chk_apply_groups,
   chk_apply_tags,
   chk_auto_select,

@@ -1,6 +1,7 @@
 """Build script for standalone Windows GlassBoxPhoto.exe via PyInstaller."""
 
 import argparse
+import hashlib
 import os
 import shutil
 import subprocess
@@ -55,6 +56,7 @@ BACKEND_HIDDEN_IMPORTS = (
     "backend.auto_tagger",
     "backend.backup_auditor",
     "backend.batch_rename",
+    "backend.card_ingest",
     "backend.catalog_bridge",
     "backend.catalog_previews",
     "backend.commands",
@@ -76,6 +78,7 @@ BACKEND_HIDDEN_IMPORTS = (
     "backend.ocr_engine",
     "backend.qr_svg",
     "backend.quality_utils",
+    "backend.raw_jpeg_pairing",
     "backend.scanner",
     "backend.tag_bank",
     "backend.text_search",
@@ -91,6 +94,7 @@ BACKEND_HIDDEN_IMPORTS = (
     "utils.explorer_menu",
     "utils.helpers",
     "utils.image_io",
+    "utils.offline_thumb_cache",
     "utils.report_generator",
     "utils.thumbnail_cache",
     "web_api.ranking",
@@ -137,6 +141,7 @@ EXPECTED_WEB_UI_FILES = (
     "catalog_bridge_ui.js",
     "dashboard_controller.js",
     "batch_rename.js",
+    "ingest_modal.js",
     "gallery_export_ui.js",
     "results_view.js",
     "styles_tokens.css",
@@ -192,11 +197,48 @@ def _write_windows_version_file(target_path: str) -> str:
     return target_path
 
 
+def write_sha256_sums(zip_paths: list[str], output_path: str) -> str:
+    """Computes streaming SHA-256 checksums (1 MB chunks) and writes sha256sum format."""
+    lines: list[str] = []
+    for zip_path in zip_paths:
+        if not os.path.isfile(zip_path):
+            continue
+        digest = hashlib.sha256()
+        with open(zip_path, "rb") as fh:
+            while True:
+                chunk = fh.read(1024 * 1024)
+                if not chunk:
+                    break
+                digest.update(chunk)
+        lines.append(f"{digest.hexdigest()}  {os.path.basename(zip_path)}\n")
+    out_dir = os.path.dirname(output_path)
+    if out_dir:
+        os.makedirs(out_dir, exist_ok=True)
+    with open(output_path, "w", encoding="utf-8", newline="\n") as fh:
+        fh.writelines(lines)
+    return output_path
+
+
 def build(
     models_mode: str = "all",
     create_zip: bool = False,
     keep_build: bool = False,
 ) -> int:
+    if models_mode == "both":
+        zip_paths: list[str] = []
+        for sub_mode in ("lite", "all"):
+            rc = build(models_mode=sub_mode, create_zip=create_zip, keep_build=keep_build)
+            if rc != 0:
+                return rc
+            if create_zip:
+                zip_paths.append(
+                    os.path.join(DIST_DIR, f"{APP_SLUG}_v{APP_VERSION}_Win64_{sub_mode}.zip")
+                )
+        if create_zip:
+            sums_path = write_sha256_sums(zip_paths, os.path.join(DIST_DIR, "SHA256SUMS.txt"))
+            print(f"SHA256SUMS_OK: {sums_path}")
+        return 0
+
     sep = ";" if os.name == "nt" else ":"
     icon_path = os.path.join(HERE, "glassbox_photo.ico")
     if not os.path.isfile(icon_path):
@@ -395,6 +437,8 @@ def build(
                         arcname = os.path.relpath(full_path, DIST_DIR)
                         zf.write(full_path, arcname)
             print(f"ZIP_OK: {zip_path}")
+            sums_path = write_sha256_sums([zip_path], os.path.join(DIST_DIR, "SHA256SUMS.txt"))
+            print(f"SHA256SUMS_OK: {sums_path}")
     return result.returncode
 
 
@@ -416,6 +460,16 @@ def verify_bundle(dist_app_dir: str, models_mode: str = "all") -> list[str]:
     for doc_name in DIST_DOC_FILES:
         if not os.path.isfile(os.path.join(dist_app_dir, doc_name)):
             missing.append(doc_name)
+
+    if os.path.isfile(os.path.join(dist_app_dir, "USER_MANUAL.html")) and os.path.isdir(
+        os.path.join(HERE, "manual_images")
+    ):
+        bundled_manual_imgs = os.path.join(dist_app_dir, "manual_images")
+        has_png = os.path.isdir(bundled_manual_imgs) and any(
+            f.lower().endswith(".png") for f in os.listdir(bundled_manual_imgs)
+        )
+        if not has_png:
+            missing.append("manual_images/*.png")
 
     if not os.path.isdir(os.path.join(resource_root, "lightroom_plugin", "DupFinderPro.lrplugin")):
         missing.append("lightroom_plugin/DupFinderPro.lrplugin")
@@ -448,9 +502,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--models",
-        choices=("all", "lite"),
+        choices=("all", "lite", "both"),
         default="all",
-        help="Model bundle mode: 'all' (default, bundle all ONNX models) or 'lite' (bundle mobilenetv2-12.onnx + offline map/tokenizer assets).",
+        help=(
+            "Model bundle mode: 'all' (default, bundle all ONNX models), "
+            "'lite' (bundle mobilenetv2-12.onnx + offline map/tokenizer assets), "
+            "or 'both' (build 'lite' then 'all', writing unified dist/SHA256SUMS.txt with --zip)."
+        ),
     )
     parser.add_argument(
         "--zip",

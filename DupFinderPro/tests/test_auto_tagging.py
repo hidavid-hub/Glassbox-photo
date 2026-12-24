@@ -693,8 +693,9 @@ class TestLuaPluginsV870Smoke:
 
         dt_lua = (repo_root / "darktable_plugin" / "dupfinder_bridge.lua").read_text(encoding="utf-8")
         assert f"Version: {APP_VERSION}" in dt_lua
-        # Avoids double-prefixing when tag already starts with "dupfinder|"
-        assert 'full_tag:sub(1, 10) ~= "dupfinder|"' in dt_lua
+        # Avoids double-prefixing when tag already contains "|" ("dupfinder|..." or "GlassBox|...")
+        assert 'not full_tag:find("|", 1, true)' in dt_lua
+        assert '"GlassBox|" .. full_tag' in dt_lua
 
         lr_lua = (
             repo_root / "lightroom_plugin" / "DupFinderPro.lrplugin" / "ImportRejects.lua"

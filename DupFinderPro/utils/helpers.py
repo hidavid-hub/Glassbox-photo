@@ -1,4 +1,7 @@
 import os
+import shutil
+import subprocess  # nosec B404
+import sys
 from typing import Optional
 
 
@@ -77,3 +80,70 @@ def safe_file_operation(operation, *args, **kwargs) -> tuple[bool, Optional[str]
         error_msg = f"Unexpected error: {e}"
         logging.error(error_msg)
         return False, error_msg
+
+
+def open_path_in_os(path: str) -> bool:
+    """Opens a file or folder with the OS default handler (Windows/macOS/Linux)."""
+    if not isinstance(path, str) or not path.strip() or "\x00" in path:
+        return False
+    target = path.strip()
+    try:
+        if os.name == "nt":
+            startfile = getattr(os, "startfile", None)
+            if startfile is None:
+                return False
+            startfile(target)
+            return True
+        if sys.platform == "darwin":
+            subprocess.Popen(["open", target], shell=False)  # nosec B603, B607
+            return True
+        opener = shutil.which("xdg-open")
+        if not opener:
+            return False
+        subprocess.Popen([opener, target], shell=False)  # nosec B603
+        return True
+    except OSError:
+        return False
+
+
+def reveal_path_in_file_manager(path: str) -> bool:
+    """Reveals a file or folder in the native OS file manager (Windows/macOS/Linux)."""
+    if not isinstance(path, str) or not path.strip() or "\x00" in path:
+        return False
+    target = path.strip()
+    try:
+        if os.name == "nt":
+            subprocess.Popen(  # nosec B603, B607
+                ["explorer", f"/select,{os.path.normpath(target)}"],
+                shell=False,
+            )
+            return True
+        if sys.platform == "darwin":
+            subprocess.Popen(["open", "-R", target], shell=False)  # nosec B603, B607
+            return True
+    except OSError:
+        return False
+
+    for fm, extra_args in (
+        ("nautilus", ["--select", target]),
+        ("dolphin", ["--select", target]),
+        ("nemo", [target]),
+        ("thunar", [target]),
+    ):
+        binary = shutil.which(fm)
+        if binary:
+            try:
+                subprocess.Popen([binary, *extra_args], shell=False)  # nosec B603
+                return True
+            except OSError:
+                continue
+
+    opener = shutil.which("xdg-open")
+    if not opener:
+        return False
+    parent = target if os.path.isdir(target) else (os.path.dirname(target) or ".")
+    try:
+        subprocess.Popen([opener, parent], shell=False)  # nosec B603
+        return True
+    except OSError:
+        return False

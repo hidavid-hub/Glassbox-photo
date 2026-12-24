@@ -1,13 +1,25 @@
 /**
- * GlassBox Photo — Touch-First Mobile Companion App
+ * GlassBox Photo — Touch-First Mobile & Tablet Companion App
  * Strict CSP compliant: zero inline handlers, zero native dialogs.
  */
 (function () {
   "use strict";
 
+  const VALID_COLOR_LABELS = ["Red", "Yellow", "Green", "Blue", "Purple"];
+  const KEY_TO_COLOR = {
+    "6": "Red",
+    "7": "Yellow",
+    "8": "Green",
+    "9": "Blue",
+  };
+  const MAX_UNDO_STACK = 30;
+
   const state = {
     scope: "all",
     albumId: null,
+    searchQuery: "",
+    ratingMin: 0,
+    colorLabel: "",
     items: [],
     total: 0,
     offset: 0,
@@ -16,7 +28,16 @@
     selectMode: false,
     selectedPaths: new Set(),
     loupeIndex: -1,
+    undoStack: [],
+    undoBusy: false,
     toastTimer: null,
+    searchDebounceTimer: null,
+  };
+
+  const zoom = {
+    scale: 1,
+    tx: 0,
+    ty: 0,
   };
 
   const dom = {
@@ -30,7 +51,15 @@
     btnDownloadZip: document.getElementById("btn-m-download-zip"),
     filters: document.getElementById("m-filters"),
     chipSession: document.getElementById("chip-m-session"),
+    chipWinners: document.getElementById("chip-m-winners"),
+    chipUnmarked: document.getElementById("chip-m-unmarked"),
+    chipRejects: document.getElementById("chip-m-rejects"),
     selectAlbum: document.getElementById("select-m-album"),
+    subfilterBar: document.getElementById("m-subfilter-bar"),
+    inputSearch: document.getElementById("input-m-search"),
+    btnSearchClear: document.getElementById("btn-m-search-clear"),
+    selectRating: document.getElementById("select-m-rating"),
+    selectColor: document.getElementById("select-m-color"),
     selectBar: document.getElementById("m-select-bar"),
     selectCount: document.getElementById("m-select-count"),
     btnZipSelected: document.getElementById("btn-m-zip-selected"),
@@ -44,18 +73,41 @@
     loupe: document.getElementById("m-loupe"),
     btnLoupeClose: document.getElementById("btn-m-loupe-close"),
     loupeMeta: document.getElementById("m-loupe-meta"),
+    btnUndo: document.getElementById("btn-m-undo"),
     btnLoupeDownload: document.getElementById("btn-m-loupe-download"),
     loupeStage: document.getElementById("m-loupe-stage"),
     loupeImg: document.getElementById("m-loupe-img"),
+    loupeZoomPill: document.getElementById("m-loupe-zoom-pill"),
     swipeWin: document.getElementById("m-swipe-win"),
     swipeRej: document.getElementById("m-swipe-rej"),
     starsRow: document.getElementById("m-stars-row"),
+    colorRow: document.getElementById("m-color-row"),
     btnPrev: document.getElementById("btn-m-prev"),
     btnReject: document.getElementById("btn-m-reject"),
     btnWinner: document.getElementById("btn-m-winner"),
     btnNext: document.getElementById("btn-m-next"),
     toast: document.getElementById("m-toast"),
   };
+
+  function itemPath(item) {
+    if (!item) return "";
+    return String(item.path || item.canonical_path || "");
+  }
+
+  function normalizeMark(raw) {
+    const m = String(raw || "").trim().toLowerCase();
+    if (m === "winner") return "winner";
+    if (m === "reject" || m === "loser") return "reject";
+    return "";
+  }
+
+  function normalizeColorLabel(raw) {
+    const s = String(raw || "").trim().toLowerCase();
+    for (const c of VALID_COLOR_LABELS) {
+      if (c.toLowerCase() === s) return c;
+    }
+    return "";
+  }
 
   function showToast(msg) {
     if (!dom.toast) return;
@@ -109,6 +161,20 @@
     if (dom.countPill) dom.countPill.textContent = "Disconnected";
   }
 
+  function updateUndoButton() {
+    if (!dom.btnUndo) return;
+    dom.btnUndo.disabled = state.undoBusy || state.undoStack.length === 0;
+  }
+
+  function pushUndoEntry(entry) {
+    if (!entry || !entry.path) return;
+    if (state.undoStack.length >= MAX_UNDO_STACK) {
+      state.undoStack.shift();
+    }
+    state.undoStack.push(entry);
+    updateUndoButton();
+  }
+
   function updateSelectBar() {
     const count = state.selectedPaths.size;
     dom.btnSelectMode.classList.toggle("active", state.selectMode);
@@ -127,16 +193,17 @@
     const startIdx = append ? dom.grid.children.length : 0;
     for (let i = startIdx; i < state.items.length; i += 1) {
       const item = state.items[i];
+      const p = itemPath(item);
       const card = document.createElement("div");
       card.className = "m-card";
       card.dataset.index = String(i);
-      card.dataset.path = item.canonical_path;
+      card.dataset.path = p;
       applyCardState(card, item);
 
       const img = document.createElement("img");
       img.loading = "lazy";
       img.decoding = "async";
-      img.src = previewUrl(item.canonical_path, 480);
+      img.src = previewUrl(p, 480);
       img.alt = item.filename || "Photo";
       card.appendChild(img);
 
@@ -148,7 +215,7 @@
       if (state.selectMode) {
         const chk = document.createElement("div");
         chk.className = "m-select-check";
-        chk.textContent = state.selectedPaths.has(item.canonical_path) ? "✓" : "";
+        chk.textContent = state.selectedPaths.has(p) ? "✓" : "";
         card.appendChild(chk);
       }
 
@@ -158,19 +225,29 @@
   }
 
   function applyCardState(card, item) {
-    card.classList.toggle("is-winner", item.survey_mark === "winner");
-    card.classList.toggle("is-reject", item.survey_mark === "reject");
-    card.classList.toggle("is-selected", state.selectedPaths.has(item.canonical_path));
+    const p = itemPath(item);
+    const mark = normalizeMark(item.survey_mark);
+    card.classList.toggle("is-winner", mark === "winner");
+    card.classList.toggle("is-reject", mark === "reject");
+    card.classList.toggle("is-selected", state.selectedPaths.has(p));
   }
 
   function renderCardBadges(container, item) {
     container.innerHTML = "";
-    if (item.survey_mark === "winner") {
+    const colorLbl = normalizeColorLabel(item.xmp_label);
+    if (colorLbl) {
+      const dot = document.createElement("span");
+      dot.className = `m-card-color-dot is-${colorLbl.toLowerCase()}`;
+      dot.title = `${colorLbl} label`;
+      container.appendChild(dot);
+    }
+    const mark = normalizeMark(item.survey_mark);
+    if (mark === "winner") {
       const b = document.createElement("span");
       b.className = "m-badge m-badge-win";
       b.textContent = "★";
       container.appendChild(b);
-    } else if (item.survey_mark === "reject") {
+    } else if (mark === "reject") {
       const b = document.createElement("span");
       b.className = "m-badge m-badge-rej";
       b.textContent = "✕";
@@ -189,25 +266,39 @@
     if (!item) return;
     const card = dom.grid.querySelector(`.m-card[data-index="${index}"]`);
     if (!card) return;
+    const p = itemPath(item);
     applyCardState(card, item);
     const badges = card.querySelector(".m-card-badges");
     if (badges) renderCardBadges(badges, item);
     const chk = card.querySelector(".m-select-check");
-    if (chk) chk.textContent = state.selectedPaths.has(item.canonical_path) ? "✓" : "";
+    if (chk) chk.textContent = state.selectedPaths.has(p) ? "✓" : "";
   }
 
   async function loadStatus() {
     const st = await mobileFetch("/mobile/api/status");
-    const libTotal = Number(st.library_total || 0);
+    const libTotal = Number(st.total_library_items ?? st.library_total ?? 0);
     const sessCount = Number(st.session_count || 0);
+    const winnersCount = Number(st.winners_count || 0);
+    const rejectsCount = st.rejects_count != null ? Number(st.rejects_count) : null;
+    const unmarkedCount = st.unmarked_count != null ? Number(st.unmarked_count) : null;
+
     if (dom.countPill) {
       dom.countPill.textContent = sessCount > 0 && libTotal === 0
-        ? `Session: ${sessCount.toLocaleString()} · ★${st.winners_count}`
-        : `${libTotal.toLocaleString()} · ★${st.winners_count}`;
+        ? `Session: ${sessCount.toLocaleString()} · ★${winnersCount}`
+        : `${libTotal.toLocaleString()} · ★${winnersCount}`;
     }
     if (dom.chipSession) {
       dom.chipSession.classList.toggle("hidden", sessCount <= 0);
       dom.chipSession.textContent = sessCount > 0 ? `Session (${sessCount})` : "Session";
+    }
+    if (dom.chipWinners) {
+      dom.chipWinners.textContent = winnersCount > 0 ? `★ Winners (${winnersCount})` : "★ Winners";
+    }
+    if (dom.chipUnmarked) {
+      dom.chipUnmarked.textContent = unmarkedCount != null ? `Unmarked (${unmarkedCount.toLocaleString()})` : "Unmarked";
+    }
+    if (dom.chipRejects && rejectsCount != null) {
+      dom.chipRejects.textContent = rejectsCount > 0 ? `✕ Rejects (${rejectsCount})` : "✕ Rejects";
     }
     if (libTotal === 0 && sessCount > 0 && state.scope === "all") {
       state.scope = "session";
@@ -216,14 +307,27 @@
       });
     }
     const albums = Array.isArray(st.albums) ? st.albums : [];
-    if (albums.length > 0 && dom.selectAlbum) {
-      dom.selectAlbum.classList.remove("hidden");
-      dom.selectAlbum.innerHTML = `<option value="">Albums…</option>`;
-      for (const a of albums) {
-        const opt = document.createElement("option");
-        opt.value = String(a.id);
-        opt.textContent = `${a.name} (${a.item_count})`;
-        dom.selectAlbum.appendChild(opt);
+    if (dom.selectAlbum) {
+      if (albums.length > 0) {
+        dom.selectAlbum.classList.remove("hidden");
+        dom.selectAlbum.innerHTML = "";
+        const placeholder = document.createElement("option");
+        placeholder.value = "";
+        placeholder.textContent = "Albums…";
+        dom.selectAlbum.appendChild(placeholder);
+        for (const a of albums) {
+          const opt = document.createElement("option");
+          opt.value = String(a.id);
+          const count = Number(a.count ?? a.item_count ?? 0);
+          const prefix = a.kind === "smart" ? "⚡ " : "";
+          opt.textContent = `${prefix}${a.name} (${count})`;
+          dom.selectAlbum.appendChild(opt);
+        }
+        if (state.scope === "album" && state.albumId) {
+          dom.selectAlbum.value = String(state.albumId);
+        }
+      } else {
+        dom.selectAlbum.classList.add("hidden");
       }
     }
   }
@@ -238,6 +342,17 @@
     if (state.scope === "album" && state.albumId) {
       params.set("album_id", String(state.albumId));
     }
+    const q = state.searchQuery.trim();
+    if (q) {
+      params.set("q", q);
+    }
+    if (state.ratingMin >= 1 && state.ratingMin <= 5) {
+      params.set("rating_min", String(state.ratingMin));
+    }
+    if (state.colorLabel) {
+      params.set("xmp_label", state.colorLabel);
+    }
+
     const data = await mobileFetch(`/mobile/api/photos?${params.toString()}`);
     const newItems = Array.isArray(data.items) ? data.items : [];
     if (append) {
@@ -245,32 +360,104 @@
     } else {
       state.items = newItems;
     }
-    state.total = Number(data.total || state.items.length);
+    state.total = Number(data.total ?? state.items.length);
     state.hasMore = Boolean(data.hasMore ?? data.has_more);
     renderGrid(append);
+  }
+
+  // =========================================================================
+  // Loupe Zoom / Pan / Double-Tap 2.5x Focus Check
+  // =========================================================================
+  function clampPanBounds(scale, tx, ty) {
+    if (scale <= 1.02) {
+      return { tx: 0, ty: 0 };
+    }
+    const rect = dom.loupeStage ? dom.loupeStage.getBoundingClientRect() : { width: 360, height: 480 };
+    const maxX = Math.max(0, rect.width * (scale - 1) * 0.55);
+    const maxY = Math.max(0, rect.height * (scale - 1) * 0.55);
+    return {
+      tx: Math.max(-maxX, Math.min(maxX, tx)),
+      ty: Math.max(-maxY, Math.min(maxY, ty)),
+    };
+  }
+
+  function applyLoupeTransform(isGesturing) {
+    if (!dom.loupeImg) return;
+    dom.loupeImg.classList.toggle("is-gesturing", Boolean(isGesturing));
+    if (zoom.scale <= 1.02 && zoom.tx === 0 && zoom.ty === 0) {
+      dom.loupeImg.style.transform = "";
+    } else {
+      dom.loupeImg.style.transform = `translate3d(${zoom.tx.toFixed(1)}px, ${zoom.ty.toFixed(1)}px, 0) scale(${zoom.scale.toFixed(3)})`;
+    }
+    if (dom.loupeZoomPill) {
+      const zoomed = zoom.scale > 1.02;
+      dom.loupeZoomPill.classList.toggle("hidden", !zoomed);
+      if (zoomed) {
+        dom.loupeZoomPill.textContent = `${zoom.scale.toFixed(1)}× · Reset`;
+      }
+    }
+  }
+
+  function resetLoupeZoom() {
+    zoom.scale = 1;
+    zoom.tx = 0;
+    zoom.ty = 0;
+    applyLoupeTransform(false);
+  }
+
+  function toggleDoubleTapZoom(clientX, clientY) {
+    if (zoom.scale > 1.05) {
+      resetLoupeZoom();
+      return;
+    }
+    const rect = dom.loupeStage.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const px = clientX - cx;
+    const py = clientY - cy;
+    const targetScale = 2.5;
+    const rawTx = px - px * targetScale;
+    const rawTy = py - py * targetScale;
+    const clamped = clampPanBounds(targetScale, rawTx, rawTy);
+    zoom.scale = targetScale;
+    zoom.tx = clamped.tx;
+    zoom.ty = clamped.ty;
+    applyLoupeTransform(false);
   }
 
   function openLoupe(index) {
     if (index < 0 || index >= state.items.length) return;
     state.loupeIndex = index;
+    resetLoupeZoom();
     document.body.classList.add("loupe-open");
     dom.loupe.classList.remove("hidden");
     renderLoupe();
   }
 
   function closeLoupe() {
+    resetLoupeZoom();
     state.loupeIndex = -1;
     document.body.classList.remove("loupe-open");
     dom.loupe.classList.add("hidden");
   }
 
+  function stepLoupe(delta) {
+    if (state.loupeIndex < 0) return;
+    const nextIdx = state.loupeIndex + delta;
+    if (nextIdx < 0 || nextIdx >= state.items.length) return;
+    state.loupeIndex = nextIdx;
+    resetLoupeZoom();
+    renderLoupe();
+  }
+
   function renderLoupe() {
     const item = state.items[state.loupeIndex];
     if (!item) return;
-    dom.loupeImg.style.transform = "";
-    dom.loupeImg.src = previewUrl(item.canonical_path, 1400);
+    const p = itemPath(item);
+    applyLoupeTransform(false);
+    dom.loupeImg.src = previewUrl(p, 1400);
     dom.loupeImg.alt = item.filename || "Photo";
-    dom.btnLoupeDownload.href = downloadUrl(item.canonical_path);
+    dom.btnLoupeDownload.href = downloadUrl(p);
     dom.btnLoupeDownload.setAttribute("download", item.filename || "photo.jpg");
 
     const parts = [
@@ -280,8 +467,9 @@
     if (item.camera_model) parts.push(item.camera_model);
     dom.loupeMeta.textContent = parts.filter(Boolean).join(" · ");
 
-    dom.btnWinner.classList.toggle("active", item.survey_mark === "winner");
-    dom.btnReject.classList.toggle("active", item.survey_mark === "reject");
+    const mark = normalizeMark(item.survey_mark);
+    dom.btnWinner.classList.toggle("active", mark === "winner");
+    dom.btnReject.classList.toggle("active", mark === "reject");
 
     const rating = Number(item.xmp_rating || 0);
     dom.starsRow.querySelectorAll(".m-star-btn").forEach((btn) => {
@@ -289,54 +477,204 @@
       btn.classList.toggle("active", val > 0 && val <= rating);
     });
 
+    const activeColor = normalizeColorLabel(item.xmp_label);
+    if (dom.colorRow) {
+      dom.colorRow.querySelectorAll(".m-color-btn").forEach((btn) => {
+        const c = btn.getAttribute("data-color") || "";
+        const isAct = Boolean(activeColor && c === activeColor);
+        btn.classList.toggle("active", isAct);
+        btn.setAttribute("aria-pressed", isAct ? "true" : "false");
+      });
+    }
+
+    updateUndoButton();
+
     // Preload next photo for instant swiping
     const nextItem = state.items[state.loupeIndex + 1];
     if (nextItem) {
       const pre = new Image();
-      pre.src = previewUrl(nextItem.canonical_path, 1400);
+      pre.src = previewUrl(itemPath(nextItem), 1400);
     }
   }
 
-  async function toggleMark(desiredMark, advance) {
-    const item = state.items[state.loupeIndex];
+  // =========================================================================
+  // Culling Actions: Mark, Rate, Color Label & 1-Tap Undo
+  // =========================================================================
+  async function markCurrent(desiredMark, advance) {
+    const idx = state.loupeIndex;
+    const item = state.items[idx];
     if (!item) return;
-    const nextMark = item.survey_mark === desiredMark ? "clear" : desiredMark;
+    const p = itemPath(item);
+    const prevMark = normalizeMark(item.survey_mark);
+    const prevRating = Number(item.xmp_rating || 0);
+    const prevLabel = normalizeColorLabel(item.xmp_label);
+
+    let nextMark;
+    if (desiredMark === "clear") {
+      nextMark = "clear";
+    } else if (!advance && prevMark === desiredMark) {
+      nextMark = "clear";
+    } else {
+      nextMark = desiredMark;
+    }
+
     try {
       const res = await mobileFetch("/mobile/api/mark", {
         method: "POST",
-        body: { path: item.canonical_path, mark: nextMark },
+        body: { path: p, mark: nextMark },
       });
-      item.survey_mark = res.survey_mark || "";
-      refreshCardAt(state.loupeIndex);
-      renderLoupe();
+      pushUndoEntry({
+        kind: "mark",
+        path: p,
+        index: idx,
+        prevMark,
+        prevRating,
+        prevLabel,
+      });
+      item.survey_mark = normalizeMark(res.survey_mark ?? res.mark ?? (nextMark === "clear" ? "" : nextMark));
+      refreshCardAt(idx);
       if (item.survey_mark === "winner") showToast("★ Marked as Winner");
       else if (item.survey_mark === "reject") showToast("✕ Marked as Reject");
       else showToast("Mark cleared");
-      if (advance && state.loupeIndex + 1 < state.items.length) {
-        state.loupeIndex += 1;
-        renderLoupe();
+
+      if (advance && idx + 1 < state.items.length) {
+        state.loupeIndex = idx + 1;
+        resetLoupeZoom();
       }
+      renderLoupe();
       loadStatus().catch(() => {});
     } catch (err) {
       showToast(`Mark failed: ${err.message}`);
     }
   }
 
-  async function setRating(rating) {
-    const item = state.items[state.loupeIndex];
+  async function rateCurrent(rating) {
+    const idx = state.loupeIndex;
+    const item = state.items[idx];
     if (!item) return;
-    const nextRating = Number(item.xmp_rating || 0) === rating ? 0 : rating;
+    const p = itemPath(item);
+    const prevMark = normalizeMark(item.survey_mark);
+    const prevRating = Number(item.xmp_rating || 0);
+    const prevLabel = normalizeColorLabel(item.xmp_label);
+    const nextRating = rating === 0 ? 0 : (prevRating === rating ? 0 : rating);
+
     try {
       const res = await mobileFetch("/mobile/api/rate", {
         method: "POST",
-        body: { path: item.canonical_path, rating: nextRating },
+        body: { path: p, rating: nextRating },
       });
-      item.xmp_rating = res.xmp_rating;
-      refreshCardAt(state.loupeIndex);
+      pushUndoEntry({
+        kind: "rate",
+        path: p,
+        index: idx,
+        prevMark,
+        prevRating,
+        prevLabel,
+      });
+      const savedRating = res.rating !== undefined ? res.rating : (res.xmp_rating !== undefined ? res.xmp_rating : nextRating);
+      item.xmp_rating = Number(savedRating || 0);
+      refreshCardAt(idx);
       renderLoupe();
-      showToast(nextRating > 0 ? `Saved ${nextRating}★ to .xmp` : "Rating cleared (.xmp)");
+      showToast(item.xmp_rating > 0 ? `Saved ${item.xmp_rating}★ to .xmp` : "Rating cleared (.xmp)");
     } catch (err) {
       showToast(`Rating failed: ${err.message}`);
+    }
+  }
+
+  async function colorCurrent(color) {
+    const idx = state.loupeIndex;
+    const item = state.items[idx];
+    if (!item) return;
+    const p = itemPath(item);
+    const prevMark = normalizeMark(item.survey_mark);
+    const prevRating = Number(item.xmp_rating || 0);
+    const prevLabel = normalizeColorLabel(item.xmp_label);
+    const cleanDesired = normalizeColorLabel(color);
+    const nextLabel = (!cleanDesired || prevLabel === cleanDesired) ? "" : cleanDesired;
+
+    try {
+      const res = await mobileFetch("/mobile/api/rate", {
+        method: "POST",
+        body: { path: p, label: nextLabel },
+      });
+      pushUndoEntry({
+        kind: "color",
+        path: p,
+        index: idx,
+        prevMark,
+        prevRating,
+        prevLabel,
+      });
+      const savedLabel = typeof res.label === "string"
+        ? normalizeColorLabel(res.label)
+        : (typeof res.xmp_label === "string" ? normalizeColorLabel(res.xmp_label) : nextLabel);
+      item.xmp_label = savedLabel;
+      refreshCardAt(idx);
+      renderLoupe();
+      showToast(savedLabel ? `Saved ${savedLabel} label to .xmp` : "Color label cleared (.xmp)");
+    } catch (err) {
+      showToast(`Color label failed: ${err.message}`);
+    }
+  }
+
+  async function undoLastAction() {
+    if (state.undoBusy || state.undoStack.length === 0) return;
+    const entry = state.undoStack.pop();
+    state.undoBusy = true;
+    updateUndoButton();
+
+    try {
+      if (entry.kind === "mark") {
+        const restoreMark = entry.prevMark === "winner" ? "winner" : (entry.prevMark === "reject" ? "reject" : "clear");
+        await mobileFetch("/mobile/api/mark", {
+          method: "POST",
+          body: { path: entry.path, mark: restoreMark },
+        });
+      } else if (entry.kind === "rate") {
+        await mobileFetch("/mobile/api/rate", {
+          method: "POST",
+          body: { path: entry.path, rating: Number(entry.prevRating || 0) },
+        });
+      } else if (entry.kind === "color") {
+        await mobileFetch("/mobile/api/rate", {
+          method: "POST",
+          body: { path: entry.path, label: String(entry.prevLabel || "") },
+        });
+      }
+
+      let targetIdx = -1;
+      if (entry.index >= 0 && entry.index < state.items.length && itemPath(state.items[entry.index]) === entry.path) {
+        targetIdx = entry.index;
+      } else {
+        targetIdx = state.items.findIndex((it) => itemPath(it) === entry.path);
+      }
+
+      if (targetIdx >= 0) {
+        const targetItem = state.items[targetIdx];
+        if (entry.kind === "mark") targetItem.survey_mark = entry.prevMark;
+        else if (entry.kind === "rate") targetItem.xmp_rating = entry.prevRating;
+        else if (entry.kind === "color") targetItem.xmp_label = entry.prevLabel;
+        refreshCardAt(targetIdx);
+
+        if (state.loupeIndex >= 0) {
+          if (state.loupeIndex !== targetIdx) {
+            state.loupeIndex = targetIdx;
+            resetLoupeZoom();
+          }
+          renderLoupe();
+        }
+      }
+
+      if (entry.kind === "mark") {
+        loadStatus().catch(() => {});
+      }
+      showToast("Undone");
+    } catch (err) {
+      state.undoStack.push(entry);
+      showToast(`Undo failed: ${err.message}`);
+    } finally {
+      state.undoBusy = false;
+      updateUndoButton();
     }
   }
 
@@ -378,42 +716,215 @@
     }
   }
 
-  // Touch swipe handling inside loupe
+  // =========================================================================
+  // Touch Gestures on Loupe Stage: Swipe, Pinch-to-Zoom, Pan & Double-Tap
+  // =========================================================================
+  let touchMode = "none"; // "swipe" | "pan" | "pinch" | "none"
   let touchStartX = 0;
   let touchStartY = 0;
+  let touchLastX = 0;
+  let touchLastY = 0;
   let touchDeltaX = 0;
-  let touchTracking = false;
+  let touchMaxMoved = 0;
+  let touchStartTime = 0;
+  let hadMultiTouch = false;
+
+  let panOrigTx = 0;
+  let panOrigTy = 0;
+
+  let pinchStartDist = 0;
+  let pinchStartMidX = 0;
+  let pinchStartMidY = 0;
+  let pinchStartScale = 1;
+  let pinchStartTx = 0;
+  let pinchStartTy = 0;
+
+  let lastTapTime = 0;
+  let lastTapX = 0;
+  let lastTapY = 0;
 
   dom.loupeStage.addEventListener("touchstart", (e) => {
-    if (!e.touches || e.touches.length !== 1) return;
-    touchStartX = e.touches[0].clientX;
-    touchStartY = e.touches[0].clientY;
+    if (e.target && typeof e.target.closest === "function" && e.target.closest("button")) {
+      return;
+    }
+    if (!e.touches || e.touches.length === 0) return;
+
+    if (e.touches.length >= 2) {
+      hadMultiTouch = true;
+      lastTapTime = 0;
+      touchMode = "pinch";
+      touchDeltaX = 0;
+      dom.swipeWin.classList.add("hidden");
+      dom.swipeRej.classList.add("hidden");
+      const t0 = e.touches[0];
+      const t1 = e.touches[1];
+      pinchStartDist = Math.max(12, Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY));
+      pinchStartMidX = (t0.clientX + t1.clientX) / 2;
+      pinchStartMidY = (t0.clientY + t1.clientY) / 2;
+      pinchStartScale = zoom.scale;
+      pinchStartTx = zoom.tx;
+      pinchStartTy = zoom.ty;
+      return;
+    }
+
+    // Single finger start
+    const t = e.touches[0];
+    hadMultiTouch = false;
+    touchStartX = t.clientX;
+    touchStartY = t.clientY;
+    touchLastX = t.clientX;
+    touchLastY = t.clientY;
     touchDeltaX = 0;
-    touchTracking = true;
+    touchMaxMoved = 0;
+    touchStartTime = Date.now();
+
+    if (zoom.scale > 1.05) {
+      touchMode = "pan";
+      panOrigTx = zoom.tx;
+      panOrigTy = zoom.ty;
+    } else {
+      touchMode = "swipe";
+    }
   }, { passive: true });
 
   dom.loupeStage.addEventListener("touchmove", (e) => {
-    if (!touchTracking || !e.touches || e.touches.length !== 1) return;
-    const dx = e.touches[0].clientX - touchStartX;
-    const dy = e.touches[0].clientY - touchStartY;
-    if (Math.abs(dy) > Math.abs(dx) && Math.abs(dx) < 20) return;
-    touchDeltaX = dx;
-    dom.loupeImg.style.transform = `translateX(${Math.max(-140, Math.min(140, dx))}px)`;
-    dom.swipeWin.classList.toggle("hidden", dx < 45);
-    dom.swipeRej.classList.toggle("hidden", dx > -45);
-  }, { passive: true });
+    if (touchMode === "none" || !e.touches) return;
 
-  dom.loupeStage.addEventListener("touchend", () => {
-    if (!touchTracking) return;
-    touchTracking = false;
-    dom.loupeImg.style.transform = "";
+    if (touchMode === "pinch" && e.touches.length >= 2) {
+      e.preventDefault();
+      const t0 = e.touches[0];
+      const t1 = e.touches[1];
+      const dist = Math.max(12, Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY));
+      const midX = (t0.clientX + t1.clientX) / 2;
+      const midY = (t0.clientY + t1.clientY) / 2;
+      const nextScale = Math.max(1.0, Math.min(4.0, pinchStartScale * (dist / pinchStartDist)));
+
+      const rect = dom.loupeStage.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      const p0x = pinchStartMidX - cx;
+      const p0y = pinchStartMidY - cy;
+      const p1x = midX - cx;
+      const p1y = midY - cy;
+
+      const rawTx = p1x - ((p0x - pinchStartTx) / pinchStartScale) * nextScale;
+      const rawTy = p1y - ((p0y - pinchStartTy) / pinchStartScale) * nextScale;
+      const clamped = clampPanBounds(nextScale, rawTx, rawTy);
+      zoom.scale = nextScale;
+      zoom.tx = clamped.tx;
+      zoom.ty = clamped.ty;
+      applyLoupeTransform(true);
+      return;
+    }
+
+    if (e.touches.length !== 1) return;
+    const t = e.touches[0];
+    touchLastX = t.clientX;
+    touchLastY = t.clientY;
+    const dx = t.clientX - touchStartX;
+    const dy = t.clientY - touchStartY;
+    touchMaxMoved = Math.max(touchMaxMoved, Math.hypot(dx, dy));
+
+    if (touchMode === "pan" || zoom.scale > 1.05) {
+      // Suppress Winner/Reject swipe whenever zoomed
+      e.preventDefault();
+      dom.swipeWin.classList.add("hidden");
+      dom.swipeRej.classList.add("hidden");
+      const clamped = clampPanBounds(zoom.scale, panOrigTx + dx, panOrigTy + dy);
+      zoom.tx = clamped.tx;
+      zoom.ty = clamped.ty;
+      applyLoupeTransform(true);
+      return;
+    }
+
+    if (touchMode === "swipe") {
+      if (Math.abs(dy) > Math.abs(dx) && Math.abs(dx) < 20) return;
+      e.preventDefault();
+      touchDeltaX = dx;
+      dom.loupeImg.classList.add("is-gesturing");
+      dom.loupeImg.style.transform = `translate3d(${Math.max(-140, Math.min(140, dx))}px, 0, 0)`;
+      dom.swipeWin.classList.toggle("hidden", dx < 45);
+      dom.swipeRej.classList.toggle("hidden", dx > -45);
+    }
+  }, { passive: false });
+
+  function handleLoupeTouchEnd(e) {
+    if (touchMode === "none") return;
+
+    // Transition smoothly from 2-finger pinch to 1-finger pan if one finger remains on glass
+    if (touchMode === "pinch" && e.touches && e.touches.length === 1) {
+      if (zoom.scale > 1.05) {
+        touchMode = "pan";
+        touchStartX = e.touches[0].clientX;
+        touchStartY = e.touches[0].clientY;
+        panOrigTx = zoom.tx;
+        panOrigTy = zoom.ty;
+      } else {
+        resetLoupeZoom();
+        touchMode = "none";
+      }
+      return;
+    }
+
+    if (e.touches && e.touches.length > 0) return;
+
+    const endedMode = touchMode;
+    touchMode = "none";
     dom.swipeWin.classList.add("hidden");
     dom.swipeRej.classList.add("hidden");
-    if (touchDeltaX > 65) {
-      toggleMark("winner", true);
-    } else if (touchDeltaX < -65) {
-      toggleMark("reject", true);
+
+    if (endedMode === "pinch") {
+      if (zoom.scale < 1.05) {
+        resetLoupeZoom();
+      } else {
+        applyLoupeTransform(false);
+      }
+      return;
     }
+
+    // Check for single-finger double-tap (<280ms apart, <24px movement)
+    const now = Date.now();
+    const tapDuration = now - touchStartTime;
+    if (!hadMultiTouch && touchMaxMoved < 24 && tapDuration < 300) {
+      applyLoupeTransform(false);
+      if (now - lastTapTime < 280 && Math.hypot(touchLastX - lastTapX, touchLastY - lastTapY) < 36) {
+        lastTapTime = 0;
+        toggleDoubleTapZoom(touchLastX, touchLastY);
+        return;
+      }
+      lastTapTime = now;
+      lastTapX = touchLastX;
+      lastTapY = touchLastY;
+      return;
+    }
+
+    if (endedMode === "pan" || zoom.scale > 1.05) {
+      applyLoupeTransform(false);
+      return;
+    }
+
+    // Unzoomed swipe release
+    dom.loupeImg.classList.remove("is-gesturing");
+    dom.loupeImg.style.transform = "";
+    if (touchDeltaX > 65) {
+      markCurrent("winner", true);
+    } else if (touchDeltaX < -65) {
+      markCurrent("reject", true);
+    }
+  }
+
+  dom.loupeStage.addEventListener("touchend", handleLoupeTouchEnd);
+  dom.loupeStage.addEventListener("touchcancel", handleLoupeTouchEnd);
+
+  // Desktop / trackpad double-click support on Loupe stage
+  dom.loupeStage.addEventListener("dblclick", (e) => {
+    if (e.target && typeof e.target.closest === "function" && e.target.closest("button")) return;
+    toggleDoubleTapZoom(e.clientX, e.clientY);
+  });
+
+  dom.loupeZoomPill?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    resetLoupeZoom();
   });
 
   async function uploadFilesToPc(fileList) {
@@ -464,9 +975,15 @@
     if (skipped > 0) parts.push(`${skipped} duplicate${skipped === 1 ? "" : "s"} skipped`);
     if (failed > 0) parts.push(`${failed} failed`);
     showToast(parts.join(" · ") || "Upload complete");
+    if (imported > 0) {
+      loadStatus().catch(() => {});
+      loadPhotos(false).catch(() => {});
+    }
   }
 
-  // UI Event Bindings
+  // =========================================================================
+  // UI Event Bindings & Filter Bar 2.0
+  // =========================================================================
   dom.btnUpload?.addEventListener("click", () => {
     dom.inputUpload?.click();
   });
@@ -496,7 +1013,65 @@
       state.albumId = val;
       dom.filters.querySelectorAll(".m-chip").forEach((c) => c.classList.remove("active"));
       loadPhotos(false).catch(() => {});
+    } else if (state.scope === "album") {
+      state.scope = "all";
+      state.albumId = null;
+      dom.filters.querySelectorAll(".m-chip").forEach((c) => {
+        c.classList.toggle("active", c.getAttribute("data-scope") === "all");
+      });
+      loadPhotos(false).catch(() => {});
     }
+  });
+
+  function syncSearchClearButton() {
+    if (!dom.btnSearchClear || !dom.inputSearch) return;
+    dom.btnSearchClear.classList.toggle("hidden", dom.inputSearch.value.length === 0);
+  }
+
+  function triggerSearchNow() {
+    if (state.searchDebounceTimer) {
+      window.clearTimeout(state.searchDebounceTimer);
+      state.searchDebounceTimer = null;
+    }
+    const nextQ = dom.inputSearch ? dom.inputSearch.value : "";
+    state.searchQuery = nextQ;
+    syncSearchClearButton();
+    loadPhotos(false).catch(() => {});
+  }
+
+  dom.inputSearch?.addEventListener("input", () => {
+    syncSearchClearButton();
+    if (state.searchDebounceTimer) window.clearTimeout(state.searchDebounceTimer);
+    state.searchDebounceTimer = window.setTimeout(() => {
+      state.searchDebounceTimer = null;
+      state.searchQuery = dom.inputSearch ? dom.inputSearch.value : "";
+      loadPhotos(false).catch(() => {});
+    }, 260);
+  });
+
+  dom.inputSearch?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      dom.inputSearch.blur();
+      triggerSearchNow();
+    }
+  });
+
+  dom.btnSearchClear?.addEventListener("click", () => {
+    if (!dom.inputSearch) return;
+    dom.inputSearch.value = "";
+    triggerSearchNow();
+  });
+
+  dom.selectRating?.addEventListener("change", () => {
+    const val = Number(dom.selectRating.value || 0);
+    state.ratingMin = val >= 1 && val <= 5 ? val : 0;
+    loadPhotos(false).catch(() => {});
+  });
+
+  dom.selectColor?.addEventListener("change", () => {
+    state.colorLabel = normalizeColorLabel(dom.selectColor.value || "");
+    loadPhotos(false).catch(() => {});
   });
 
   dom.btnSelectMode.addEventListener("click", () => {
@@ -561,26 +1136,78 @@
         });
     }
   }, { passive: true });
+
   dom.btnLoupeClose.addEventListener("click", () => closeLoupe());
-  dom.btnWinner.addEventListener("click", () => toggleMark("winner", false));
-  dom.btnReject.addEventListener("click", () => toggleMark("reject", false));
-  dom.btnPrev.addEventListener("click", () => {
-    if (state.loupeIndex > 0) {
-      state.loupeIndex -= 1;
-      renderLoupe();
-    }
-  });
-  dom.btnNext.addEventListener("click", () => {
-    if (state.loupeIndex + 1 < state.items.length) {
-      state.loupeIndex += 1;
-      renderLoupe();
-    }
-  });
+  dom.btnUndo?.addEventListener("click", () => undoLastAction());
+  dom.btnWinner.addEventListener("click", () => markCurrent("winner", false));
+  dom.btnReject.addEventListener("click", () => markCurrent("reject", false));
+  dom.btnPrev.addEventListener("click", () => stepLoupe(-1));
+  dom.btnNext.addEventListener("click", () => stepLoupe(1));
+
   dom.starsRow.addEventListener("click", (e) => {
     const btn = e.target.closest("[data-rating]");
     if (!btn) return;
     const val = Number(btn.getAttribute("data-rating") || 0);
-    if (val >= 1 && val <= 5) setRating(val);
+    if (val >= 1 && val <= 5) rateCurrent(val);
+  });
+
+  dom.colorRow?.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-color]");
+    if (!btn) return;
+    const col = btn.getAttribute("data-color") || "";
+    if (col) colorCurrent(col);
+  });
+
+  // =========================================================================
+  // Tablet / iPad Hardware Keyboard Shortcuts
+  // =========================================================================
+  window.addEventListener("keydown", (e) => {
+    const tgt = e.target;
+    if (tgt && (tgt.tagName === "INPUT" || tgt.tagName === "TEXTAREA" || tgt.tagName === "SELECT" || tgt.isContentEditable)) {
+      return;
+    }
+    if (state.loupeIndex < 0) return;
+
+    if (e.key === "Escape") {
+      e.preventDefault();
+      if (zoom.scale > 1.05) {
+        resetLoupeZoom();
+      } else {
+        closeLoupe();
+      }
+      return;
+    }
+
+    if ((e.key === "z" || e.key === "Z") && !e.altKey && !e.shiftKey) {
+      e.preventDefault();
+      undoLastAction();
+      return;
+    }
+
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+    if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      stepLoupe(-1);
+    } else if (e.key === "ArrowRight") {
+      e.preventDefault();
+      stepLoupe(1);
+    } else if (e.key === "p" || e.key === "P") {
+      e.preventDefault();
+      markCurrent("winner", true);
+    } else if (e.key === "x" || e.key === "X") {
+      e.preventDefault();
+      markCurrent("reject", true);
+    } else if (e.key === "u" || e.key === "U") {
+      e.preventDefault();
+      markCurrent("clear", false);
+    } else if (e.key >= "0" && e.key <= "5") {
+      e.preventDefault();
+      rateCurrent(Number(e.key));
+    } else if (KEY_TO_COLOR[e.key]) {
+      e.preventDefault();
+      colorCurrent(KEY_TO_COLOR[e.key]);
+    }
   });
 
   // Boot

@@ -127,6 +127,8 @@ class ThumbnailLoader:
         self, path: str, size: tuple[int, int] = (48, 48)
     ) -> Optional[Image.Image]:
         """Returns the cached PIL Image for (path, size), or None if absent/negative."""
+        if self.max_cache_items <= 0:
+            return None
         norm_size = self._normalize_size(size)
         key = (path, norm_size)
         with self._lock:
@@ -155,7 +157,8 @@ class ThumbnailLoader:
             with self._lock:
                 if self._shutdown:
                     return
-                self._put_cache_locked(key, None)
+                if self.max_cache_items > 0:
+                    self._put_cache_locked(key, None)
             self._safe_invoke(callback, path, norm_size, None)
             return
 
@@ -166,7 +169,7 @@ class ThumbnailLoader:
         with self._lock:
             if self._shutdown:
                 return
-            if key in self._cache:
+            if self.max_cache_items > 0 and key in self._cache:
                 self._cache.move_to_end(key)
                 cached_value = self._cache[key]
                 cached_hit = True
@@ -200,7 +203,7 @@ class ThumbnailLoader:
         with self._lock:
             callbacks = self._in_flight.pop(key, [])
             is_shutdown = self._shutdown
-            if not is_shutdown:
+            if not is_shutdown and self.max_cache_items > 0:
                 self._put_cache_locked(key, image)
 
         if not is_shutdown:

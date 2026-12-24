@@ -6,11 +6,11 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="theme-color" content="#0b1120" />
-  <title>GlassBox Photo Mobile v9.13.0</title>
+  <title>GlassBox Photo Mobile v9.14.4</title>
   <link rel="icon" type="image/png" href="/mobile/static/glassbox_icon.png" />
   <link rel="apple-touch-icon" href="/mobile/static/glassbox_icon.png" />
   <link rel="manifest" href="/mobile/manifest.json" />
-  <link rel="stylesheet" href="/mobile/static/mobile.css?v=9.13.0" />
+  <link rel="stylesheet" href="/mobile/static/mobile.css?v=9.14.4" />
 </head>
 <body>
   <div class="m-shell" id="m-shell">
@@ -37,10 +37,47 @@
     <div class="m-filters" id="m-filters">
       <button type="button" class="m-chip active" data-scope="all">All</button>
       <button type="button" class="m-chip hidden" id="chip-m-session" data-scope="session">Session</button>
-      <button type="button" class="m-chip" data-scope="winners">&#9733; Winners</button>
-      <button type="button" class="m-chip" data-scope="unmarked">Unmarked</button>
+      <button type="button" class="m-chip" id="chip-m-winners" data-scope="winners">&#9733; Winners</button>
+      <button type="button" class="m-chip" id="chip-m-unmarked" data-scope="unmarked">Unmarked</button>
+      <button type="button" class="m-chip" id="chip-m-rejects" data-scope="rejects">&#10005; Rejects</button>
       <select class="m-select hidden" id="select-m-album" aria-label="Filter by Album">
         <option value="">Albums&hellip;</option>
+      </select>
+    </div>
+
+    <div class="m-subfilter-bar" id="m-subfilter-bar">
+      <div class="m-search-wrap">
+        <input
+          type="search"
+          class="m-search-input"
+          id="input-m-search"
+          placeholder="Search filename, tag, OCR, place&hellip;"
+          aria-label="Search photos"
+          autocomplete="off"
+        />
+        <button
+          type="button"
+          class="m-search-clear hidden"
+          id="btn-m-search-clear"
+          aria-label="Clear search"
+          title="Clear search"
+        >&times;</button>
+      </div>
+      <select class="m-select m-subselect" id="select-m-rating" aria-label="Minimum rating">
+        <option value="">All &#9733;</option>
+        <option value="1">1&#9733;+</option>
+        <option value="2">2&#9733;+</option>
+        <option value="3">3&#9733;+</option>
+        <option value="4">4&#9733;+</option>
+        <option value="5">5&#9733;</option>
+      </select>
+      <select class="m-select m-subselect" id="select-m-color" aria-label="Color label filter">
+        <option value="">All Colors</option>
+        <option value="Red">Red</option>
+        <option value="Yellow">Yellow</option>
+        <option value="Green">Green</option>
+        <option value="Blue">Blue</option>
+        <option value="Purple">Purple</option>
       </select>
     </div>
 
@@ -75,11 +112,15 @@
     <div class="m-loupe-top">
       <button type="button" class="m-btn m-btn-ghost" id="btn-m-loupe-close">&larr; Grid</button>
       <div class="m-loupe-meta" id="m-loupe-meta"></div>
-      <a class="m-btn m-btn-ghost" id="btn-m-loupe-download" download>&#8681; Save</a>
+      <div class="m-loupe-top-actions">
+        <button type="button" class="m-btn m-btn-ghost" id="btn-m-undo" disabled title="Undo last mark, rating, or color label (Z)">&#8630; Undo</button>
+        <a class="m-btn m-btn-ghost" id="btn-m-loupe-download" download>&#8681; Save</a>
+      </div>
     </div>
 
     <div class="m-loupe-stage" id="m-loupe-stage">
       <img class="m-loupe-img" id="m-loupe-img" alt="Photo Preview" />
+      <button type="button" class="m-loupe-zoom-pill hidden" id="m-loupe-zoom-pill" title="Tap to reset zoom">2.5&times;</button>
       <div class="m-swipe-badge m-swipe-win hidden" id="m-swipe-win">&#9733; WINNER</div>
       <div class="m-swipe-badge m-swipe-rej hidden" id="m-swipe-rej">&#10005; REJECT</div>
     </div>
@@ -92,18 +133,35 @@
         <button type="button" class="m-star-btn" data-rating="4">4&#9733;</button>
         <button type="button" class="m-star-btn" data-rating="5">5&#9733;</button>
       </div>
+      <div class="m-color-row" id="m-color-row" role="group" aria-label="XMP Color Label">
+        <button type="button" class="m-color-btn is-red" data-color="Red" aria-label="Red label" title="Red label (6)">
+          <span class="m-color-swatch"></span>
+        </button>
+        <button type="button" class="m-color-btn is-yellow" data-color="Yellow" aria-label="Yellow label" title="Yellow label (7)">
+          <span class="m-color-swatch"></span>
+        </button>
+        <button type="button" class="m-color-btn is-green" data-color="Green" aria-label="Green label" title="Green label (8)">
+          <span class="m-color-swatch"></span>
+        </button>
+        <button type="button" class="m-color-btn is-blue" data-color="Blue" aria-label="Blue label" title="Blue label (9)">
+          <span class="m-color-swatch"></span>
+        </button>
+        <button type="button" class="m-color-btn is-purple" data-color="Purple" aria-label="Purple label" title="Purple label">
+          <span class="m-color-swatch"></span>
+        </button>
+      </div>
       <div class="m-cull-row">
         <button type="button" class="m-cull-btn m-cull-nav" id="btn-m-prev" aria-label="Previous">&lsaquo;</button>
         <button type="button" class="m-cull-btn m-cull-reject" id="btn-m-reject">&#10005; Reject</button>
         <button type="button" class="m-cull-btn m-cull-winner" id="btn-m-winner">&#9733; Winner</button>
         <button type="button" class="m-cull-btn m-cull-nav" id="btn-m-next" aria-label="Next">&rsaquo;</button>
       </div>
-      <div class="m-swipe-hint">Swipe Right = &#9733; Winner &middot; Swipe Left = &#10005; Reject</div>
+      <div class="m-swipe-hint">Swipe Right = &#9733; Winner &middot; Swipe Left = &#10005; Reject &middot; Double-Tap = 2.5&times; Zoom</div>
     </div>
   </div>
 
   <div class="m-toast hidden" id="m-toast" aria-live="polite"></div>
 
-  <script src="/mobile/static/mobile.js?v=9.13.0"></script>
+  <script src="/mobile/static/mobile.js?v=9.14.4"></script>
 </body>
 </html>

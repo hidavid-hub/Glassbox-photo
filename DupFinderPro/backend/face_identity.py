@@ -1609,7 +1609,7 @@ class PeopleStore:
         conf: Optional[float] = None,
         eye_sharpness: Optional[float] = None,
         propagate_similar: bool = False,
-        propagate_threshold: float = 0.50,
+        propagate_threshold: float = DEFAULT_FACE_MATCH_THRESHOLD,
     ) -> Optional[dict[str, Any]]:
         """Re-assigns (or creates & trains) a face assignment to an existing or newly named person.
 
@@ -1821,7 +1821,12 @@ class PeopleStore:
 
             propagated_count = 0
             if propagate_similar:
-                eff_prop_thresh = max(0.35, min(0.85, float(propagate_threshold or 0.50)))
+                raw_prop = (
+                    DEFAULT_FACE_MATCH_THRESHOLD
+                    if propagate_threshold is None
+                    else float(propagate_threshold)
+                )
+                eff_prop_thresh = max(0.30, min(0.85, raw_prop))
                 seed_vec = _l2_normalize(self._blob_to_vec(emb_blob))
                 if float(np.linalg.norm(seed_vec)) > 1e-6:
                     prev_centroid: Optional[np.ndarray] = None
@@ -1865,8 +1870,8 @@ class PeopleStore:
                             (target_pid,),
                         ).fetchall()
 
-                    affected_old_pids: set[str] = set()
-                    moved_norms_by_pid: dict[str, set[str]] = {}
+                    # Score & sort best-first so group photos always pick the strongest match
+                    scored_cands: list[tuple[float, int, str, str]] = []
                     for cr in cand_rows:
                         c_norm = str(cr["norm_path"])
                         if c_norm in norm_paths_with_target:
@@ -1887,9 +1892,18 @@ class PeopleStore:
                             sim_prev = float(np.dot(c_vec, prev_centroid))
                             if sim_seed <= sim_prev + 0.03:
                                 continue
+                        scored_cands.append((sim_seed, int(cr["assignment_id"]), c_norm, c_pid))
+
+                    scored_cands.sort(key=lambda item: item[0], reverse=True)
+
+                    affected_old_pids: set[str] = set()
+                    moved_norms_by_pid: dict[str, set[str]] = {}
+                    for _sim, aid, c_norm, c_pid in scored_cands:
+                        if c_norm in norm_paths_with_target:
+                            continue
                         conn.execute(
                             "UPDATE face_assignments SET person_id = ? WHERE assignment_id = ?",
-                            (target_pid, int(cr["assignment_id"])),
+                            (target_pid, aid),
                         )
                         norm_paths_with_target.add(c_norm)
                         affected_old_pids.add(c_pid)
@@ -1943,6 +1957,193 @@ class PeopleStore:
             "person": self.get_person(target_pid),
             "previous_person_id": prev_pid,
             "propagated_count": propagated_count,
+        }
+
+    def rematch_unnamed_faces(
+        self,
+        threshold: float = DEFAULT_FACE_MATCH_THRESHOLD,
+    ) -> dict[str, Any]:
+        """Re-matches all unnamed faces against learned named persons' multi-prototypes.
+
+        Processes candidate matches best-first and never assigns the same named person to
+        two faces in the same photo. Recomputes centroids/prototypes for touched named and
+        unnamed persons and deletes emptied unnamed clusters.
+        """
+        eff_thresh = max(
+            0.30,
+            min(
+                0.85,
+                float(threshold if threshold is not None else DEFAULT_FACE_MATCH_THRESHOLD),
+            ),
+        )
+        now = time.time()
+        with self._lock, self._connect() as conn:
+            named_rows = conn.execute(
+                "SELECT person_id, centroid FROM persons WHERE is_named = 1"
+            ).fetchall()
+            named_pids = [str(r["person_id"]) for r in named_rows]
+            proto_map = self._load_prototypes_map(conn, named_pids)
+            named_protos: dict[str, list[np.ndarray]] = {}
+            for r in named_rows:
+                pid = str(r["person_id"])
+                vecs: list[np.ndarray] = []
+                for pv in proto_map.get(pid) or []:
+                    nv = _l2_normalize(pv)
+                    if nv.size > 0 and float(np.linalg.norm(nv)) > 1e-6:
+                        vecs.append(nv)
+                if not vecs and r["centroid"]:
+                    cv = _l2_normalize(self._blob_to_vec(bytes(r["centroid"])))
+                    if cv.size > 0 and float(np.linalg.norm(cv)) > 1e-6:
+                        vecs.append(cv)
+                if vecs:
+                    named_protos[pid] = vecs
+
+            if not named_protos:
+                rem_row = conn.execute(
+                    "SELECT COUNT(*) AS cnt FROM persons WHERE is_named = 0"
+                ).fetchone()
+                remaining_unnamed = int(rem_row["cnt"] or 0) if rem_row else 0
+                return {
+                    "matched_faces": 0,
+                    "affected_photos": 0,
+                    "affected_paths": [],
+                    "affected_people": 0,
+                    "remaining_unnamed": remaining_unnamed,
+                }
+
+            # Track photos already containing each named person to prevent duplicate person per photo
+            norm_paths_by_pid: dict[str, set[str]] = {pid: set() for pid in named_protos}
+            for r in conn.execute(
+                """
+                SELECT fa.person_id, fa.norm_path
+                FROM face_assignments fa
+                JOIN persons p ON p.person_id = fa.person_id
+                WHERE p.is_named = 1
+                """
+            ).fetchall():
+                pid = str(r["person_id"])
+                if pid in norm_paths_by_pid:
+                    norm_paths_by_pid[pid].add(str(r["norm_path"]))
+
+            unnamed_rows = conn.execute(
+                """
+                SELECT fa.assignment_id, fa.file_path, fa.norm_path, fa.person_id, fa.embedding
+                FROM face_assignments fa
+                JOIN persons p ON p.person_id = fa.person_id
+                WHERE p.is_named = 0
+                """
+            ).fetchall()
+
+            # Score all unnamed faces against every named person's prototypes
+            scored: list[tuple[float, int, str, str, str, str]] = []
+            for ur in unnamed_rows:
+                raw_e = ur["embedding"]
+                if not raw_e:
+                    continue
+                c_vec = _l2_normalize(self._blob_to_vec(bytes(raw_e)))
+                if c_vec.size == 0 or float(np.linalg.norm(c_vec)) <= 1e-6:
+                    continue
+                best_sim = -1.0
+                best_pid: Optional[str] = None
+                for pid, p_vecs in named_protos.items():
+                    for pv in p_vecs:
+                        if pv.shape != c_vec.shape:
+                            continue
+                        sim = float(np.dot(c_vec, pv))
+                        if math.isfinite(sim) and sim > best_sim:
+                            best_sim = sim
+                            best_pid = pid
+                if best_pid is not None and best_sim >= eff_thresh:
+                    scored.append(
+                        (
+                            best_sim,
+                            int(ur["assignment_id"]),
+                            str(ur["file_path"] or ""),
+                            str(ur["norm_path"]),
+                            str(ur["person_id"]),
+                            best_pid,
+                        )
+                    )
+
+            scored.sort(key=lambda x: x[0], reverse=True)
+
+            matched_faces = 0
+            touched_named_pids: set[str] = set()
+            touched_old_pids: set[str] = set()
+            moved_norms_by_old_pid: dict[str, set[str]] = {}
+            affected_paths: set[str] = set()
+
+            for _sim, aid, f_path, c_norm, old_pid, best_pid in scored:
+                if c_norm in norm_paths_by_pid[best_pid]:
+                    continue
+                conn.execute(
+                    "UPDATE face_assignments SET person_id = ? WHERE assignment_id = ?",
+                    (best_pid, aid),
+                )
+                norm_paths_by_pid[best_pid].add(c_norm)
+                touched_named_pids.add(best_pid)
+                touched_old_pids.add(old_pid)
+                moved_norms_by_old_pid.setdefault(old_pid, set()).add(c_norm)
+                if f_path:
+                    affected_paths.add(f_path)
+                matched_faces += 1
+
+            for pid in touched_named_pids:
+                self._recompute_centroid(conn, pid)
+
+            for old_pid in touched_old_pids:
+                rem_row = conn.execute(
+                    "SELECT COUNT(*) AS cnt FROM face_assignments WHERE person_id = ?",
+                    (old_pid,),
+                ).fetchone()
+                if rem_row and int(rem_row["cnt"]) == 0:
+                    conn.execute(
+                        "DELETE FROM persons WHERE person_id = ? AND is_named = 0",
+                        (old_pid,),
+                    )
+                else:
+                    self._recompute_centroid(conn, old_pid)
+                    p_cov = conn.execute(
+                        "SELECT cover_path FROM persons WHERE person_id = ?",
+                        (old_pid,),
+                    ).fetchone()
+                    if (
+                        p_cov
+                        and p_cov["cover_path"]
+                        and self._norm_key(str(p_cov["cover_path"]))
+                        in moved_norms_by_old_pid.get(old_pid, set())
+                    ):
+                        best_rem = conn.execute(
+                            """
+                            SELECT file_path, bbox
+                            FROM face_assignments
+                            WHERE person_id = ?
+                            ORDER BY (confidence * (1.0 + sharpness)) DESC
+                            LIMIT 1
+                            """,
+                            (old_pid,),
+                        ).fetchone()
+                        conn.execute(
+                            "UPDATE persons SET cover_path = ?, cover_bbox = ?, updated_at = ? WHERE person_id = ?",
+                            (
+                                str(best_rem["file_path"]) if best_rem else None,
+                                str(best_rem["bbox"]) if best_rem else None,
+                                now,
+                                old_pid,
+                            ),
+                        )
+
+            rem_unnamed_row = conn.execute(
+                "SELECT COUNT(*) AS cnt FROM persons WHERE is_named = 0"
+            ).fetchone()
+            remaining_unnamed = int(rem_unnamed_row["cnt"] or 0) if rem_unnamed_row else 0
+
+        return {
+            "matched_faces": matched_faces,
+            "affected_photos": len(affected_paths),
+            "affected_paths": sorted(affected_paths),
+            "affected_people": len(touched_named_pids),
+            "remaining_unnamed": remaining_unnamed,
         }
 
     def get_people_for_files(self, file_paths: list[str]) -> dict[str, list[dict[str, Any]]]:

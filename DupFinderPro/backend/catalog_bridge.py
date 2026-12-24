@@ -18,6 +18,7 @@ from pathlib import Path
 import re
 import shutil
 import sqlite3
+import sys
 import tempfile
 import threading
 import time
@@ -78,6 +79,22 @@ _SQL_DARKTABLE_IMAGES_TEMPLATE = """
 _LUARC_BRIDGE_REQUIRE_RE = re.compile(
     r"""require\s*\(?\s*["']dupfinder_bridge["']\s*\)?"""
 )
+
+_LUARC_STALE_BLOCK_RE = re.compile(
+    r"(?:^[ \t]*--[ \t]*(?:GlassBox Photo|DupFinder Pro)[ \t]*Bridge[^\n]*\n)?"
+    r"(?:^[ \t]*package\.path[ \t]*=[^\n]*/\?\.lua[\"']?[ \t]*\n)?"
+    r"^[ \t]*require[ \t]*\(?[ \t]*[\"']dupfinder_bridge[\"'][ \t]*\)?[ \t]*\n?",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+_LUARC_STALE_LINE_RE = re.compile(
+    r"(?:^\s*--\s*(?:GlassBox Photo|DupFinder Pro)\s*Bridge.*|"
+    r".*package\.path\s*=.*?(?:dupfinder|glassbox).*?/\?\.lua.*|"
+    r"^\s*require\s*\(?\s*[\"']dupfinder_bridge[\"']\s*\)?\s*$)",
+    re.IGNORECASE,
+)
+
+_VALID_CATALOG_COLORS: tuple[str, ...] = ("red", "yellow", "green", "blue", "purple")
 
 _SQL_DARKTABLE_HISTORY_ENABLED = """
     SELECT imgid, operation
@@ -382,6 +399,8 @@ class LightroomCatalogAdapter(BaseCatalogAdapter):
 
     def disconnect(self) -> None:
         self._index.disconnect()
+        self._last_mtime_ns = 0
+        self._last_refresh_check = 0.0
 
     def is_connected(self) -> bool:
         return self._index.is_connected()
@@ -669,20 +688,72 @@ def _read_darktable_sqlite_readonly(
         conn.close()
 
 
+def _iter_default_darktable_config_dirs() -> list[str]:
+    """Returns candidate darktable config directories in platform priority order."""
+    dirs: list[str] = []
+    local_app_data = os.environ.get("LOCALAPPDATA")
+    if local_app_data:
+        dirs.append(os.path.join(local_app_data, "darktable"))
+    xdg_config_home = os.environ.get("XDG_CONFIG_HOME")
+    if xdg_config_home and xdg_config_home.strip():
+        dirs.append(os.path.join(os.path.expanduser(xdg_config_home.strip()), "darktable"))
+    dirs.append(os.path.expanduser("~/.config/darktable"))
+    dirs.append(
+        os.path.expanduser("~/.var/app/org.darktable.Darktable/config/darktable")
+    )
+    dirs.append(os.path.expanduser("~/snap/darktable/current/.config/darktable"))
+    return dirs
+
+
+def _resolve_default_darktable_luarc() -> str:
+    """Resolves the default darktable `luarc` path for the current platform.
+
+    On Windows, uses `%LOCALAPPDATA%\\darktable\\luarc`. On Linux/POSIX, prefers
+    the highest-priority config directory that already contains `library.db` or
+    `luarc` (`$XDG_CONFIG_HOME/darktable`, `~/.config/darktable`, Flatpak, Snap),
+    falling back to `$XDG_CONFIG_HOME/darktable/luarc` or `~/.config/darktable/luarc`.
+    """
+    if os.name == "nt":
+        local_app_data = os.environ.get("LOCALAPPDATA")
+        if local_app_data:
+            return os.path.join(local_app_data, "darktable", "luarc")
+
+    xdg_config_home = os.environ.get("XDG_CONFIG_HOME")
+    posix_dirs: list[str] = []
+    if xdg_config_home and xdg_config_home.strip():
+        posix_dirs.append(
+            os.path.join(os.path.expanduser(xdg_config_home.strip()), "darktable")
+        )
+    posix_dirs.append(os.path.expanduser("~/.config/darktable"))
+    posix_dirs.append(
+        os.path.expanduser("~/.var/app/org.darktable.Darktable/config/darktable")
+    )
+    posix_dirs.append(os.path.expanduser("~/snap/darktable/current/.config/darktable"))
+
+    for cfg_dir in posix_dirs:
+        if os.path.isfile(os.path.join(cfg_dir, "library.db")) or os.path.isfile(
+            os.path.join(cfg_dir, "luarc")
+        ):
+            return os.path.join(cfg_dir, "luarc")
+
+    return os.path.join(posix_dirs[0], "luarc")
+
+
 def detect_darktable_catalogs(
     search_roots: Optional[list[str]] = None,
 ) -> list[dict[str, Any]]:
     """Detects darktable `library.db` catalogs in standard locations or custom roots.
 
-    Checks `%LOCALAPPDATA%\\darktable\\library.db` and `~/.config/darktable/library.db`
-    by default. Returns `[{"path", "name", "size_mb", "mtime"}]` sorted by `mtime` desc.
+    Checks Windows `%LOCALAPPDATA%\\darktable\\library.db` as well as Linux/macOS
+    native (`$XDG_CONFIG_HOME/darktable/library.db`, `~/.config/darktable/library.db`),
+    Flatpak (`~/.var/app/org.darktable.Darktable/config/darktable/library.db`), and
+    Snap (`~/snap/darktable/current/.config/darktable/library.db`) locations by default.
+    Returns `[{"path", "name", "size_mb", "mtime"}]` sorted by `mtime` desc.
     """
     candidates: list[str] = []
     if search_roots is None:
-        local_app_data = os.environ.get("LOCALAPPDATA")
-        if local_app_data:
-            candidates.append(os.path.join(local_app_data, "darktable", "library.db"))
-        candidates.append(os.path.expanduser("~/.config/darktable/library.db"))
+        for cfg_dir in _iter_default_darktable_config_dirs():
+            candidates.append(os.path.join(cfg_dir, "library.db"))
     else:
         for raw_root in search_roots:
             if not raw_root:
@@ -973,6 +1044,7 @@ def export_catalog_actions(
     groups: Optional[list[dict[str, Any]]] = None,
     tags: Optional[list[dict[str, Any]]] = None,
     output_file: str = CATALOG_ACTIONS_FILE,
+    ratings: Optional[dict[Any, list[str]]] = None,
 ) -> dict[str, Any]:
     """Atomically writes unified bidirectional catalog actions JSON (schema v2)."""
     prov = str(provider or "lightroom").strip().lower() or "lightroom"
@@ -983,8 +1055,27 @@ def export_catalog_actions(
     if isinstance(labels, dict):
         for color_key, color_paths in labels.items():
             ck = str(color_key or "").strip().lower()
-            if ck:
-                clean_labels[ck] = _clean_unique_paths(color_paths)
+            if not ck:
+                continue
+            merged_color = list(clean_labels.get(ck, [])) + list(color_paths or [])
+            cleaned_color = _clean_unique_paths(merged_color)
+            if ck in ("green", "red") or ck in _VALID_CATALOG_COLORS:
+                if ck in ("green", "red") or cleaned_color:
+                    clean_labels[ck] = cleaned_color
+            elif cleaned_color:
+                clean_labels[ck] = cleaned_color
+
+    clean_ratings: dict[str, list[str]] = {}
+    if isinstance(ratings, dict):
+        for r_key, r_paths in ratings.items():
+            if isinstance(r_key, bool):
+                continue
+            rk_str = str(r_key).strip()
+            if rk_str in ("1", "2", "3", "4", "5"):
+                merged_r = list(clean_ratings.get(rk_str, [])) + list(r_paths or [])
+                cleaned_r = _clean_unique_paths(merged_r)
+                if cleaned_r:
+                    clean_ratings[rk_str] = cleaned_r
 
     clean_groups: list[dict[str, Any]] = []
     for grp in groups or []:
@@ -1027,6 +1118,7 @@ def export_catalog_actions(
         "picks": clean_picks,
         "rejects": clean_rejects,
         "labels": clean_labels,
+        "ratings": clean_ratings,
         "groups": clean_groups,
         "tags": clean_tags,
     }
@@ -1040,6 +1132,11 @@ def export_catalog_actions(
         json.dump(payload, f, indent=2)
     os.replace(tmp_path, output_file)
 
+    total_rated = sum(len(v) for v in clean_ratings.values())
+    total_color_labels = sum(
+        len(v) for k, v in clean_labels.items() if k in _VALID_CATALOG_COLORS
+    )
+
     return {
         "ok": True,
         "provider": prov,
@@ -1049,7 +1146,113 @@ def export_catalog_actions(
             "rejects": len(clean_rejects),
             "groups": len(clean_groups),
             "tags": len(clean_tags),
+            "ratings": total_rated,
+            "color_labels": total_color_labels,
         },
+    }
+
+
+def install_lightroom_plugin(
+    plugin_dir: str = LIGHTROOM_PLUGIN_DIR,
+    modules_dir: Optional[str] = None,
+) -> dict[str, Any]:
+    """Idempotently installs or updates `DupFinderPro.lrplugin` in Lightroom Classic's `Modules` folder."""
+    if not isinstance(plugin_dir, str) or not plugin_dir.strip() or "\x00" in plugin_dir:
+        raise ValueError("Invalid Lightroom plugin_dir.")
+
+    norm_src_base = os.path.normpath(os.path.abspath(os.path.expanduser(plugin_dir.strip())))
+    if norm_src_base.lower().endswith(".lrplugin") and os.path.isdir(norm_src_base):
+        src_bundle_dir = norm_src_base
+    else:
+        src_bundle_dir = os.path.join(norm_src_base, "DupFinderPro.lrplugin")
+
+    if not os.path.isdir(src_bundle_dir):
+        raise FileNotFoundError(f"Lightroom plugin bundle not found: {src_bundle_dir}")
+
+    for required_lua in ("Info.lua", "ImportRejects.lua"):
+        req_path = os.path.join(src_bundle_dir, required_lua)
+        if not os.path.isfile(req_path):
+            raise FileNotFoundError(
+                f"Required Lightroom plugin file missing: {req_path}"
+            )
+
+    if modules_dir is None or (isinstance(modules_dir, str) and not modules_dir.strip()):
+        if os.name == "nt":
+            appdata = os.environ.get("APPDATA") or os.path.expanduser("~\\AppData\\Roaming")
+            raw_modules = os.path.join(appdata, "Adobe", "Lightroom", "Modules")
+        elif sys.platform == "darwin":
+            raw_modules = os.path.expanduser(
+                "~/Library/Application Support/Adobe/Lightroom/Modules"
+            )
+        else:
+            raw_modules = os.path.expanduser("~/.local/share/Adobe/Lightroom/Modules")
+    else:
+        if not isinstance(modules_dir, str) or "\x00" in modules_dir:
+            raise ValueError("Invalid Lightroom modules_dir.")
+        raw_modules = os.path.expanduser(modules_dir.strip())
+
+    norm_modules_dir = os.path.normpath(os.path.abspath(raw_modules))
+    target_plugin_dir = os.path.join(norm_modules_dir, "DupFinderPro.lrplugin")
+
+    src_files: list[tuple[str, str]] = []
+    for dirpath, dirnames, filenames in os.walk(src_bundle_dir):
+        dirnames[:] = [d for d in dirnames if d != "__pycache__" and not d.startswith(".")]
+        for fname in sorted(filenames):
+            if fname.endswith(".tmp") or fname.startswith("."):
+                continue
+            full_src = os.path.join(dirpath, fname)
+            if os.path.isfile(full_src):
+                rel_path = os.path.relpath(full_src, src_bundle_dir)
+                src_files.append((rel_path, full_src))
+
+    existed_before = os.path.isdir(target_plugin_dir)
+    if existed_before and src_files:
+        all_identical = True
+        for rel_path, full_src in src_files:
+            dst_file = os.path.join(target_plugin_dir, rel_path)
+            if not os.path.isfile(dst_file):
+                all_identical = False
+                break
+            try:
+                with open(full_src, "rb") as fs, open(dst_file, "rb") as fd:
+                    if fs.read() != fd.read():
+                        all_identical = False
+                        break
+            except OSError:
+                all_identical = False
+                break
+        if all_identical:
+            return {
+                "ok": True,
+                "installed_path": target_plugin_dir,
+                "modules_dir": norm_modules_dir,
+                "already_installed": True,
+                "updated": False,
+                "files_copied": 0,
+            }
+
+    os.makedirs(target_plugin_dir, exist_ok=True)
+    copied_count = 0
+    for rel_path, full_src in src_files:
+        dst_file = os.path.join(target_plugin_dir, rel_path)
+        dst_parent = os.path.dirname(dst_file)
+        if dst_parent:
+            os.makedirs(dst_parent, exist_ok=True)
+        with open(full_src, "rb") as fs:
+            data = fs.read()
+        tmp_dst = f"{dst_file}.tmp"
+        with open(tmp_dst, "wb") as fd:
+            fd.write(data)
+        os.replace(tmp_dst, dst_file)
+        copied_count += 1
+
+    return {
+        "ok": True,
+        "installed_path": target_plugin_dir,
+        "modules_dir": norm_modules_dir,
+        "already_installed": False,
+        "updated": existed_before,
+        "files_copied": copied_count,
     }
 
 
@@ -1059,9 +1262,9 @@ def install_darktable_lua_bridge(
 ) -> dict[str, Any]:
     """Idempotently registers `dupfinder_bridge.lua` inside darktable's `luarc` file.
 
-    Creates a timestamped backup (`luarc.bak.<YYYYMMDD_HHMMSS>`) before modifying an
-    existing `luarc`, writes UTF-8 without BOM atomically via `.tmp` + `os.replace`,
-    and never appends duplicate `require "dupfinder_bridge"` entries.
+    Self-heals stale `package.path` entries if the application folder moved since
+    initial installation, creating a timestamped backup (`luarc.bak.<YYYYMMDD_HHMMSS>`)
+    before modifying an existing `luarc` and writing UTF-8 without BOM atomically.
     """
     norm_plugin_dir = os.path.normpath(os.path.abspath(os.path.expanduser(str(plugin_dir))))
     lua_script = os.path.join(norm_plugin_dir, "dupfinder_bridge.lua")
@@ -1071,11 +1274,7 @@ def install_darktable_lua_bridge(
         )
 
     if luarc_path is None or not str(luarc_path).strip():
-        local_app_data = os.environ.get("LOCALAPPDATA") if os.name == "nt" else None
-        if local_app_data:
-            target_luarc = os.path.join(local_app_data, "darktable", "luarc")
-        else:
-            target_luarc = os.path.expanduser("~/.config/darktable/luarc")
+        target_luarc = _resolve_default_darktable_luarc()
     else:
         cleaned = str(luarc_path).strip()
         if "\x00" in cleaned:
@@ -1095,14 +1294,25 @@ def install_darktable_lua_bridge(
         if existing_content.startswith("\ufeff"):
             existing_content = existing_content.lstrip("\ufeff")
 
-    if _LUARC_BRIDGE_REQUIRE_RE.search(existing_content):
-        return {
-            "ok": True,
-            "luarc_path": norm_luarc,
-            "backup_path": None,
-            "already_installed": True,
-            "plugin_dir": norm_plugin_dir,
-        }
+    plugin_dir_fwd = norm_plugin_dir.replace("\\", "/").rstrip("/")
+    expected_pkg_token = f"{plugin_dir_fwd}/?.lua"
+
+    had_existing_require = bool(_LUARC_BRIDGE_REQUIRE_RE.search(existing_content))
+    if had_existing_require:
+        has_expected_pkg = (
+            expected_pkg_token.lower() in existing_content.lower()
+            if os.name == "nt"
+            else expected_pkg_token in existing_content
+        )
+        if has_expected_pkg:
+            return {
+                "ok": True,
+                "luarc_path": norm_luarc,
+                "backup_path": None,
+                "already_installed": True,
+                "updated_path": False,
+                "plugin_dir": norm_plugin_dir,
+            }
 
     backup_path: Optional[str] = None
     if existed:
@@ -1110,15 +1320,26 @@ def install_darktable_lua_bridge(
         backup_path = f"{norm_luarc}.bak.{ts}"
         shutil.copy2(norm_luarc, backup_path)
 
-    plugin_dir_fwd = norm_plugin_dir.replace("\\", "/").rstrip("/")
+    base_content = existing_content
+    updated_path = False
+    if had_existing_require:
+        updated_path = True
+        stripped = _LUARC_STALE_BLOCK_RE.sub("", base_content)
+        kept_lines = [
+            ln for ln in stripped.splitlines() if not _LUARC_STALE_LINE_RE.match(ln)
+        ]
+        base_content = "\n".join(kept_lines).strip()
+        if base_content:
+            base_content += "\n"
+
     snippet = (
         f"-- GlassBox Photo Bridge (v{APP_VERSION})\n"
         f'package.path = package.path .. ";{plugin_dir_fwd}/?.lua"\n'
         'require "dupfinder_bridge"\n'
     )
-    if existing_content:
-        sep = "" if existing_content.endswith("\n") else "\n"
-        new_content = f"{existing_content}{sep}\n{snippet}"
+    if base_content:
+        sep = "" if base_content.endswith("\n") else "\n"
+        new_content = f"{base_content}{sep}\n{snippet}"
     else:
         new_content = snippet
 
@@ -1132,6 +1353,7 @@ def install_darktable_lua_bridge(
         "luarc_path": norm_luarc,
         "backup_path": backup_path,
         "already_installed": False,
+        "updated_path": updated_path,
         "plugin_dir": norm_plugin_dir,
     }
 
@@ -1145,4 +1367,5 @@ __all__ = [
     "export_catalog_actions",
     "export_darktable_rejects",
     "install_darktable_lua_bridge",
+    "install_lightroom_plugin",
 ]

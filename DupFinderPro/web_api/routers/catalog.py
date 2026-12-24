@@ -11,10 +11,12 @@ Endpoints:
 - POST   /api/catalog/open-plugin-folder
 - POST   /api/catalog/refresh
 - POST   /api/catalog/install-lua-bridge
+- POST   /api/catalog/install-lr-plugin
 """
 
 from __future__ import annotations
 
+import inspect
 import logging
 import os
 import sqlite3
@@ -28,6 +30,7 @@ from backend.catalog_bridge import (
     BaseCatalogAdapter,
     export_catalog_actions as _default_export_catalog_actions,
     install_darktable_lua_bridge as _default_install_darktable_lua_bridge,
+    install_lightroom_plugin as _default_install_lightroom_plugin,
 )
 from backend.catalog_previews import (
     get_catalog_preview_cache_status as _default_get_catalog_preview_cache_status,
@@ -60,6 +63,9 @@ def build_catalog_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
     export_catalog_actions_fn = deps.get("export_catalog_actions", _default_export_catalog_actions)
     install_darktable_lua_bridge_fn = deps.get(
         "install_darktable_lua_bridge", _default_install_darktable_lua_bridge
+    )
+    install_lightroom_plugin_fn = deps.get(
+        "install_lightroom_plugin", _default_install_lightroom_plugin
     )
     get_preview_cache_status_fn = deps.get(
         "get_catalog_preview_cache_status", _default_get_catalog_preview_cache_status
@@ -228,12 +234,49 @@ def build_catalog_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
                 if single_paths:
                     clean_tags.append({"tag": payload.tag.strip(), "paths": single_paths})
 
+        valid_colors = ("red", "yellow", "green", "blue", "purple")
+        clean_ratings: dict[str, list[str]] = {}
+        if payload.include_ratings and isinstance(payload.ratings, dict):
+            for raw_rkey, raw_rpaths in payload.ratings.items():
+                rk = str(raw_rkey or "").strip()
+                if rk not in ("1", "2", "3", "4", "5") or not isinstance(raw_rpaths, list):
+                    continue
+                stripped_r = [p.strip() for p in raw_rpaths if isinstance(p, str) and p.strip()]
+                if stripped_r:
+                    dest_r = clean_ratings.setdefault(rk, [])
+                    seen_r = {os.path.normcase(os.path.normpath(x)) for x in dest_r}
+                    for sp in stripped_r:
+                        nk = os.path.normcase(os.path.normpath(sp))
+                        if nk not in seen_r:
+                            seen_r.add(nk)
+                            dest_r.append(sp)
+
+        clean_color_labels: dict[str, list[str]] = {}
+        if payload.include_labels and isinstance(payload.color_labels, dict):
+            for raw_ckey, raw_cpaths in payload.color_labels.items():
+                ck = str(raw_ckey or "").strip().lower()
+                if ck not in valid_colors or not isinstance(raw_cpaths, list):
+                    continue
+                stripped_c = [p.strip() for p in raw_cpaths if isinstance(p, str) and p.strip()]
+                if stripped_c:
+                    dest_c = clean_color_labels.setdefault(ck, [])
+                    seen_c = {os.path.normcase(os.path.normpath(x)) for x in dest_c}
+                    for sp in stripped_c:
+                        nk = os.path.normcase(os.path.normpath(sp))
+                        if nk not in seen_c:
+                            seen_c.add(nk)
+                            dest_c.append(sp)
+
         all_paths: list[str] = list(clean_picks) + list(clean_rejects)
         for grp in clean_groups:
             all_paths.append(grp["leader"])
             all_paths.extend(grp["members"])
         for item in clean_tags:
             all_paths.extend(item["paths"])
+        for r_paths in clean_ratings.values():
+            all_paths.extend(r_paths)
+        for c_paths in clean_color_labels.values():
+            all_paths.extend(c_paths)
 
         for p in all_paths:
             require_allowed_path(p, allow_vault=False)
@@ -245,22 +288,44 @@ def build_catalog_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
                     detail="Cannot export file inside a protected reference folder",
                 )
 
-        labels = (
-            {"green": clean_picks, "red": clean_rejects}
-            if payload.include_labels
-            else {"green": [], "red": []}
-        )
+        if payload.include_labels:
+            labels: dict[str, list[str]] = {
+                "green": list(clean_picks),
+                "red": list(clean_rejects),
+            }
+            for ck, c_paths in clean_color_labels.items():
+                merged_c = list(labels.get(ck, []))
+                seen_norm = {os.path.normcase(os.path.normpath(x)) for x in merged_c}
+                for cp in c_paths:
+                    nk = os.path.normcase(os.path.normpath(cp))
+                    if nk not in seen_norm:
+                        seen_norm.add(nk)
+                        merged_c.append(cp)
+                labels[ck] = merged_c
+        else:
+            labels = {"green": [], "red": []}
+
+        export_kwargs: dict[str, Any] = {
+            "provider": adapter.provider,
+            "picks": clean_picks,
+            "rejects": clean_rejects,
+            "labels": labels,
+            "groups": clean_groups,
+            "tags": clean_tags,
+            "output_file": get_catalog_actions_file(),
+        }
+        try:
+            sig = inspect.signature(export_catalog_actions_fn)
+            if "ratings" in sig.parameters or any(
+                param.kind == inspect.Parameter.VAR_KEYWORD
+                for param in sig.parameters.values()
+            ):
+                export_kwargs["ratings"] = clean_ratings
+        except (TypeError, ValueError):
+            export_kwargs["ratings"] = clean_ratings
 
         try:
-            res = export_catalog_actions_fn(
-                provider=adapter.provider,
-                picks=clean_picks,
-                rejects=clean_rejects,
-                labels=labels,
-                groups=clean_groups,
-                tags=clean_tags,
-                output_file=get_catalog_actions_file(),
-            )
+            res = export_catalog_actions_fn(**export_kwargs)
             if clean_rejects:
                 adapter.export_rejects(clean_rejects)
         except OSError as e:
@@ -279,6 +344,8 @@ def build_catalog_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
             "rejects": int(counts.get("rejects", 0)),
             "groups": int(counts.get("groups", 0)),
             "tags": int(counts.get("tags", 0)),
+            "ratings": int(counts.get("ratings", 0)),
+            "color_labels": int(counts.get("color_labels", 0)),
         }
 
     @router.get("/api/catalog/audit")
@@ -289,6 +356,17 @@ def build_catalog_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
         adapter = _resolve_catalog_adapter(provider)
         with ctx.lock:
             folders = list(ctx.folders)
+        if not folders and hasattr(ctx, "get_library_store"):
+            try:
+                lib_store = ctx.get_library_store()
+                if lib_store is not None:
+                    folders = [
+                        str(r["path"])
+                        for r in lib_store.list_roots()
+                        if not r.get("is_offline") and os.path.isdir(str(r.get("path") or ""))
+                    ]
+            except Exception as e:
+                logger.debug("Catalog audit library roots fallback skipped: %s", e)
         if not adapter.is_connected() or not folders:
             return {
                 "connected": adapter.is_connected(),
@@ -382,6 +460,20 @@ def build_catalog_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
             logger.error("Failed to install darktable Lua bridge: %s", e)
             raise HTTPException(
                 status_code=500, detail=f"Could not install darktable Lua bridge: {e}"
+            )
+
+    @router.post("/api/catalog/install-lr-plugin")
+    def catalog_install_lr_plugin() -> dict[str, Any]:
+        try:
+            return install_lightroom_plugin_fn(plugin_dir=get_lightroom_plugin_dir())
+        except FileNotFoundError as e:
+            raise HTTPException(status_code=404, detail=str(e))
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        except Exception as e:
+            logger.error("Failed to install Lightroom Classic plugin: %s", e)
+            raise HTTPException(
+                status_code=500, detail=f"Could not install Lightroom Classic plugin: {e}"
             )
 
     return router

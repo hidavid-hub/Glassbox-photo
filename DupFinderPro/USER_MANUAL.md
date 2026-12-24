@@ -1,6 +1,6 @@
-# GlassBox Photo v9.13.0 — Complete Illustrated User Manual
+# GlassBox Photo v9.14.4 — Complete Illustrated User Manual
 
-Welcome to **GlassBox Photo v9.13.0** *(formerly DupFinder Pro)* — your **100% Local, Privacy-First Photo Archive, Glass-Box AI Culling & Integrity Suite** for Windows 10 and Windows 11.
+Welcome to **GlassBox Photo v9.14.4** *(formerly DupFinder Pro)* — your **100% Local, Privacy-First Photo Archive, Glass-Box AI Culling & Integrity Suite** for Windows 10/11 (Standalone & Source) and Linux (Source & Ubuntu CI).
 
 Whether you just returned from vacation with 2,000 burst shots on an SD card or you manage a 250,000-photo multi-drive family and client archive alongside **darktable** or **Adobe Lightroom Classic**, this guide walks you through every button, badge, and workflow step by step — in plain English, with zero intimidating jargon.
 
@@ -36,7 +36,7 @@ Many photo organizers lock your pictures inside a proprietary database, silently
 2. **Glass-Box AI (Zero Mystery "Black-Box" Numbers):**
    Whenever GlassBox Photo recommends a `BEST` or `★ WINNER` photo, it shows every measurement separately — **Sharpness (`S:`)**, **Technical Quality (`Q/100`, `quality:v5`)**, **Aesthetic Composition (`A/100`, `aesthetic:v1`)**, **Personal Taste (`Taste Match`)**, **Exposure**, **Horizon Tilt**, and **Eye Focus / Blink Detection (`face:v3`)** — and tells you in plain words *why* that photo beat the runner-up.
 3. **100% Offline, Zero Cloud, Zero Preview Bloat:**
-   Every calculation happens locally on your own Windows PC. There are no accounts, no subscriptions, and zero background telemetry. Databases stay tiny and fast even at **250,000+ photos** because SQLite stores only compact text/numbers (never giant preview blobs), AI search vectors live in compact `float16` memory-mapped files, and RAM thumbnail caches are strictly capped (`24 MB` main cache, `8 MB` Survey cache).
+   Every calculation happens locally on your own Windows PC. There are no accounts, no subscriptions, and zero background telemetry. Databases stay tiny and fast even at **250,000+ photos** because SQLite stores only compact text/numbers (never giant preview blobs), AI search vectors live in compact `float16` memory-mapped files, and RAM preview caches are strictly capped (`24 MB` thumbnail LRU + `16 MB` high-res preview LRU with weak `ETag` / `304` browser caching).
 4. **Reversible Everything (`Ctrl+Z`, Recovery Vault & `🔒 Protected` Master Folders):**
    Every file action (Vault, Move, Copy, Batch Rename, Hardlink) and every `.xmp` metadata edit can be undone with **`Ctrl+Z`** (`Ctrl+Y` to redo). Even better: locking any folder with **`🔒 Protected`** blocks all deletions, moves, renames, and edits inside that folder at the backend security layer (`HTTP 403 Forbidden`).
 
@@ -70,7 +70,8 @@ You can also launch GlassBox Photo from PowerShell or Command Prompt with option
 - `GlassBoxPhoto.exe --folder "D:\Photos\2026"` *(or `python main.py --folder "D:\Photos\2026"`)* — Pre-loads a folder into Session Mode (automatically forwards to your already-running GlassBox Photo window if open).
 - `GlassBoxPhoto.exe --reverse-image "D:\Photos\sample.jpg"` — Opens directly in **Reverse Image Search** mode with that photo loaded as the reference.
 - `GlassBoxPhoto.exe --new-instance` — Forces a separate window instance.
-- *(Source builds)* `python build_exe.py --models all --zip` builds the full offline bundle (all 7 ONNX models + tokenizers + offline GeoNames + vector map), while `python build_exe.py --models lite --zip` builds the compact Lite edition (`python main_v7.py` also remains supported as a legacy entry shim).
+- *(Source builds)* `python build_exe.py --models all --zip` builds the full offline bundle (all 7 ONNX models + tokenizers + offline GeoNames + vector map), `python build_exe.py --models lite --zip` builds the compact Lite edition, and **`python build_exe.py --models both --zip`** builds both `GlassBoxPhoto_v9.14.4_Win64_lite.zip` and `GlassBoxPhoto_v9.14.4_Win64_all.zip` together with a unified `dist/SHA256SUMS.txt` (`python main_v7.py` also remains supported as a legacy entry shim).
+- *(Linux from source)* GlassBox Photo also runs directly from Python source on Linux (`python main.py`), featuring native `xdg-open` / `nautilus` / `dolphin` / `thunar` file-manager helpers, automatic Linux darktable discovery (`~/.config/darktable`, `$XDG_CONFIG_HOME`, Flatpak & Snap), and automatic browser fallback if a native PyWebView GTK/Qt backend is unavailable. *(Note: No prebuilt AppImage/Flatpak binary yet; Windows-only extras are the Explorer registry context menu, DirectML GPU acceleration [use CPU or `onnxruntime-gpu` on Linux], and Windows WinRT OCR [use optional `rapidocr-onnxruntime` on Linux].)*
 
 ---
 
@@ -207,8 +208,8 @@ Session Mode splits its 9 engines into **5 Duplicate Modes** and **4 Search & Br
 > - **`pHash` *(Accurate)*:** Uses frequency-domain DCT math — slightly more resilient to color shifts or watermarks.
 > - **`AI Embedding (ONNX / Visual)`:** Uses local neural vision models (**MobileNetV2** ~13 MB for fast everyday similarity; **DINOv2-Small INT8** ~23 MB for **heavily cropped, zoomed, or reframed** shots; **CLIP ViT-B/32 INT8** ~85 MB or optional **SigLIP 2 Base Multilingual** for scene-level matching).
 
-> **Under the Hood (Without the Jargon) — How Camera RAW Files Scan `3.6×–15×` Faster in v9.13.0:**
-> Modern camera RAW files (`.ARW`, `.NEF`, `.CR2`, `.CR3`, `.DNG`, `.ORF`, `.RW2`, `.RAF`) are huge (25–80 MB each), and full sensor decoding normally bogs down computers. GlassBox Photo v9.13.0 uses an **Embedded RAW Fast-Path & Zero-Pixel Header Scanner**:
+> **Under the Hood (Without the Jargon) — How Camera RAW Files Scan `3.6×–15×` Faster in GlassBox Photo:**
+> Modern camera RAW files (`.ARW`, `.NEF`, `.CR2`, `.CR3`, `.DNG`, `.ORF`, `.RW2`, `.RAF`) are huge (25–80 MB each), and full sensor decoding normally bogs down computers. GlassBox Photo v9.14.4 uses an **Embedded RAW Fast-Path & Zero-Pixel Header Scanner** paired with single-pass `os.scandir()` Library Sync:
 > 1. Every camera embeds a high-resolution JPEG preview inside each RAW file. GlassBox Photo extracts and scales that preview directly in C-level memory (`~16–24 ms` per `.ARW`, using `~85–98%` less RAM) while still reading the **true full-sensor resolution** (such as `6000×4000` 24 MP or `8192×5464` 45 MP) so quality rankings and 300-DPI print checks are 100% accurate!
 > 2. If an older DNG only has a tiny `160×120` postage-stamp thumbnail (`< 0.75×` needed size), GlassBox Photo automatically skips the tiny preview and decodes the real RAW data so sharpness scores are never fooled.
 > 3. Metadata-only tasks (burst timestamps, Library sync headers, GPS maps) read RAW headers in **`~0.28–0.9 ms`** without decoding a single pixel — and when *you* zoom in to **`1:1`** (`3200px+`) in the Inspector or Loupe, GlassBox Photo seamlessly upgrades the view to a crisp sensor demosaic (`raw.postprocess(half_size=True)`).
@@ -283,10 +284,17 @@ Unlike Session Mode, **Library Mode remembers your entire photo collection acros
 
 1. **Register Your Photo Roots (`+ Add Folder`):** Click **`+ Add Folder`** in the Library toolbar to add your permanent photo folders (e.g., `D:\Photos`, `E:\Archive_2015_2022`). Remember: GlassBox Photo **indexes in place** — it never moves or copies your files into a hidden library bundle!
 2. **Incremental `Sync Library`:** Click **`Sync Library`**. Unchanged photos are skipped in sub-milliseconds, and any quality/face/OCR/AI scores already cached from earlier Session scans (`hash_cache.db`) are reused automatically.
-3. **Unplug External Drives Without Worry (`Offline-Drive Safety`):**
-   If an external USB drive or NAS share is unplugged when you sync or browse, GlassBox Photo **never** wipes those photos from your Library! Instead, it marks that folder with an amber **Offline dot** (`is_offline = 1`). Leave **`Include Offline`** checked in the left sidebar to keep searching all your unplugged drives' metadata, tags, ratings, GPS pins, and OCR text anytime.
+3. **Unplug External Drives Without Worry (`Offline-Drive Safety` & Persistent Offline USB Thumbnail Cache):**
+   If an external USB drive or NAS share is unplugged when you sync or browse, GlassBox Photo **never** wipes those photos from your Library! Instead, it marks that folder with an amber **Offline dot** (`is_offline = 1`). Leave **`Include Offline`** checked in the left sidebar to keep searching all your unplugged drives' metadata, tags, ratings, GPS pins, and OCR text anytime — and thanks to the **Persistent Offline USB Thumbnail Cache** (`~/.GlassBoxPhoto/offline_thumbs/`, bounded `320px` WebP LRU cache, default `500 MB`, configurable under **Settings → General → Offline Thumbnail Cache** as `Off / 250 MB / 500 MB / 1 GB / 2 GB` + **`Clear Cache`**), cached WebP previews continue to display across the Library Grid, Survey tiles, and Inspector even while the USB drive sits in a drawer!
 4. **Opt-In Background Folder Watcher (`Auto-Sync: Off / On`):**
    Click **`Auto-Sync: Off`** in the Library toolbar to toggle it to **`Auto-Sync: On`**. While enabled, GlassBox Photo quietly watches your connected online Library folders in the background and automatically indexes new photos or videos as soon as you copy them onto disk (off by default, and automatically skips unplugged offline drives).
+5. **Read-Only SD-Card Ingest (`💾 Import Card…`):**
+   Click **`💾 Import Card…`** in the Library toolbar to safely ingest photos from a camera SD card or card reader into your archive:
+   - **Strictly Read-Only on the SD Card:** GlassBox Photo **never** deletes, moves, or modifies any file on your memory card.
+   - **Auto-Detection & Folder Templates:** Automatically detects mounted `DCIM/` drives and organizes copied files into customizable date/event folders (e.g. `{YYYY}/{YYYY}-{MM}-{DD}_{Event}`).
+   - **Streaming `xxHash64` Duplicate Skip & Instant Indexing:** Skips photos already present in `library.db` by streaming `xxHash64`, writes full EXIF + `xxHash64` baselines directly during ingest, and finishes with a 1-click **`Open Imported Shoot`** button.
+6. **True Non-Destructive `RAW + JPEG` Pairing (`RAW+JPG` Toggle):**
+   Shoot `RAW + JPEG` in the same folder? Toggle **`RAW+JPG`** in the Library toolbar (persisted as `pair_raw_jpeg`) to collapse matching RAW+JPEG companions into a single clean card marked with a **`RAW+JPG`** badge (and *Paired JPEG* info in the Library Inspector) — preventing pairs from cluttering `Stack Similar` as "2 similar photos". Ratings, color labels, tags, `★ Winner` / `Reject`, Vault/Trash, Copy to Folder, and Batch Rename automatically stay **synced across both files** with atomic **`Ctrl+Z` Undo**!
 
 ---
 
@@ -313,10 +321,11 @@ The left sidebar lets you slice through tens of thousands of photos with single 
   - **Manual Albums (`+ Album`):** Select your favorite photos in the grid (or right-click → *Add to Album*) and click **`+ Album`** to group them into a virtual collection (like *"Portfolio"* or *"Grandma's 80th"*) without duplicating or moving a single file on disk.
   - **Dynamic Smart Albums (`Save Smart`):** Set up any combination of filters you love — for example, `2026` + `4★+` + `Smiling` + `Emma` — and click **`Save Smart`**. Whenever new matching photos are synced in the future, they appear in that Smart Album automatically!
 - **Rating & Color Label:** 1-click filters for **`3★+`**, **`4★+`**, **`5★`**, and Red / Yellow / Green / Blue / Purple color dots.
-- **Smart Culling Chips:**
+- **Smart Culling & Catalog Facet Chips:**
   - **`★ Winners`:** Isolates every photo you crowned `★ WINNER` in Knockout Survey, Compare A/B, Fast-Cull Loupe, VLM Compare, or Mobile Couch-Culling.
   - **`Edited`:** Shows only photos that have darktable, Lightroom Classic, or `.xmp` develop adjustments!
   - **`Smiling` · `Eye Contact` · `Blinks` · `Clutter`:** Instant portrait and cleanup filters.
+  - **Catalog Facets *(when Lightroom Classic or darktable is connected)*:** 1-click **`In Catalog`**, **`Untracked`** *(files on disk not yet imported)*, **`Catalog Edited`**, and **`Catalog Rejected`** chips — working seamlessly across Library queries, Stacks, Smart Highlights, and Smart Albums!
 - **Exposure & Gear Facets:** Filter by **`Overexposed`**, **`Underexposed`**, **`Backlit`**, **People**, **Places**, **Cameras**, **Lenses**, and **Tags**.
 
 ---
@@ -343,8 +352,11 @@ As you type, active terms appear below the bar as clickable **Live Query Chips (
 | **Person Name** | Filters to photos containing a named person from **People Manager** | `Emma +beach +smile` |
 
 - **Search Sensitivity (`Strict` / `Balanced` / `Broad`):** Leave on **`Balanced`** *(recommended default)* for everyday searches; switch to **`Strict`** for high-precision matches, or **`Broad`** when exploring abstract ideas like *"cozy autumn mood"*.
-- **7 Sort Modes & Pagination (`Pages (60)` vs. `Show All`):** Sort instantaneously by **Newest First**, **Oldest First**, **Sharpest First**, **Best Quality**, **Aesthetic (Best)**, **Taste Match (Best)**, or **Name A–Z**. At the bottom bar, switch anytime between **`Pages (60)`** and **`Show All`** (smooth 200-photo chunked infinite scrolling).
+- **7 Sort Modes & True DOM Windowing (`Pages (60)` vs. `Show All`):** Sort instantaneously by **Newest First**, **Oldest First**, **Sharpest First**, **Best Quality**, **Aesthetic (Best)**, **Taste Match (Best)**, or **Name A–Z**. At the bottom bar, switch anytime between **`Pages (60)`** and **`Show All`**. Above `500` photos, `Show All` automatically activates **True Row-Based DOM Windowing** — rendering only visible rows plus 3 overscan rows (~60–110 DOM cards) for smooth 60 FPS scrolling even across **50,000+ photos**, with full `Shift+Click` range selection and keyboard stepping!
 - **Library Smart Highlights (`Highlights` button):** Curates the **Best N** sharpest, non-blink, non-document (`Exclude Documents & Screenshots` on by default), visually diverse highlights from whatever folder, year, or search view you currently have open!
+- **Floating Multi-Selection Action Bar (`Shift+Click` & `Esc`):**
+  - Click any photo's checkbox (or press **`Space`**), then **`Shift+Click`** another card to range-select every photo in between.
+  - A sleek **Floating Multi-Selection Action Bar** slides up at the bottom of the screen (`X selected · ★ Winner · ✕ Reject · 1★–5★ · Auto-Tag · LR/DT · Rename · Clear`) so you can rate, tag, rename, or export dozens of photos without scrolling back to the top! Press **`Esc`** anytime to clear your selection — and thanks to `0-ms` in-place card patching, stars and badges update instantaneously without reloading thumbnails.
 - **Card Hover Quick-Bar & Multi-Scene Video Search:**
   - Hover your mouse over any photo tile in the Library (or Session Grid!) to click **`1★–5★`**, **Color Dots**, **`Tag`**, or **`⛶` Fullscreen Loupe** directly on the card without opening a menu.
   - Click **`Index Videos`** in the toolbar to index scenes inside video clips. When `AI Search` matches a moment inside a video, the card shows an **`@ MM:SS`** timestamp badge — double-click it to jump straight to that exact second and click **`Save Frame as JPG`** (`quality=95`, preserving original EXIF dates)!
@@ -362,11 +374,12 @@ When you shoot 6 frames of the same pose, seeing all 6 side-by-side in your main
    - **`Visual Similar`:** Groups visually matching photos across your whole filtered view (great for catching exported copies or repeated compositions).
    - **`Time-Burst Series`:** Groups consecutive rapid-fire camera bursts taken seconds apart (configurable burst window).
    - Adjust **`Similarity`** (`Strict` / `Balanced` / `Loose`) or check **`Stacks Only`** whenever you want to hide single photos and jump exclusively from burst to burst!
-3. **Expand Any Stack for Instant Set Culling:** Click a stack's **`📚 N`** badge to expand its members inline with a dedicated **Set Action Bar**:
+3. **Expand Any Stack for Instant Set Culling (or 1-Click `★ Auto-Cull Stacks`):** Click a stack's **`📚 N`** badge to expand its members inline with a dedicated **Set Action Bar**:
    - **`★ Pick Best (Reject Rest)`:** Crowns the top-scoring shot **`★ WINNER`** and dims the rest as **`Rejected ×`** in a single click!
+   - **`★ Auto-Cull Stacks` *(in the Stack Bar)*:** Ready to triage an entire shoot in one go? Click **`★ Auto-Cull Stacks`** to crown every visible stack cover as **`★ Winner`** and mark all remaining stack members as **`Rejected`** — backed by 1-click / `Ctrl+Z` Undo! *(Powered by blocked BLAS `SGEMM` clustering, `Stack Similar` groups `4,000 × 768` SigLIP 2 vectors in `~0.23s`.)*
    - **`Survey`:** Opens the stack in Fullscreen **Knockout Survey** with all Glass-Box quality badges (`S:`, `Q`, `A`).
    - **`A/B Compare`:** Opens Fullscreen **Compare A/B** tournament mode (knocking out A or B automatically slides the next shot from the stack into place!).
-   - **`Select Set`** / **`Cover`** / **`▲ Collapse`:** Select all members for batch actions, pin any favorite frame as the stack's `Cover`, or fold the stack back up.
+   - **`Select Set`** / **`★ Set as Cover`** / **`↗ Unstack`** / **`▲ Collapse`:** Select all members for batch actions, pin any favorite frame as the stack's cover via **`★ Set as Cover`**, eject a falsely grouped photo permanently with **`↗ Unstack`** (persisted in `library.db`'s `stack_exclusions` table — restore anytime via **`Reset Unstacked (N)`** in the Stack Bar!), or fold the stack back up.
 
 ---
 
@@ -432,8 +445,8 @@ Below the high-resolution preview, tool buttons (`Pop Out ↗`, `Enlarge`, `Edit
 
 ### How Previews Stay Both Instant & Truthful (`Edited` View vs. `1:1` Sensor Upgrade)
 
-- **Flipping Between `Edited View` and `Original View`:**
-  When you connect Adobe Lightroom Classic or darktable (Section 6), **`Edited View`** is enabled by default. GlassBox Photo reads your catalog's own pre-rendered developed JPEG cache (darktable `mipmaps-*.d` or Lightroom `Previews.lrdata`) **strictly read-only** — so you see your black-and-white conversions, crops, and color grades right inside GlassBox Photo! Click **`Edited View`** in the toolbar (or **`Edited`** inside the Inspector) anytime to toggle back and forth against the untouched original RAW preview. *(Smart detail: `Eye 1:1` automatically maps eye coordinates cleanly using the original uncropped geometry.)*
+- **Flipping Between `Edited View` and `Original View` (Plus Hold `\` Before/After!):**
+  When you connect Adobe Lightroom Classic or darktable (Section 6), **`Edited View`** is enabled by default. GlassBox Photo reads your catalog's own pre-rendered developed JPEG cache (darktable `mipmaps-*.d` or Lightroom `Previews.lrdata`) **strictly read-only** — so you see your black-and-white conversions, crops, and color grades right inside GlassBox Photo! Click **`Edited View`** in the toolbar (or **`Edited`** inside the Inspector) anytime to toggle permanently, or simply **hold `\` (Backslash)** in the Library Inspector, Fullscreen Fast-Cull Loupe, Pop-Out Inspector Pro, or Compare A/B to flash the untouched original RAW preview (with an **`ORIGINAL / RAW`** pill badge) and release `\` to snap straight back to your developed edit! *(Smart detail: `Eye 1:1` automatically maps eye coordinates cleanly using the original uncropped geometry.)*
 - **Automatic `1:1` RAW Sensor Demosaic Upgrade:**
   While browsing thumbnails or normal fit-to-screen views, camera RAWs display instantaneously via the Embedded RAW Fast-Path (`~16–24 ms`). The moment you click **`1:1`** (or press `Z` / `E`) on an unedited RAW photo (`3200px+`), GlassBox Photo automatically upgrades the preview in the background using **LibRaw sensor demosaicing** (`raw.postprocess(half_size=True)`) so you judge true optical lens sharpness rather than camera JPEG compression!
 
@@ -517,7 +530,8 @@ Built for photographers who want **zero-latency, Photo-Mechanic-style speed**, F
   - **`6` – `9`** → Writes **Color Label** to `.xmp` (**`6`** = Red, **`7`** = Yellow, **`8`** = Green, **`9`** = Blue)
   - **`M`** → **Mark / Toggle Selection** for Vault or Trash cleanup
   - **`T`** → Opens the full **Edit XMP Metadata & AI Tags** dialog
-  - **`E` / `Z` / `H`** → `1:1` Eye Focus / `1:1` Pixel Zoom *(auto-upgrades RAWs to sensor demosaic!)* / Toggle live RGB Histogram & EXIF panel
+  - **`E` / `Z` / `H` / Hold `\`** → `1:1` Eye Focus / `1:1` Pixel Zoom *(auto-upgrades RAWs to sensor demosaic!)* / Toggle live RGB Histogram & EXIF panel / **Hold `\` (Backslash)** for instant Before/After **`ORIGINAL / RAW`** preview!
+  - **Right-Click (Stage, Pane A/B, or Filmstrip)** → Opens the full **Context Menu** directly above Photo Review (e.g., **Identify Faces** to train/assign people, **Edit XMP**, **Auto-Tag**, **OCR**, **VLM Caption**, **Rename**, **Add to Album**) without closing the Loupe!
 - **Fixed Center-Playhead (`▼`) Filmstrip:**
   Instead of forcing your eyes to chase a moving highlight box from left to right across the bottom of the screen, your active photo stays **locked dead-center underneath the `▼` playhead marker** while upcoming and previous thumbnails glide smoothly underneath (also scrollable with your mouse wheel!).
 
@@ -615,8 +629,8 @@ Want to find every photo of your daughter, partner, or client across 15 years of
 2. Open **People Manager** (`Settings → AI → People Manager…`, `Export / More… → People Manager…`, or `Ctrl+K`):
    - Click **`Cluster Active Scan`** (or sync your Library). Hover over any circular face avatar for a crisp `224×224` zoom preview!
    - Click a cluster label to type a real name (e.g., `Emma`), merge two clusters if needed, or star VIP family members with **`★ Priority`** (so burst ranking and Smart Highlights always prioritize *their* open, sharp eyes in group shots!).
-3. **One Correction Teaches New Angles (`Assign & Train Faces` Multi-Prototypes):**
-   Unlike simple face taggers that keep only one average vector per person, GlassBox Photo stores **1 to 5 multi-prototype sub-centroids per person** (covering frontal portraits, side profiles, sunglasses, harsh lighting, and childhood vs. adult faces). Whenever a tricky side-profile is missed, **right-click the photo → `Assign / Train Faces…`**, pick the person's name (leaving **`Also re-assign similar faces in other photos`** checked), and click **Save & Train** — future recognition improves immediately!
+3. **One Correction Teaches New Angles (`Assign & Train Faces` Multi-Prototypes & `Re-Match Unnamed`):**
+   Unlike simple face taggers that keep only one average vector per person, GlassBox Photo stores **1 to 5 multi-prototype sub-centroids per person** (covering frontal portraits, side profiles, sunglasses, harsh lighting, and childhood vs. adult faces). Whenever a tricky side-profile is missed, **right-click the photo → `Assign / Train Faces…`** (including directly inside the open **Photo Review** overlay, where People pills update live!), pick the person's name (leaving **`Also re-assign similar faces in other photos`** checked), and click **Save & Train** — future recognition improves immediately! After naming or training a few people, click **`Re-Match Unnamed`** in **People Manager** to match all remaining unnamed clusters against your learned multi-prototypes in 1 click (best-first matching with group-photo protection, honoring your configured `face_cluster_threshold`).
 4. **Reverse Face Search (`Find Person`):**
    Click **`Find Person`** in the Library toolbar, drop *any* reference photo onto the window (decoded **100% in RAM**, never saved to disk), click the target face if it's a group shot, and adjust the similarity slider (`0.42` default) to find every matching photo across your archive!
 
@@ -679,9 +693,9 @@ You can connect GlassBox Photo and darktable in under 60 seconds using the built
 1. Close darktable if it is currently open.
 2. In GlassBox Photo, open **Settings (`⚙`) → Catalog** and click **`darktable`** at the top of **Photo Catalog Bridge (Read-Only)**.
 3. Set **`XMP Sidecar Naming`** to **`IMG_1234.JPG.xmp (darktable)`**.
-4. Click **`Auto-Detect`** (or **`Connect library.db…`** to browse manually to `%LOCALAPPDATA%\darktable\library.db`) to link your darktable library read-only.
+4. Click **`Auto-Detect`** (or **`Connect library.db…`** to browse manually to `%LOCALAPPDATA%\darktable\library.db` on Windows, or `~/.config/darktable/library.db`, `$XDG_CONFIG_HOME/darktable`, Flatpak & Snap config paths automatically detected on Linux) to link your darktable library read-only.
 5. Click **`Install Lua Bridge`**.
-   - GlassBox Photo automatically backs up your `%LOCALAPPDATA%\darktable\luarc` configuration file and adds the two lines needed to load `darktable_plugin/dupfinder_bridge.lua`.
+   - GlassBox Photo's self-healing installer automatically backs up your `%LOCALAPPDATA%\darktable\luarc` configuration file, fixes any stale paths, and adds the two lines needed to load `darktable_plugin/dupfinder_bridge.lua`.
    - *(Prefer manual setup? Simply add `package.path = package.path .. ";<PATH_TO_GLASSBOXPHOTO>/darktable_plugin/?.lua"` and `require "dupfinder_bridge"` to your darktable `luarc` file.)*
 
 #### Daily Culling & Tagging Workflow with darktable
@@ -693,8 +707,9 @@ You can connect GlassBox Photo and darktable in under 60 seconds using the built
    - Check the actions you want to queue:
      - **Mark selected duplicates as Reject / Red**
      - **Mark BEST winners as Pick / Green**
+     - **Export `1★–5★` Star Ratings & all 5 Color Labels** (`Red`, `Yellow`, `Green`, `Blue`, `Purple`)
      - **Group duplicate/burst sets** *(groups bursts cleanly in darktable with the `BEST` winner as Group Leader!)*
-     - **Export AI Keyword Tags** *(attached cleanly under hierarchical `dupfinder|...` tags)*
+     - **Export AI Keyword Tags** *(attached cleanly under flat `"GlassBox|..."` tags)*
    - Click **`Export to Catalog`** (this writes `~/.GlassBoxPhoto/catalog_actions.json` safely on disk).
 3. **Apply in 1 Click Inside darktable:**
    - Launch **darktable** and stay in **Lighttable** view.
@@ -711,12 +726,10 @@ You can connect GlassBox Photo and darktable in under 60 seconds using the built
 #### One-Time Setup (90 Seconds)
 1. In GlassBox Photo, open **Settings (`⚙`) → Catalog** and leave the provider on **`Lightroom`**.
 2. Set **`XMP Sidecar Naming`** to **`IMG_1234.xmp (Adobe/LR)`**.
-3. Click **`Auto-Detect`** (or **`Connect .lrcat…`**) and select your main Lightroom Classic `.lrcat` catalog file.
-4. Click **`Plugin Folder`** in the same Settings card — Windows Explorer opens right to GlassBox Photo's `lightroom_plugin` directory containing **`DupFinderPro.lrplugin`**. Copy or note that folder path.
-5. Open **Adobe Lightroom Classic**:
-   - Choose **File → Plug-in Manager…** (`Ctrl+Alt+Shift+,`).
-   - Click **`Add`** at the bottom-left, browse into `lightroom_plugin`, select the **`DupFinderPro.lrplugin`** folder, and click **Select Folder**.
-   - Confirm **`GlassBox Photo Bridge`** appears in the list with a green *"Installed and running"* status dot, then click **Done**.
+3. Click **`Auto-Detect`** (or **`Connect .lrcat…`**) and select your main Lightroom Classic `.lrcat` catalog file. *(Even while Lightroom Classic 13/14 is open and actively editing, GlassBox Photo safely reads live WAL sidecars `.lrcat-wal` + `.lrcat-shm` alongside a read-only snapshot fallback!)*
+4. Click **`Install Lightroom Plugin`** (1-Click Installer) in the same Settings card — GlassBox Photo automatically installs `DupFinderPro.lrplugin` directly into `%APPDATA%\Adobe\Lightroom\Modules\DupFinderPro.lrplugin`! *(Or click **`Plugin Folder`** if you prefer to browse manually.)*
+5. Open (or restart) **Adobe Lightroom Classic**:
+   - Confirm **`GlassBox Photo Bridge`** appears under **File → Plug-in Manager…** (`Ctrl+Alt+Shift+,`) with a green *"Installed and running"* status dot (if you installed manually, click **Add** and select `DupFinderPro.lrplugin`).
 
 #### Daily Culling & Tagging Workflow with Lightroom Classic
 1. **Option A — Cull *Before* Importing into Lightroom *(Fastest Shoot Triage!)*:**
@@ -725,7 +738,7 @@ You can connect GlassBox Photo and darktable in under 60 seconds using the built
 2. **Option B — Cull & Deduplicate Photos *Already Inside* Your Lightroom Catalog:**
    - Scan or browse your cataloged folders in GlassBox Photo (notice **`LR`** and **`LR Edited`** badges, automatic protection of `-Enhanced-NR` / `-HDR` / `-Pano` derivatives, and read-only developed previews from `<Catalog> Previews.lrdata`!).
    - **Never delete cataloged files on disk behind Lightroom's back** (which would create `!` missing-file icons in Lightroom). Instead, select duplicates via `Smart Select` and click **`Send to LR`**!
-   - Check your desired actions (**Mark selected duplicates as Reject / Red**, **Mark BEST winners as Pick / Green**, **Group duplicate/burst sets** into Collection Set `"GlassBox Photo — Review Sets"`, and/or **Export AI Keyword Tags** formatted as `GlassBox Photo > <term>`) and click **`Export to Catalog`**.
+   - Check your desired actions (**Mark selected duplicates as Reject / Red**, **Mark BEST winners as Pick / Green**, **Export `1★–5★` Star Ratings & all 5 Color Labels** `Red`/`Yellow`/`Green`/`Blue`/`Purple`, **Group duplicate/burst sets** into Collection Set `"GlassBox Photo — Review Sets"`, and/or **Export AI Keyword Tags** formatted as `GlassBox Photo > <term>`) and click **`Export to Catalog`**.
    - Switch to **Adobe Lightroom Classic** and click **Library → Plug-in Extras → Import Actions from GlassBox Photo** *(also available under File → Plug-in Extras)*.
    - Lightroom flags every duplicate as **Rejected (`X`)** inside your catalog! Now simply press `Ctrl+Backspace` (*Photo → Delete Rejected Photos…*) inside Lightroom Classic whenever you're ready to remove them cleanly from both catalog and disk.
    - *(If you edited `.xmp` captions or tags directly on already-imported photos, select them in Lightroom Grid and choose **Metadata → Read Metadata from Files**.)*
@@ -735,7 +748,7 @@ You can connect GlassBox Photo and darktable in under 60 seconds using the built
 ### Read-Only Edited Previews & Catalog vs. Disk Audit
 
 - **Seeing Your Crop & Color Grades (`Show edited catalog previews`):** Checked by default in `Settings → Catalog` (and toggleable anytime via **`Edited View`** in the Library toolbar). GlassBox Photo reads darktable's `mipmaps-*.d` cache and Lightroom Classic's `<Catalog> Previews.lrdata` (`.lrprev` containers + read-only `previews.db`) with zero external processes.
-- **Finding Orphaned or Missing Files (`Catalog vs. Disk Audit`):** Open the **`Dashboard`** tab anytime while a catalog is connected to spot **untracked files sitting on disk** that you forgot to import into Lightroom/darktable, as well as **missing catalog references** pointing to moved drives!
+- **Library Catalog Facet Chips & Catalog vs. Disk Audit:** While a catalog is connected, use the Library sidebar's 1-click **`In Catalog`**, **`Untracked`**, **`Catalog Edited`**, and **`Catalog Rejected`** chips to filter your archive live — or open the **`Dashboard`** tab anytime to run **Catalog vs. Disk Audit** (with automatic Library-root fallback) to spot **untracked files sitting on disk** that you forgot to import into Lightroom/darktable, as well as **missing catalog references** pointing to moved drives!
 
 ---
 
@@ -771,21 +784,24 @@ Click the **`📱` Smartphone Icon** in the top-right header bar (or press `Ctrl
    - **iPhone / iPad (Safari):** Tap the **Share** icon → **Add to Home Screen**.
    - **Android (Chrome):** Tap the **`⋮` Menu** → **Add to Home screen** / **Install app**.
 
-### Everything You Can Do from Your Phone (`/mobile`)
+### Everything You Can Do from Your Phone or Tablet (`/mobile` — Companion 2.0)
 
-- **Switch Scopes Anytime:** Tap **`All`** (your entire Library), **`Session (N)`** (whatever active scan is currently open on your PC!), **`★ Winners`**, **`Unmarked`**, or any of your **Manual Albums**.
-- **Couch-Culling Swipe Loupe (Including Darktable/Lightroom Edited Previews!):**
-  Tap any thumbnail to open a crisp PC-rendered preview:
-  - **Swipe Right** → Crowns the photo **`★ Winner`** (syncs live to your PC Library & Session!).
+- **Rich Scopes, Smart Albums & Instant Filters:** Switch anytime between **`All`** (your entire Library), **`Session (N)`** (active PC scan), **`★ Winners`**, **`✕ Rejects`**, **`Unmarked`** *(native SQL pagination — never starved by newer marked photos!)*, and all **Manual & Smart Albums** (marked with an **`⚡`** badge). Narrow down further with the **Search bar (`q`)**, **`1★–5★` minimum star filter**, and **Color Label filter**!
+- **Touch Companion 2.0 Loupe (Pinch-to-Zoom, Undo, Tablet Keyboard & `0-ms` Desktop Live-SSE):**
+  Tap any thumbnail to open a crisp PC-rendered preview (backed by the shared RAM preview LRU + `ETag`/`304` browser caching, including darktable/Lightroom edited previews!):
+  - **2-Finger Pinch-to-Zoom (`1×–4×`) + Pan & Double-Tap `2.5×` Focus Check:** Zoom right into eyes to judge sharpness (horizontal swipes are automatically suppressed while zoomed in!).
+  - **Swipe Right** → Crowns the photo **`★ Winner`** — and syncs in **`0 ms`** live to your open PC desktop Library via Server-Sent Events (`mobile_activity`)!
   - **Swipe Left** → Marks **`✕ Reject`**.
-  - **Tap `1★`–`5★`** → Writes a non-destructive `.xmp` sidecar star rating immediately on your PC.
+  - **1-Tap `↶ Undo` Stack (30 Actions):** Accidentally swiped left on a keeper? Tap **`↶ Undo`** to revert your last Winner, Reject, Star, or Color Label action immediately.
+  - **Tap `1★`–`5★` & Color Dots (`Red`–`Purple`):** Writes non-destructive `.xmp` sidecar star ratings and color labels directly on your PC.
+  - **iPad / Tablet Pro Layout (`>= 768px`) & Hardware Keyboard Shortcuts:** On tablets with a keyboard, cull at desktop speed using **`P`** (Winner), **`X`** (Reject), **`U`** (Unflag), **`0–5`** (Stars), **`6–9`** (Color Labels), **`Z`** (`2.5×` Focus Zoom), **`←`/`→`** (Navigate), and **`Esc`** (Close Loupe).
 - **PC → Phone Download (Single Original or Streamed ZIP):**
   Tap **`⬇ Save`** inside the loupe to save a single full-resolution photo straight to your phone's Camera Roll / Files, or tap **`Select`** → **`⬇ ZIP`** in the mobile header to download an entire Album, active Session, or all your **`★ Winners`** as a streamed `.zip`!
-- **Phone → PC Wi-Fi Import with Instant `xxHash64` Duplicate Skipping (`⬆ Upload`):**
+- **Phone → PC Wi-Fi Import with Instant `xxHash64` Deduplication & Bit-Rot Baseline (`⬆ Upload`):**
   Tap **`⬆ Upload`** on your phone and pick as many photos or videos from your camera roll as you want:
   - Files stream straight onto your PC disk over fast local Wi-Fi.
   - As each file streams in, GlassBox Photo computes an on-the-fly **`xxHash64` checksum** and compares it against *both* your destination folder and your entire `library.db` — so **any photo you already imported weeks ago is automatically skipped** (even if iOS/Android renamed the file!).
-  - If your import folder lives inside a registered Library root, newly uploaded photos are **automatically indexed into Library Mode** right away (`library_indexed: true`) with zero manual sync needed!
+  - Newly uploaded photos are **automatically indexed into Library Mode** with full EXIF metadata and a pre-seeded **`xxHash64` Bit-Rot / 3-2-1 backup baseline** right away!
 
 ---
 
@@ -962,7 +978,8 @@ GlassBox Photo keeps your photo folders clean (aside from standard `.xmp` sideca
 
 | File or Folder Inside `~/.GlassBoxPhoto/` | What It Stores | Safe to Back Up / Reset? |
 | :--- | :--- | :--- |
-| **`library.db`** | Your persistent Library Mode catalog (registered roots, EXIF metadata, Albums & Smart Albums, `survey_marks` winners, FTS5 OCR search index, and Bit-Rot `xxHash64` baselines). | **Back up** if you want to preserve manual albums, survey winners & Bit-Rot baselines across PCs. |
+| **`library.db`** | Your persistent Library Mode catalog (registered roots, EXIF metadata, Albums & Smart Albums, `survey_marks` winners, `stack_exclusions` unstacked pairs, FTS5 OCR search index, and Bit-Rot `xxHash64` baselines). | **Back up** if you want to preserve manual albums, survey winners & Bit-Rot baselines across PCs. |
+| **`offline_thumbs/`** | Bounded 2-hex-sharded `320px` WebP LRU cache (`Off / 250 MB / 500 MB / 1 GB / 2 GB`, default `500 MB`) serving previews when external USB drives are unplugged. | Safe to clear anytime under **Settings → General → Offline Thumbnail Cache → `Clear Cache`**. |
 | **`library_vec_<model_id>.npy`** | Compact `float16` memory-mapped AI visual search vectors (isolated separately for `clip`, `siglip2`, `mobilenetv2-12`, etc.). | Automatically rebuilt if deleted during `Sync Library`. |
 | **`hash_cache.db`** | Cached perceptual hashes (`dHash`/`pHash`), `xxHash64`, `quality:v5`, `face:v3`, `clutter:v1`, `ocr:v1`, `aesthetic:v1`, and `palette:v1` scores so re-scans fly. | Can be pruned or compacted anytime under **Settings → General → Hash Cache**. |
 | **`people.db`** | Named face clusters, `★ Priority` VIP flags, and 1–5 multi-prototype sub-centroids per person. | Back up to keep named people; clear anytime in `Settings → AI → Face Identity → Clear Data`. |
@@ -1005,7 +1022,7 @@ Press **`?`** on your keyboard anywhere in GlassBox Photo (outside text inputs) 
 | **`Ctrl + K`** | Open **Command Palette** (jump to any tool, scan mode, model, or setting) |
 | **`Ctrl + Z`** / **`Ctrl + Y`** | **Undo** / **Redo** last file cleanup, Batch Rename, or `.xmp` metadata edit |
 | **`?`** | Open **Keyboard Shortcuts Cheat-Sheet** modal |
-| **`Esc`** | Close active modal, fullscreen overlay, context menu, or Command Palette |
+| **`Esc`** | Close active modal, fullscreen overlay, context menu, Command Palette, or **clear Library multi-selection** |
 
 #### Session Results, Library Grid & Right-Hand Inspector
 
@@ -1013,7 +1030,8 @@ Press **`?`** on your keyboard anywhere in GlassBox Photo (outside text inputs) 
 | :--- | :--- |
 | **`↑` / `↓` / `←` / `→`** | Navigate files / photo cards and update the Right-Hand Inspector live |
 | **`Space`** | Toggle selection checkbox on the focused file or Library card |
-| **`Shift + Click`** | Select a range of cards *(or **Pin as Image A** in Session Compare Inspector)* |
+| **`Shift + Click`** | Select a range of cards in Library *(opens Floating Action Bar)* or Session *(or **Pin as Image A** in Session Compare Inspector)* |
+| **`\` *(Hold)*** | **Before / After Original RAW Preview** — temporarily show untouched original RAW (`ORIGINAL / RAW` pill) across Library Inspector, Fast-Cull Loupe, Pop-Out Pro & Compare A/B |
 | **`Enter`** | Open focused photo in **Fullscreen Fast-Cull Single-Photo Loupe** |
 | **`I`** | Expand or collapse the **Library Right-Hand Inspector** |
 | **`Z`** | Toggle **`1:1` (100%) Pixel Focus Loupe** in the Inspector |
@@ -1060,5 +1078,18 @@ Press **`?`** on your keyboard anywhere in GlassBox Photo (outside text inputs) 
 | **`T`** | Open **Edit XMP Metadata** (Rating, Color Label, Title, Location, Caption & AI `#tags`) |
 | **`E`** / **`Z`** | Jump to **`1:1` Eye Focus** / Toggle **`1:1` Pixel Zoom** *(auto-upgrades RAWs to sensor demosaic)* |
 | **`H`** | Toggle live **RGB & Luminance Histogram + EXIF** overlay |
+| **`\` *(Hold)*** | **Before / After Original RAW Preview** (`ORIGINAL / RAW` pill badge vs. Lightroom/darktable edited preview) |
+| **Right-Click** *(Photo / Pane A/B / Filmstrip)* | Open full **Context Menu** directly in Photo Review (**Identify Faces**, Edit XMP, Auto-Tag, OCR, VLM, Rename, Albums) |
 | **`←` / `→`** *(or Mouse Wheel)* | Step backward / forward along the **Fixed Center-Playhead (`▼`) Filmstrip** |
-| **`Esc`** | Close Fast-Cull Loupe |
+| **`Esc`** | Close open Context Menu first, then close Fast-Cull Loupe |
+
+#### Phone & Tablet Companion 2.0 (`/mobile` Loupe — Touch & Hardware Keyboard)
+
+| Gesture / Key | Action |
+| :--- | :--- |
+| **Pinch (`1×–4×`) / Pan / Double-Tap (`2.5×`)** | Smooth touch zoom & pan for eye-sharpness checks *(swipes auto-paused while zoomed)* |
+| **Swipe Right / Left** | Mark **`★ Winner`** / **`✕ Reject`** *(syncs live in `0 ms` to Desktop via SSE)* |
+| **`↶ Undo` button** | Revert last culling, star, or color-label action *(30-action undo stack)* |
+| **`P` / `X` / `U`** *(Hardware Keyboard)* | Pick **`★ Winner`** / **`✕ Reject`** / **Unflag** |
+| **`0`–`5` / `6`–`9`** *(Hardware Keyboard)* | Set **`0★–5★` Star Rating** / **Color Label** (`Red` / `Yellow` / `Green` / `Blue`) in `.xmp` |
+| **`Z` / `←` `→` / `Esc`** *(Hardware Keyboard)* | Toggle **`2.5×` Focus Zoom** / Navigate Previous–Next / Close Mobile Loupe |

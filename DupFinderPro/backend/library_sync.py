@@ -35,7 +35,12 @@ from backend.quality_utils import (
     _to_clean_str,
     _to_float,
 )
-from backend.xmp_writer import detect_xmp_develop_edits, read_xmp_metadata, read_xmp_tags
+from backend.xmp_writer import (
+    detect_xmp_develop_edits,
+    read_xmp_bundle,
+    read_xmp_metadata,
+    read_xmp_tags,
+)
 from config import (
     SUPPORTED_AUDIO_EXTENSIONS,
     SUPPORTED_IMAGE_EXTENSIONS,
@@ -196,23 +201,20 @@ def _extract_basic_image_meta(filepath: str) -> dict[str, Any]:
 
 def _read_xmp_if_present(filepath: str) -> tuple[list[str], dict[str, Any]]:
     """Fast existence check before reading sibling XMP sidecar tags & metadata."""
-    empty_meta: dict[str, Any] = {"rating": None, "label": "", "title": "", "description": ""}
-    stem, _ = os.path.splitext(filepath)
-    cand_a = f"{filepath}.xmp"
-    cand_b = f"{stem}.xmp"
-    if not (os.path.isfile(win_long_path(cand_a)) or os.path.isfile(win_long_path(cand_b))):
-        return [], empty_meta
-    tags: list[str] = []
-    meta: dict[str, Any] = dict(empty_meta)
-    try:
-        tags = read_xmp_tags(filepath, use_cache=True)
-    except Exception:
-        tags = []
-    try:
-        meta = read_xmp_metadata(filepath)
-    except Exception:
-        meta = dict(empty_meta)
-    return tags, meta
+    bundle = read_xmp_bundle(filepath, use_cache=True)
+    if not bundle.get("sidecar_path"):
+        return [], {"rating": None, "label": "", "title": "", "description": ""}
+    meta: dict[str, Any] = {
+        "rating": bundle["rating"],
+        "label": bundle["label"],
+        "title": bundle["title"],
+        "description": bundle["description"],
+        "location": bundle["location"],
+        "sidecar_path": bundle["sidecar_path"],
+        "xmp_edited": bundle["xmp_edited"],
+        "edit_source": bundle["edit_source"],
+    }
+    return bundle["tags"], meta
 
 
 def _decode_cached_clip_vec(raw_val: str) -> Optional[np.ndarray]:
@@ -306,6 +308,7 @@ class LibrarySyncWorker:
         compute_clip: bool = False,
         model_id: str = "clip-vit-b32",
         models_dir: Optional[str] = None,
+        items_changed: bool = True,
         cancel_event: Optional[threading.Event] = None,
         progress_cb: Optional[Callable[[dict[str, Any]], None]] = None,
     ) -> int:
@@ -320,6 +323,31 @@ class LibrarySyncWorker:
         online_pairs = self.store.get_all_online_id_paths()
         if not online_pairs:
             return vec_index.save([], np.zeros((0, 0), dtype=np.float16))
+
+        if not items_changed:
+            existing_ids, existing_mat = vec_index.load_all()
+            mat_valid = (
+                existing_mat.ndim == 2
+                and len(existing_ids) > 0
+                and int(existing_mat.shape[0]) == len(existing_ids)
+            )
+            mmap_obj = getattr(existing_mat, "_mmap", None)
+            del existing_mat
+            if mmap_obj is not None:
+                try:
+                    mmap_obj.close()
+                except Exception:
+                    pass
+            del mmap_obj
+
+            if mat_valid:
+                online_img_ids = [
+                    mid
+                    for mid, cp in online_pairs
+                    if os.path.splitext(cp)[1].lower() in _IMAGE_EXT_SET
+                ]
+                if online_img_ids and set(existing_ids) == set(online_img_ids):
+                    return len(existing_ids)
 
         vision_model = resolve_library_vision_model(model_id)
         embed_algo = f"embed:onnx:{vision_model}"
@@ -366,20 +394,20 @@ class LibrarySyncWorker:
 
                 if resolve_model_path(vision_model, eff_models_dir):
                     chunk_sz = 32
-                    for start in range(0, len(missing_for_embed), chunk_sz):
-                        if cancel_event is not None and cancel_event.is_set():
-                            break
-                        chunk = missing_for_embed[start : start + chunk_sz]
-                        mid_by_path = {
-                            os.path.normcase(os.path.normpath(meta["path"])): mid
-                            for mid, meta in chunk
-                        }
-                        engine = AIEmbeddingEngine(
-                            model_name=vision_model,
-                            models_dir=eff_models_dir,
-                            compute_device="auto",
-                        )
-                        try:
+                    engine = AIEmbeddingEngine(
+                        model_name=vision_model,
+                        models_dir=eff_models_dir,
+                        compute_device="auto",
+                    )
+                    try:
+                        for start in range(0, len(missing_for_embed), chunk_sz):
+                            if cancel_event is not None and cancel_event.is_set():
+                                break
+                            chunk = missing_for_embed[start : start + chunk_sz]
+                            mid_by_path = {
+                                os.path.normcase(os.path.normpath(meta["path"])): mid
+                                for mid, meta in chunk
+                            }
                             valid_metas, valid_vecs = engine.compute_embeddings_batch(
                                 [meta for _, meta in chunk],
                                 cancel_event=cancel_event,
@@ -390,20 +418,20 @@ class LibrarySyncWorker:
                                 if matched_mid is not None and vv is not None and vv.size > 0:
                                     media_ids.append(matched_mid)
                                     vecs.append(np.asarray(vv, dtype=np.float32))
-                        finally:
-                            close_fn = getattr(engine, "release_onnx_session", None) or getattr(
-                                engine, "close", None
+                            self._emit_progress(
+                                progress_cb,
+                                {
+                                    "phase": "vectors",
+                                    "processed": min(start + chunk_sz, len(missing_for_embed)),
+                                    "total": len(missing_for_embed),
+                                },
                             )
-                            if callable(close_fn):
-                                close_fn()
-                        self._emit_progress(
-                            progress_cb,
-                            {
-                                "phase": "vectors",
-                                "processed": min(start + chunk_sz, len(missing_for_embed)),
-                                "total": len(missing_for_embed),
-                            },
+                    finally:
+                        close_fn = getattr(engine, "release_onnx_session", None) or getattr(
+                            engine, "close", None
                         )
+                        if callable(close_fn):
+                            close_fn()
             except Exception as e:
                 logger.debug("Library vector compute (%s) skipped: %s", vision_model, e)
 
@@ -478,38 +506,100 @@ class LibrarySyncWorker:
                         self.store.update_root_volume_serial(rid, serial)
                 except Exception as exc:
                     logger.debug("Volume serial probe skipped for %s: %s", rpath, exc)
-            existing_map = self.store.get_existing_mtimes(rid)
-            existing_norm_map = {
-                os.path.normcase(k): v for k, v in existing_map.items()
-            }
+            get_sigs_fn = getattr(self.store, "get_existing_sync_signatures", None)
+            if callable(get_sigs_fn):
+                raw_sigs = get_sigs_fn(rid)
+                existing_norm_map: dict[str, tuple[float, int, float]] = {
+                    os.path.normcase(k): (
+                        float(v[0]),
+                        int(v[1]),
+                        float(v[2]) if len(v) > 2 else 0.0,
+                    )
+                    for k, v in raw_sigs.items()
+                }
+            else:
+                existing_map = self.store.get_existing_mtimes(rid)
+                existing_norm_map = {
+                    os.path.normcase(k): (float(v[0]), int(v[1]), 0.0)
+                    for k, v in existing_map.items()
+                }
 
             seen_paths: set[str] = set()
-            to_process: list[tuple[str, float, int, int, bool]] = []  # (path, mtime, mtime_ns, size, is_new)
+            # (cpath, mtime, mtime_ns, size, is_new, sidecar_path, xmp_mtime)
+            to_process: list[tuple[str, float, int, int, bool, Optional[str], float]] = []
 
-            for dirpath, dirnames, filenames in os.walk(long_rpath):
+            dir_stack: list[str] = [long_rpath]
+            while dir_stack:
                 if cancel_event is not None and cancel_event.is_set():
                     cancelled = True
                     break
-                dirnames[:] = [
-                    d for d in dirnames
-                    if d.lower() not in _SKIP_DIR_NAMES
-                ]
-                for fname in filenames:
-                    ext = os.path.splitext(fname)[1].lower()
-                    if ext not in _ALL_MEDIA_EXT_SET:
-                        continue
-                    raw_full = os.path.join(dirpath, fname)
-                    if raw_full.startswith("\\\\?\\"):
-                        raw_full = raw_full[4:]
-                    cpath = os.path.normpath(os.path.abspath(raw_full))
-                    seen_paths.add(cpath)
-                    try:
-                        st = os.stat(win_long_path(cpath))
-                        mtime = float(st.st_mtime)
-                        mtime_ns = int(st.st_mtime_ns)
-                        size = int(st.st_size)
-                    except OSError:
-                        continue
+                cur_dir = dir_stack.pop()
+                subdirs: list[str] = []
+                dir_media: list[tuple[str, str, str, str, float, int, int]] = []
+                dir_xmps: dict[str, tuple[str, float]] = {}
+
+                try:
+                    scandir_it = os.scandir(cur_dir)
+                except OSError:
+                    continue
+
+                with scandir_it:
+                    for entry in scandir_it:
+                        if cancel_event is not None and cancel_event.is_set():
+                            cancelled = True
+                            break
+                        ename = entry.name
+                        try:
+                            if entry.is_dir(follow_symlinks=False):
+                                if ename.lower() not in _SKIP_DIR_NAMES:
+                                    subdirs.append(entry.path)
+                                continue
+                        except OSError:
+                            continue
+
+                        stem, ext = os.path.splitext(ename)
+                        ext_low = ext.lower()
+                        if ext_low == ".xmp":
+                            try:
+                                st_x = entry.stat()
+                                raw_xp = entry.path
+                                if raw_xp.startswith("\\\\?\\"):
+                                    raw_xp = raw_xp[4:]
+                                cxp = os.path.normpath(os.path.abspath(raw_xp))
+                                dir_xmps[ename.lower()] = (cxp, float(st_x.st_mtime))
+                            except OSError:
+                                continue
+                        elif ext_low in _ALL_MEDIA_EXT_SET:
+                            raw_full = entry.path
+                            if raw_full.startswith("\\\\?\\"):
+                                raw_full = raw_full[4:]
+                            cpath = os.path.normpath(os.path.abspath(raw_full))
+                            seen_paths.add(cpath)
+                            try:
+                                st = entry.stat()
+                                mtime = float(st.st_mtime)
+                                mtime_ns = int(st.st_mtime_ns)
+                                size = int(st.st_size)
+                            except OSError:
+                                continue
+                            dir_media.append((ename, stem, ext_low, cpath, mtime, mtime_ns, size))
+
+                if cancelled:
+                    break
+
+                if subdirs:
+                    dir_stack.extend(reversed(subdirs))
+
+                for ename, stem, ext_low, cpath, mtime, mtime_ns, size in dir_media:
+                    sidecar_path: Optional[str] = None
+                    xmp_mtime: float = 0.0
+                    if dir_xmps and ext_low in _IMAGE_EXT_SET:
+                        xmp_hit = (
+                            dir_xmps.get(f"{ename.lower()}.xmp")
+                            or dir_xmps.get(f"{stem.lower()}.xmp")
+                        )
+                        if xmp_hit is not None:
+                            sidecar_path, xmp_mtime = xmp_hit
 
                     prev = existing_norm_map.get(os.path.normcase(cpath))
                     if (
@@ -517,10 +607,13 @@ class LibrarySyncWorker:
                         and prev is not None
                         and abs(prev[0] - mtime) < 1e-3
                         and prev[1] == size
+                        and abs(prev[2] - xmp_mtime) < 1e-3
                     ):
                         skipped += 1
                         continue
-                    to_process.append((cpath, mtime, mtime_ns, size, prev is None))
+                    to_process.append(
+                        (cpath, mtime, mtime_ns, size, prev is None, sidecar_path, xmp_mtime)
+                    )
 
             if cancelled:
                 break
@@ -532,7 +625,7 @@ class LibrarySyncWorker:
                     break
 
                 chunk = to_process[start : start + chunk_size]
-                file_keys = [(cp, sz, mt_ns) for cp, _, mt_ns, sz, _ in chunk]
+                file_keys = [(cp, sz, mt_ns) for cp, _, mt_ns, sz, _, _, _ in chunk]
 
                 q_cache: dict[tuple[str, int, int], str] = {}
                 f_cache: dict[tuple[str, int, int], str] = {}
@@ -553,13 +646,13 @@ class LibrarySyncWorker:
                 if self.people_store is not None:
                     try:
                         people_by_norm = self.people_store.get_people_for_files(
-                            [cp for cp, _, _, _, _ in chunk]
+                            [cp for cp, _, _, _, _, _, _ in chunk]
                         )
                     except Exception as e:
                         logger.debug("Library sync PeopleStore lookup skipped: %s", e)
 
                 upsert_batch: list[dict[str, Any]] = []
-                for cpath, mtime, mtime_ns, size, is_new in chunk:
+                for cpath, mtime, mtime_ns, size, is_new, sidecar_path, xmp_mtime in chunk:
                     ext = os.path.splitext(cpath)[1].lower()
                     mtype = _classify_media_type(ext)
                     fkey = (cpath, size, mtime_ns)
@@ -649,16 +742,21 @@ class LibrarySyncWorker:
                         except ValueError:
                             pass
 
-                    if mtype == "image":
-                        xmp_tags, xmp_meta = _read_xmp_if_present(cpath)
-                        has_develop_edits = False
-                        try:
-                            has_develop_edits = bool(detect_xmp_develop_edits(cpath).get("xmp_edited"))
-                        except Exception:
-                            has_develop_edits = False
+                    if mtype == "image" and sidecar_path is not None:
+                        xmp_bundle = read_xmp_bundle(
+                            cpath,
+                            sidecar_path=sidecar_path,
+                            use_cache=True,
+                        )
+                        xmp_tags = xmp_bundle["tags"]
+                        xmp_meta: dict[str, Any] = xmp_bundle
+                        has_develop_edits = bool(xmp_bundle["xmp_edited"])
+                        eff_xmp_mtime = float(xmp_bundle["xmp_mtime"] or xmp_mtime)
                     else:
-                        xmp_tags, xmp_meta = [], {"rating": None, "label": "", "title": "", "description": ""}
+                        xmp_tags = []
+                        xmp_meta = {"rating": None, "label": "", "title": "", "description": ""}
                         has_develop_edits = False
+                        eff_xmp_mtime = 0.0
 
                     nk = os.path.normcase(os.path.normpath(cpath))
                     p_entries = people_by_norm.get(nk) or []
@@ -709,6 +807,8 @@ class LibrarySyncWorker:
                             "xmp_label": str(xmp_meta.get("label") or ""),
                             "xmp_title": str(xmp_meta.get("title") or ""),
                             "xmp_description": str(xmp_meta.get("description") or ""),
+                            "xmp_mtime": eff_xmp_mtime,
+                            "xmp_synced": True,
                             "people_names": people_names,
                             "ocr_text": ocr_text,
                             "has_develop_edits": 1 if has_develop_edits else 0,
@@ -754,10 +854,12 @@ class LibrarySyncWorker:
 
         vectors_indexed = self.store.get_vector_index(model_id).count()
         if not cancelled and self.hash_cache is not None:
+            items_changed = bool(force_reindex or (added + updated + removed) > 0)
             vectors_indexed = self._refresh_vector_index(
                 compute_clip=compute_clip,
                 model_id=model_id,
                 models_dir=models_dir,
+                items_changed=items_changed,
                 cancel_event=cancel_event,
                 progress_cb=progress_cb,
             )

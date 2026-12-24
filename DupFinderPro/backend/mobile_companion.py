@@ -14,6 +14,7 @@ Security architecture:
 
 from __future__ import annotations
 
+from datetime import datetime
 import hmac
 import io
 import logging
@@ -22,6 +23,7 @@ import os
 import re
 import secrets
 import socket
+import stat
 import tempfile
 import threading
 import time
@@ -41,7 +43,7 @@ from PIL import Image, ImageOps
 from pydantic import BaseModel, Field
 
 from backend.qr_svg import render_qr_data_uri
-from backend.xmp_writer import write_xmp_metadata
+from backend.xmp_writer import normalize_xmp_naming, read_xmp_metadata, write_xmp_metadata
 from config import (
     APP_NAME,
     APP_VERSION,
@@ -67,21 +69,32 @@ _ALLOWED_UPLOAD_EXTS = frozenset(
 )
 _IPV4_RE = re.compile(r"^\d{1,3}(?:\.\d{1,3}){3}$")
 _SAFE_FILENAME_RE = re.compile(r'[^A-Za-z0-9._\- ()]+')
+_CANONICAL_XMP_LABELS: dict[str, str] = {
+    "": "",
+    "red": "Red",
+    "yellow": "Yellow",
+    "green": "Green",
+    "blue": "Blue",
+    "purple": "Purple",
+}
+_VALID_CATALOG_PROVIDERS = ("lightroom", "darktable")
+_VALID_CATALOG_STATUSES = ("in_catalog", "untracked", "catalog_edited", "catalog_rejected")
 
 
 class MobileMarkRequest(BaseModel):
-    path: str = Field(..., min_length=1, max_length=2048)
+    path: str = Field(..., min_length=1, max_length=4096)
     mark: str = Field(..., pattern=r"^(winner|reject|clear)$")
 
 
 class MobileRateRequest(BaseModel):
-    path: str = Field(..., min_length=1, max_length=2048)
-    rating: int = Field(..., ge=-1, le=5)
+    path: str = Field(..., min_length=1, max_length=4096)
+    rating: Optional[int] = Field(None, ge=-1, le=5)
+    label: Optional[str] = Field(None, max_length=32)
 
 
 class MobileZipDownloadRequest(BaseModel):
     paths: list[str] = Field(default_factory=list, max_length=MAX_ZIP_FILES)
-    scope: Optional[str] = Field(default=None, pattern=r"^(winners|album|session)$")
+    scope: Optional[str] = Field(default=None, pattern=r"^(all|winners|rejects|unmarked|album|session)$")
     album_id: Optional[int] = Field(default=None, ge=1)
 
 
@@ -204,24 +217,192 @@ def _find_free_lan_port(bind_ip: str) -> int:
         return int(s.getsockname()[1])
 
 
+def _get_ctx_settings(ctx: Any) -> dict[str, Any]:
+    get_fn = getattr(ctx, "get_settings", None)
+    if callable(get_fn):
+        try:
+            res = get_fn()
+            if isinstance(res, dict):
+                return res
+        except Exception:
+            pass
+    raw = getattr(ctx, "settings", None)
+    if isinstance(raw, dict):
+        lock = getattr(ctx, "lock", None)
+        if lock is not None:
+            with lock:
+                return dict(raw)
+        return dict(raw)
+    return {}
+
+
+def _broadcast_mobile_activity(ctx: Any, payload: dict[str, Any]) -> None:
+    bcast = getattr(ctx, "broadcast", None)
+    if callable(bcast):
+        try:
+            bcast("mobile_activity", payload)
+        except Exception:
+            pass
+
+
+def _canonicalize_xmp_label(raw_label: str) -> str:
+    cleaned = str(raw_label or "").strip().lower()
+    if cleaned not in _CANONICAL_XMP_LABELS:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid XMP color label. Allowed values: Red, Yellow, Green, Blue, Purple, or empty string.",
+        )
+    return _CANONICAL_XMP_LABELS[cleaned]
+
+
+def _get_preview_cache_context(ctx: Any) -> tuple[bool, str]:
+    settings = _get_ctx_settings(ctx)
+    show_edited = bool(settings.get("show_catalog_edited_previews", True))
+    get_adapter = getattr(ctx, "get_active_catalog_adapter", None)
+    if callable(get_adapter):
+        raw_prov = str(settings.get("catalog_provider") or "lightroom").strip().lower()
+        cat_provider = raw_prov if raw_prov in _VALID_CATALOG_PROVIDERS else "lightroom"
+        try:
+            adapter = get_adapter(refresh=False)
+        except TypeError:
+            adapter = get_adapter()
+        active_prov = (
+            str(getattr(adapter, "provider", "") or cat_provider).strip().lower()
+            if adapter is not None
+            else cat_provider
+        )
+        if active_prov not in _VALID_CATALOG_PROVIDERS:
+            active_prov = cat_provider
+        return show_edited, f"{active_prov}{1 if adapter is not None else 0}"
+
+    dt_adapter = getattr(ctx, "darktable_adapter", None)
+    lr_index = getattr(ctx, "lightroom_index", None)
+    if dt_adapter is not None:
+        return show_edited, "darktable1"
+    if lr_index is not None:
+        return show_edited, "lightroom1"
+    return show_edited, ""
+
+
+def _etag_matches(if_none_match: Optional[str], etag: str) -> bool:
+    if not if_none_match:
+        return False
+    raw = if_none_match.strip()
+    if raw == "*" or raw == etag:
+        return True
+    target_opaque = etag[2:] if etag.startswith("W/") else etag
+    for tok in raw.split(","):
+        t = tok.strip()
+        if t == etag or t == "*":
+            return True
+        t_opaque = t[2:] if t.startswith("W/") else t
+        if t_opaque == target_opaque:
+            return True
+    return False
+
+
+def _authorize_library_path(ctx: Any, raw_path: str) -> str:
+    if not isinstance(raw_path, str) or not raw_path or "\x00" in raw_path:
+        raise HTTPException(status_code=400, detail="Invalid file path")
+    resolved = os.path.realpath(os.path.abspath(raw_path))
+
+    allowed = False
+    is_allowed_fn = getattr(ctx, "is_path_allowed", None)
+    if callable(is_allowed_fn):
+        try:
+            allowed = bool(is_allowed_fn(resolved, allow_vault=False, allow_reference=False))
+        except TypeError:
+            allowed = bool(is_allowed_fn(resolved))
+
+    if not allowed:
+        allowed_roots: list[str] = []
+        try:
+            store = ctx.get_library_store()
+            for root in store.list_roots():
+                rp = str(root.get("path") or "")
+                if rp:
+                    allowed_roots.append(rp)
+        except Exception:
+            pass
+        lock = getattr(ctx, "lock", None)
+        if lock is not None:
+            with lock:
+                for f in (getattr(ctx, "folders", None) or []):
+                    if f:
+                        allowed_roots.append(str(f))
+        else:
+            for f in (getattr(ctx, "folders", None) or []):
+                if f:
+                    allowed_roots.append(str(f))
+
+        resolved_nc = os.path.normcase(resolved)
+        for root_path in allowed_roots:
+            try:
+                resolved_root_nc = os.path.normcase(os.path.realpath(root_path))
+                if os.path.commonpath([resolved_nc, resolved_root_nc]) == resolved_root_nc:
+                    allowed = True
+                    break
+            except (ValueError, OSError):
+                continue
+
+    if not allowed:
+        raise HTTPException(status_code=403, detail="Path outside indexed Library or active Session folders")
+    return resolved
+
+
+def _require_library_path_with_stat(ctx: Any, raw_path: str) -> tuple[str, os.stat_result]:
+    resolved = _authorize_library_path(ctx, raw_path)
+    try:
+        st = os.stat(win_long_path(resolved))
+    except (OSError, ValueError):
+        raise HTTPException(status_code=404, detail="File not found")
+    if not stat.S_ISREG(st.st_mode):
+        raise HTTPException(status_code=404, detail="File not found")
+    return resolved, st
+
+
+def _require_library_path(ctx: Any, raw_path: str) -> str:
+    resolved, _st = _require_library_path_with_stat(ctx, raw_path)
+    return resolved
+
+
 def _render_preview_jpeg(
     path: str,
     max_dim: int,
     ctx: Any,
 ) -> bytes:
     """Renders a crisp EXIF-oriented JPEG preview (respecting catalog edited previews)."""
-    max_dim = max(240, min(1600, int(max_dim)))
-    settings = ctx.get_settings() if hasattr(ctx, "get_settings") else {}
+    max_dim = max(160, min(1600, int(max_dim)))
+    settings = _get_ctx_settings(ctx)
     show_edited = bool(settings.get("show_catalog_edited_previews", True))
 
     if show_edited:
         try:
             from backend.catalog_previews import (
+                resolve_catalog_edited_preview,
                 resolve_darktable_edited_preview,
                 resolve_lightroom_edited_preview,
             )
 
-            with ctx.lock:
+            get_adapter = getattr(ctx, "get_active_catalog_adapter", None)
+            if callable(get_adapter):
+                try:
+                    adapter = get_adapter(refresh=False)
+                except TypeError:
+                    adapter = get_adapter()
+                if adapter is not None:
+                    resolved_ed = resolve_catalog_edited_preview(
+                        adapter, path, target_size=max_dim, enabled=True
+                    )
+                    if resolved_ed is not None:
+                        return resolved_ed[0]
+
+            lock = getattr(ctx, "lock", None)
+            if lock is not None:
+                with lock:
+                    dt_adapter = getattr(ctx, "darktable_adapter", None)
+                    lr_index = getattr(ctx, "lightroom_index", None)
+            else:
                 dt_adapter = getattr(ctx, "darktable_adapter", None)
                 lr_index = getattr(ctx, "lightroom_index", None)
             if dt_adapter is not None:
@@ -247,20 +428,35 @@ def _render_preview_jpeg(
         except Exception as exc:
             logger.debug("Mobile edited preview lookup skipped for %s: %s", path, exc)
 
+    if path.lower().endswith(SUPPORTED_VIDEO_EXTENSIONS):
+        from backend.video_utils import extract_video_thumbnail
+
+        frame = extract_video_thumbnail(path, (max_dim, max_dim))
+        if frame is None:
+            raise RuntimeError("Video thumbnail unavailable")
+        if frame.mode != "RGB":
+            frame = frame.convert("RGB")
+        buf_v = io.BytesIO()
+        frame.save(buf_v, format="JPEG", quality=84, optimize=False)
+        return buf_v.getvalue()
+
     with open_image_safe(win_long_path(path), max_dim=max_dim) as img:
+        exif = img.getexif()
+        orientation = int(exif.get(274, 1) or 1) if exif else 1
         if getattr(img, "format", None) == "JPEG":
             try:
-                img.draft("RGB", (int(max_dim), int(max_dim)))
+                img.draft("RGB", (int(max_dim * 2), int(max_dim * 2)))
             except Exception:
                 pass
-        try:
-            img = ImageOps.exif_transpose(img)
-        except Exception:
-            pass
-        if img.mode != "RGB":
-            img = img.convert("RGB")
         if max(img.width, img.height) > max_dim:
             img.thumbnail((max_dim, max_dim), Image.Resampling.LANCZOS, reducing_gap=2.0)
+        if orientation != 1:
+            try:
+                img = ImageOps.exif_transpose(img)
+            except Exception:
+                pass
+        if img.mode != "RGB":
+            img = img.convert("RGB")
         buf = io.BytesIO()
         img.save(buf, format="JPEG", quality=84, optimize=False)
         return buf.getvalue()
@@ -353,35 +549,6 @@ def create_mobile_subapp(
                 out.append(ps)
         return out
 
-    def _require_library_path(raw_path: str) -> str:
-        if not raw_path or "\x00" in raw_path:
-            raise HTTPException(status_code=403, detail="Invalid file path")
-        resolved = os.path.realpath(raw_path)
-        allowed_roots: list[str] = []
-        store = ctx.get_library_store()
-        for root in store.list_roots():
-            rp = str(root.get("path") or "")
-            if rp:
-                allowed_roots.append(rp)
-        lock = getattr(ctx, "lock", None)
-        if lock is not None:
-            with lock:
-                for f in (getattr(ctx, "folders", None) or []):
-                    if f:
-                        allowed_roots.append(str(f))
-        allowed = False
-        for root_path in allowed_roots:
-            resolved_root = os.path.realpath(root_path)
-            try:
-                if os.path.commonpath([resolved, resolved_root]) == resolved_root:
-                    allowed = True
-                    break
-            except ValueError:
-                continue
-        if not allowed:
-            raise HTTPException(status_code=403, detail="Path outside indexed Library or active Session folders")
-        return resolved
-
     @subapp.get("/")
     def mobile_root() -> RedirectResponse:
         return RedirectResponse(url="/mobile", status_code=302)
@@ -455,7 +622,34 @@ def create_mobile_subapp(
         store = ctx.get_library_store()
         all_res = store.query_items(limit=1, offset=0)
         win_res = store.query_items(survey_mark="winner", limit=1, offset=0)
-        albums = store.list_collections()
+        rej_res = store.query_items(survey_mark="loser", limit=1, offset=0)
+        unmarked_cnt = (
+            int(store.count_unmarked_online_items())
+            if callable(getattr(store, "count_unmarked_online_items", None))
+            else int(store.query_items(survey_mark="unmarked", limit=1, offset=0).get("total", 0))
+        )
+        collections = store.list_collections()
+        albums_out: list[dict[str, Any]] = []
+        for c in collections:
+            ckind = str(c.get("kind") or "manual")
+            if ckind not in ("manual", "smart"):
+                continue
+            cid = int(c["id"])
+            cnt = int(c.get("item_count") or 0)
+            if ckind == "smart" and cnt == 0:
+                try:
+                    cnt = int(store.query_items(collection_id=cid, limit=1, offset=0).get("total", 0))
+                except Exception:
+                    cnt = 0
+            albums_out.append(
+                {
+                    "id": cid,
+                    "name": str(c.get("name") or ""),
+                    "kind": ckind,
+                    "count": cnt,
+                    "item_count": cnt,
+                }
+            )
         session_paths = _collect_session_paths()
         return {
             "paired": True,
@@ -465,65 +659,179 @@ def create_mobile_subapp(
             "library_total": int(all_res.get("total", 0)),
             "session_count": len(session_paths),
             "winners_count": int(win_res.get("total", 0)),
-            "albums": [
-                {
-                    "id": int(a["id"]),
-                    "name": str(a.get("name") or ""),
-                    "kind": str(a.get("kind") or "manual"),
-                    "item_count": int(a.get("item_count") or 0),
-                }
-                for a in albums
-                if str(a.get("kind") or "manual") == "manual"
-            ],
+            "rejects_count": int(rej_res.get("total", 0)),
+            "unmarked_count": unmarked_cnt,
+            "albums": albums_out,
         }
+
+    def _compute_smart_album_catalog_ids(store: Any, smart_query: dict[str, Any]) -> Optional[set[int]]:
+        cs_clean = str(smart_query.get("catalog_status") or "").strip().lower()
+        if cs_clean not in _VALID_CATALOG_STATUSES:
+            return None
+        get_adapter = getattr(ctx, "get_active_catalog_adapter", None)
+        adapter = get_adapter() if callable(get_adapter) else None
+        if adapter is None or not adapter.is_connected():
+            return None
+        adapter.refresh_if_changed()
+        scoped_roots: list[int] = []
+        if smart_query.get("root_id") is not None:
+            scoped_roots.append(int(smart_query["root_id"]))
+        for rid in smart_query.get("root_ids") or []:
+            if rid is not None and int(rid) not in scoped_roots:
+                scoped_roots.append(int(rid))
+        id_paths = store.get_scoped_id_paths(
+            root_ids=scoped_roots or None,
+            include_offline=False,
+        )
+        matched: set[int] = set()
+        for mid, cpath in id_paths:
+            meta = adapter.lookup(cpath)
+            if cs_clean == "untracked":
+                if meta is None:
+                    matched.add(mid)
+            elif meta is not None:
+                if cs_clean == "in_catalog":
+                    matched.add(mid)
+                elif cs_clean == "catalog_edited":
+                    is_ed = bool(meta.get("edited")) if isinstance(meta, dict) else bool(getattr(meta, "edited", False))
+                    if is_ed:
+                        matched.add(mid)
+                elif cs_clean == "catalog_rejected":
+                    is_rej = (
+                        bool(meta.get("rejected") or meta.get("pick") == -1)
+                        if isinstance(meta, dict)
+                        else bool(getattr(meta, "rejected", False) or getattr(meta, "pick", 0) == -1)
+                    )
+                    if is_rej:
+                        matched.add(mid)
+        return matched
 
     @subapp.get("/mobile/api/photos")
     def mobile_api_photos(
         request: Request,
-        scope: str = Query(default="all", pattern=r"^(all|session|winners|unmarked|album)$"),
+        scope: str = Query(default="all", pattern=r"^(all|session|winners|rejects|losers|unmarked|album)$"),
         album_id: Optional[int] = Query(default=None, ge=1),
+        q: str = Query(default=""),
         rating_min: Optional[int] = Query(default=None, ge=1, le=5),
-        q: Optional[str] = Query(default=None, max_length=200),
+        xmp_label: str = Query(default=""),
         limit: int = Query(default=60, ge=1, le=120),
         offset: int = Query(default=0, ge=0),
     ) -> dict[str, Any]:
         _require_session(request)
         store = ctx.get_library_store()
+        q_clean = str(q or "").strip()[:200]
+        label_clean = str(xmp_label or "").strip()
 
         if scope == "session":
             session_paths = _collect_session_paths()
-            if q and q.strip():
-                needle = q.strip().lower()
-                session_paths = [p for p in session_paths if needle in os.path.basename(p).lower()]
-            total = len(session_paths)
-            page_paths = session_paths[offset : offset + limit]
+            indexed_by_norm = (
+                store.get_items_by_paths(session_paths)
+                if session_paths and callable(getattr(store, "get_items_by_paths", None))
+                else {}
+            )
+            settings = _get_ctx_settings(ctx)
+            naming = normalize_xmp_naming(settings.get("xmp_sidecar_naming", "filename"))
+            xmp_names_by_dir: dict[str, set[str]] = {}
+            xmp_meta_by_norm: dict[str, dict[str, Any]] = {}
+
+            for p in session_paths:
+                canon_norm = os.path.normcase(os.path.normpath(os.path.abspath(p)))
+                if canon_norm in indexed_by_norm:
+                    continue
+                parent_dir = os.path.dirname(p)
+                dir_key = os.path.normcase(os.path.normpath(parent_dir))
+                if dir_key not in xmp_names_by_dir:
+                    names_set: set[str] = set()
+                    try:
+                        with os.scandir(win_long_path(parent_dir)) as it_dir:
+                            for ent in it_dir:
+                                if ent.name.lower().endswith(".xmp"):
+                                    names_set.add(ent.name.lower())
+                    except OSError:
+                        pass
+                    xmp_names_by_dir[dir_key] = names_set
+                dir_xmps = xmp_names_by_dir[dir_key]
+                if dir_xmps:
+                    base_low = os.path.basename(p).lower()
+                    stem_low = os.path.splitext(base_low)[0]
+                    if f"{base_low}.xmp" in dir_xmps or f"{stem_low}.xmp" in dir_xmps:
+                        try:
+                            xmp_meta_by_norm[canon_norm] = read_xmp_metadata(p, preferred_naming=naming)
+                        except Exception:
+                            pass
+
+            needle = q_clean.lower()
+            label_low = label_clean.lower()
+            filtered_entries: list[tuple[str, Optional[dict[str, Any]], Optional[int], str]] = []
+            for p in session_paths:
+                canon_norm = os.path.normcase(os.path.normpath(os.path.abspath(p)))
+                idx_item = indexed_by_norm.get(canon_norm)
+                disk_xmp = xmp_meta_by_norm.get(canon_norm)
+                if idx_item is not None:
+                    it_rating = idx_item.get("xmp_rating")
+                    it_label = str(idx_item.get("xmp_label") or "")
+                elif disk_xmp is not None:
+                    it_rating = disk_xmp.get("rating")
+                    it_label = str(disk_xmp.get("label") or "")
+                else:
+                    it_rating = None
+                    it_label = ""
+
+                if needle:
+                    matched_q = needle in os.path.basename(p).lower() or needle in p.lower()
+                    if not matched_q and idx_item is not None:
+                        matched_q = (
+                            needle in str(idx_item.get("place_tag") or "").lower()
+                            or needle in str(idx_item.get("ocr_text") or "").lower()
+                            or any(needle in str(t).lower() for t in (idx_item.get("xmp_tags") or []))
+                        )
+                    if not matched_q:
+                        continue
+                if rating_min is not None:
+                    if it_rating is None or int(it_rating) < int(rating_min):
+                        continue
+                if label_low:
+                    if it_label.strip().lower() != label_low:
+                        continue
+                filtered_entries.append((p, idx_item, it_rating, it_label))
+
+            total = len(filtered_entries)
+            page_entries = filtered_entries[offset : offset + limit]
             marks_data = store.get_survey_marks()
             win_set = {os.path.normcase(p) for p in marks_data.get("winners", [])}
             rej_set = {os.path.normcase(p) for p in marks_data.get("losers", [])}
             items: list[dict[str, Any]] = []
-            for idx, p in enumerate(page_paths):
-                norm = os.path.normcase(p)
-                ui_mark = "winner" if norm in win_set else ("reject" if norm in rej_set else "")
-                fsize = 0
-                try:
-                    fsize = os.path.getsize(win_long_path(p))
-                except OSError:
-                    pass
+            for idx, (p, idx_item, it_rating, it_label) in enumerate(page_entries):
+                norm = os.path.normcase(os.path.normpath(os.path.abspath(p)))
+                raw_norm = os.path.normcase(p)
+                if norm in win_set or raw_norm in win_set:
+                    ui_mark = "winner"
+                elif norm in rej_set or raw_norm in rej_set:
+                    ui_mark = "reject"
+                else:
+                    ui_mark = ""
+                fsize = int(idx_item.get("size") or 0) if idx_item is not None else 0
+                if fsize <= 0:
+                    try:
+                        fsize = os.path.getsize(win_long_path(p))
+                    except OSError:
+                        fsize = 0
                 items.append(
                     {
-                        "id": -(offset + idx + 1),
+                        "id": int(idx_item["id"]) if (idx_item and idx_item.get("id") is not None) else -(offset + idx + 1),
                         "canonical_path": p,
                         "filename": os.path.basename(p),
                         "ext": os.path.splitext(p)[1].lower(),
                         "size": fsize,
-                        "width": 0,
-                        "height": 0,
-                        "exif_ts": None,
-                        "camera_model": "",
-                        "lens_model": "",
-                        "sharpness": None,
-                        "quality_score": None,
-                        "xmp_rating": None,
+                        "width": int(idx_item.get("width") or 0) if idx_item else 0,
+                        "height": int(idx_item.get("height") or 0) if idx_item else 0,
+                        "exif_ts": idx_item.get("exif_ts") if idx_item else None,
+                        "camera_model": str(idx_item.get("camera") or "") if idx_item else "",
+                        "lens_model": str(idx_item.get("lens") or "") if idx_item else "",
+                        "sharpness": idx_item.get("sharpness") if idx_item else None,
+                        "quality_score": idx_item.get("quality_score") if idx_item else None,
+                        "xmp_rating": it_rating,
+                        "xmp_label": it_label,
                         "survey_mark": ui_mark,
                     }
                 )
@@ -535,6 +843,15 @@ def create_mobile_subapp(
                 "has_more": (offset + len(items)) < total,
             }
 
+        if scope == "album" and album_id is None:
+            return {
+                "items": [],
+                "total": 0,
+                "offset": offset,
+                "limit": limit,
+                "has_more": False,
+            }
+
         query_kwargs: dict[str, Any] = {
             "limit": limit,
             "offset": offset,
@@ -542,19 +859,41 @@ def create_mobile_subapp(
         }
         if scope == "winners":
             query_kwargs["survey_mark"] = "winner"
-        elif scope == "album" and album_id is not None:
-            query_kwargs["collection_id"] = album_id
+        elif scope in ("rejects", "losers"):
+            query_kwargs["survey_mark"] = "loser"
+        elif scope == "unmarked":
+            query_kwargs["survey_mark"] = "unmarked"
+
+        if album_id is not None:
+            col = store.get_collection(int(album_id)) if callable(getattr(store, "get_collection", None)) else None
+            if col is None:
+                return {
+                    "items": [],
+                    "total": 0,
+                    "offset": offset,
+                    "limit": limit,
+                    "has_more": False,
+                }
+            query_kwargs["collection_id"] = int(album_id)
+            if str(col.get("kind") or "") == "smart":
+                sq = col.get("query") or {}
+                if sq.get("sort"):
+                    query_kwargs["sort"] = str(sq["sort"])
+                cat_allowed = _compute_smart_album_catalog_ids(store, sq)
+                if cat_allowed is not None:
+                    query_kwargs["allowed_media_ids"] = cat_allowed
+
         if rating_min is not None:
-            query_kwargs["min_rating"] = rating_min
-        if q and q.strip():
-            query_kwargs["search"] = q.strip()
+            query_kwargs["min_rating"] = int(rating_min)
+        if label_clean:
+            query_kwargs["xmp_label"] = label_clean
+        if q_clean:
+            query_kwargs["q"] = q_clean
 
         res = store.query_items(**query_kwargs)
         raw_items = list(res.get("items") or [])
-        if scope == "unmarked":
-            raw_items = [it for it in raw_items if not it.get("survey_mark")]
 
-        items: list[dict[str, Any]] = []
+        items = []
         for it in raw_items:
             raw_mark = str(it.get("survey_mark") or "")
             ui_mark = "reject" if raw_mark == "loser" else raw_mark
@@ -568,11 +907,12 @@ def create_mobile_subapp(
                     "width": int(it.get("width") or 0),
                     "height": int(it.get("height") or 0),
                     "exif_ts": it.get("exif_ts"),
-                    "camera_model": it.get("camera_model") or "",
-                    "lens_model": it.get("lens_model") or "",
+                    "camera_model": it.get("camera_model") or it.get("camera") or "",
+                    "lens_model": it.get("lens_model") or it.get("lens") or "",
                     "sharpness": it.get("sharpness"),
                     "quality_score": it.get("quality_score"),
                     "xmp_rating": it.get("xmp_rating"),
+                    "xmp_label": str(it.get("xmp_label") or ""),
                     "survey_mark": ui_mark,
                 }
             )
@@ -588,66 +928,167 @@ def create_mobile_subapp(
     @subapp.get("/mobile/api/preview")
     def mobile_api_preview(
         request: Request,
-        path: str = Query(..., min_length=1, max_length=2048),
-        max_dim: int = Query(default=1200, ge=240, le=1600),
+        path: str = Query(..., min_length=1, max_length=4096),
+        max_dim: Optional[int] = Query(default=None),
+        dim: Optional[int] = Query(default=None),
     ) -> Response:
         _require_session(request)
-        resolved = _require_library_path(path)
-        if not os.path.isfile(win_long_path(resolved)):
-            raise HTTPException(status_code=404, detail="File not found")
+        target, st = _require_library_path_with_stat(ctx, path)
+        raw_dim = max_dim if max_dim is not None else (dim if dim is not None else 480)
+        eff_dim = max(160, min(1600, int(raw_dim or 480)))
+
+        mtime_ns = int(st.st_mtime_ns)
+        file_size = int(st.st_size)
+        etag = f'W/"m-{mtime_ns:x}-{file_size:x}-{eff_dim}"'
+        resp_headers = {
+            "Cache-Control": "private, max-age=120",
+            "ETag": etag,
+        }
+
+        if _etag_matches(request.headers.get("if-none-match"), etag):
+            return Response(status_code=304, headers=resp_headers)
+
+        show_edited, cat_sig = _get_preview_cache_context(ctx)
+        cache_key = (os.path.normcase(target), eff_dim, mtime_ns, file_size, show_edited, cat_sig)
+
+        get_thumb = getattr(ctx, "get_thumb_bytes", None)
+        put_thumb = getattr(ctx, "put_thumb_bytes", None)
+        get_prev = getattr(ctx, "get_preview_bytes", None)
+        put_prev = getattr(ctx, "put_preview_bytes", None)
+
+        if eff_dim <= 512 and callable(get_thumb):
+            cached = get_thumb(cache_key)
+            if cached is not None:
+                return Response(content=cached, media_type="image/jpeg", headers=resp_headers)
+        elif eff_dim > 512 and callable(get_prev):
+            cached = get_prev(cache_key)
+            if cached is not None:
+                return Response(content=cached, media_type="image/jpeg", headers=resp_headers)
+
         try:
-            jpg = _render_preview_jpeg(resolved, max_dim=max_dim, ctx=ctx)
+            jpg = _render_preview_jpeg(target, max_dim=eff_dim, ctx=ctx)
         except Exception as exc:
-            logger.debug("Mobile preview failed for %s: %s", resolved, exc)
+            logger.debug("Mobile preview failed for %s: %s", target, exc)
             raise HTTPException(status_code=500, detail="Preview render failed")
+
+        if eff_dim <= 512 and callable(put_thumb):
+            put_thumb(cache_key, jpg)
+        elif eff_dim > 512 and callable(put_prev):
+            put_prev(cache_key, jpg)
+
         return Response(
             content=jpg,
             media_type="image/jpeg",
-            headers={"Cache-Control": "private, max-age=300"},
+            headers=resp_headers,
         )
 
     @subapp.post("/mobile/api/mark")
     def mobile_api_mark(request: Request, req: MobileMarkRequest) -> dict[str, Any]:
         _require_session(request)
-        resolved = _require_library_path(req.path)
+        target = _require_library_path(ctx, req.path)
         store = ctx.get_library_store()
-        applied_raw = store.set_survey_mark(resolved, None if req.mark == "clear" else req.mark)
-        applied = "reject" if applied_raw == "loser" else applied_raw
-        return {"ok": True, "path": resolved, "survey_mark": applied}
+        saved = store.set_survey_mark(target, None if req.mark == "clear" else req.mark)
+        applied = "reject" if saved == "loser" else saved
+        _broadcast_mobile_activity(
+            ctx,
+            {"action": "mark", "path": target, "mark": saved},
+        )
+        return {"ok": True, "path": target, "survey_mark": applied}
 
     @subapp.post("/mobile/api/rate")
     def mobile_api_rate(request: Request, req: MobileRateRequest) -> dict[str, Any]:
         _require_session(request)
-        resolved = _require_library_path(req.path)
-        if not os.path.isfile(win_long_path(resolved)):
-            raise HTTPException(status_code=404, detail="File not found")
-        settings = ctx.get_settings() if hasattr(ctx, "get_settings") else {}
-        naming = str(settings.get("xmp_sidecar_naming") or "filename")
-        if naming not in ("filename", "stem"):
-            naming = "filename"
+        if req.rating is None and req.label is None:
+            raise HTTPException(
+                status_code=400,
+                detail="At least one of 'rating' or 'label' must be provided.",
+            )
+        canon_label: Optional[str] = None
+        if req.label is not None:
+            canon_label = _canonicalize_xmp_label(req.label)
+
+        target, _st = _require_library_path_with_stat(ctx, req.path)
+        settings = _get_ctx_settings(ctx)
+        naming = normalize_xmp_naming(settings.get("xmp_sidecar_naming", "filename"))
+
+        xmp_kwargs: dict[str, Any] = {"naming": naming}
+        if req.rating is not None:
+            xmp_kwargs["rating"] = int(req.rating)
+        if canon_label is not None:
+            xmp_kwargs["label"] = canon_label
+
         try:
-            write_xmp_metadata(resolved, rating=req.rating, naming=naming)
+            write_res = write_xmp_metadata(target, **xmp_kwargs)
         except Exception as exc:
-            logger.warning("Mobile XMP rating write failed for %s: %s", resolved, exc)
-            raise HTTPException(status_code=500, detail="Failed to write XMP rating sidecar")
+            logger.warning("Mobile XMP metadata write failed for %s: %s", target, exc)
+            raise HTTPException(status_code=500, detail="Failed to write XMP sidecar")
+
+        sidecar_path = str(write_res.get("sidecar_path") or "")
+        sc_mtime: Optional[float] = None
+        if sidecar_path:
+            try:
+                sc_mtime = float(os.stat(win_long_path(sidecar_path)).st_mtime)
+            except OSError:
+                sc_mtime = None
 
         store = ctx.get_library_store()
         try:
-            store.upsert_xmp_metadata_by_path(resolved, rating=req.rating)
+            if req.rating is not None and canon_label is not None:
+                if callable(getattr(store, "update_xmp_rating_and_label", None)):
+                    store.update_xmp_rating_and_label(
+                        target,
+                        rating=int(req.rating),
+                        label=canon_label,
+                        xmp_mtime=sc_mtime,
+                    )
+                else:
+                    store.upsert_xmp_metadata_by_path(target, rating=int(req.rating), label=canon_label)
+            elif req.rating is not None:
+                if callable(getattr(store, "update_xmp_rating", None)):
+                    store.update_xmp_rating(target, int(req.rating), xmp_mtime=sc_mtime)
+                else:
+                    store.upsert_xmp_metadata_by_path(target, rating=int(req.rating))
+            elif canon_label is not None:
+                if callable(getattr(store, "update_xmp_label", None)):
+                    store.update_xmp_label(target, canon_label, xmp_mtime=sc_mtime)
+                else:
+                    store.upsert_xmp_metadata_by_path(target, label=canon_label)
         except Exception:
             pass
-        return {"ok": True, "path": resolved, "xmp_rating": req.rating}
+
+        final_rating = int(req.rating) if req.rating is not None else write_res.get("rating")
+        final_label = canon_label if canon_label is not None else str(write_res.get("label") or "")
+
+        rate_event: dict[str, Any] = {
+            "action": "rate",
+            "path": target,
+            "has_rating": req.rating is not None,
+            "has_label": canon_label is not None,
+        }
+        if req.rating is not None:
+            rate_event["rating"] = final_rating
+        if canon_label is not None:
+            rate_event["label"] = canon_label
+        _broadcast_mobile_activity(ctx, rate_event)
+
+        return {
+            "ok": True,
+            "path": target,
+            "rating": final_rating,
+            "xmp_rating": final_rating,
+            "label": final_label,
+            "xmp_label": final_label,
+            "sidecar_path": sidecar_path,
+        }
 
     @subapp.get("/mobile/api/download")
     def mobile_api_download(
         request: Request,
-        path: str = Query(..., min_length=1, max_length=2048),
+        path: str = Query(..., min_length=1, max_length=4096),
     ) -> FileResponse:
         _require_session(request)
-        resolved = _require_library_path(path)
+        resolved, _st = _require_library_path_with_stat(ctx, path)
         long_p = win_long_path(resolved)
-        if not os.path.isfile(long_p):
-            raise HTTPException(status_code=404, detail="File not found")
         fname = _sanitize_download_name(resolved)
         mime_type, _ = mimetypes.guess_type(resolved)
         return FileResponse(
@@ -666,22 +1107,40 @@ def create_mobile_subapp(
         candidate_paths: list[str] = []
         if req.paths:
             for p in req.paths[:MAX_ZIP_FILES]:
-                candidate_paths.append(_require_library_path(p))
+                candidate_paths.append(_require_library_path(ctx, p))
         elif req.scope == "winners":
             res = store.query_items(survey_mark="winner", limit=MAX_ZIP_FILES, offset=0)
             for it in res.get("items") or []:
                 p = str(it.get("canonical_path") or "")
                 if p:
-                    candidate_paths.append(_require_library_path(p))
+                    candidate_paths.append(_authorize_library_path(ctx, p))
+        elif req.scope == "rejects":
+            res = store.query_items(survey_mark="loser", limit=MAX_ZIP_FILES, offset=0)
+            for it in res.get("items") or []:
+                p = str(it.get("canonical_path") or "")
+                if p:
+                    candidate_paths.append(_authorize_library_path(ctx, p))
+        elif req.scope == "unmarked":
+            res = store.query_items(survey_mark="unmarked", limit=MAX_ZIP_FILES, offset=0)
+            for it in res.get("items") or []:
+                p = str(it.get("canonical_path") or "")
+                if p:
+                    candidate_paths.append(_authorize_library_path(ctx, p))
+        elif req.scope == "all":
+            res = store.query_items(limit=MAX_ZIP_FILES, offset=0)
+            for it in res.get("items") or []:
+                p = str(it.get("canonical_path") or "")
+                if p:
+                    candidate_paths.append(_authorize_library_path(ctx, p))
         elif req.scope == "album" and req.album_id is not None:
             res = store.query_items(collection_id=req.album_id, limit=MAX_ZIP_FILES, offset=0)
             for it in res.get("items") or []:
                 p = str(it.get("canonical_path") or "")
                 if p:
-                    candidate_paths.append(_require_library_path(p))
+                    candidate_paths.append(_authorize_library_path(ctx, p))
         elif req.scope == "session":
             for p in _collect_session_paths()[:MAX_ZIP_FILES]:
-                candidate_paths.append(_require_library_path(p))
+                candidate_paths.append(_authorize_library_path(ctx, p))
 
         if not candidate_paths:
             raise HTTPException(status_code=400, detail="No photos selected for download")
@@ -812,11 +1271,11 @@ def create_mobile_subapp(
                 counter += 1
 
             os.replace(win_long_path(tmp_path), win_long_path(dest_path))
+            resolved_dest = os.path.realpath(dest_path)
 
             # Auto-index into library.db if dest_path falls inside any registered Library root
             library_indexed = False
             try:
-                resolved_dest = os.path.realpath(dest_path)
                 matched_root_id: Optional[int] = None
                 matched_root_len = -1
                 for root in store.list_roots():
@@ -825,7 +1284,10 @@ def create_mobile_subapp(
                         continue
                     resolved_root = os.path.realpath(rpath)
                     try:
-                        if os.path.commonpath([resolved_dest, resolved_root]) == resolved_root:
+                        if os.path.commonpath([
+                            os.path.normcase(resolved_dest),
+                            os.path.normcase(resolved_root),
+                        ]) == os.path.normcase(resolved_root):
                             if len(resolved_root) > matched_root_len:
                                 matched_root_len = len(resolved_root)
                                 matched_root_id = int(root["id"])
@@ -834,10 +1296,40 @@ def create_mobile_subapp(
 
                 if matched_root_id is not None:
                     try:
-                        file_mtime = float(os.path.getmtime(win_long_path(dest_path)))
+                        st_dest = os.stat(win_long_path(resolved_dest))
+                        file_mtime = float(st_dest.st_mtime)
+                        file_size = int(st_dest.st_size)
+                        file_mtime_ns = int(st_dest.st_mtime_ns)
                     except OSError:
                         file_mtime = time.time()
+                        file_size = int(total_bytes)
+                        file_mtime_ns = int(file_mtime * 1_000_000_000)
+
                     media_type = "video" if ext in SUPPORTED_VIDEO_EXTENSIONS else "image"
+                    meta_fields: dict[str, Any] = {}
+                    if media_type == "image":
+                        try:
+                            from backend.library_sync import _extract_basic_image_meta
+
+                            meta_fields = _extract_basic_image_meta(resolved_dest) or {}
+                        except Exception as meta_exc:
+                            logger.debug(
+                                "Mobile upload EXIF extract skipped for %s: %s",
+                                resolved_dest,
+                                meta_exc,
+                            )
+                            meta_fields = {}
+
+                    exif_ts = meta_fields.get("exif_ts")
+                    ts_for_ym = float(exif_ts) if exif_ts is not None else file_mtime
+                    try:
+                        dt = datetime.fromtimestamp(ts_for_ym)
+                        yr: Optional[int] = int(dt.year)
+                        mo: Optional[int] = int(dt.month)
+                    except (OSError, OverflowError, ValueError):
+                        yr = None
+                        mo = None
+
                     upserted = store.upsert_items(
                         [
                             {
@@ -846,12 +1338,33 @@ def create_mobile_subapp(
                                 "filename": dest_name,
                                 "ext": ext,
                                 "media_type": media_type,
-                                "size": int(total_bytes),
+                                "size": file_size,
                                 "mtime": file_mtime,
+                                "width": int(meta_fields.get("width") or 0),
+                                "height": int(meta_fields.get("height") or 0),
+                                "exif_ts": exif_ts,
+                                "year": yr,
+                                "month": mo,
+                                "camera": str(meta_fields.get("camera") or ""),
+                                "lens": str(meta_fields.get("lens") or ""),
+                                "focal_35mm": meta_fields.get("focal_35mm"),
+                                "aperture": meta_fields.get("aperture"),
+                                "exposure_time_sec": meta_fields.get("exposure_time_sec"),
+                                "iso": meta_fields.get("iso"),
+                                "lat": meta_fields.get("lat"),
+                                "lon": meta_fields.get("lon"),
+                                "place_tag": str(meta_fields.get("place_tag") or ""),
                             }
                         ]
                     )
                     library_indexed = upserted > 0
+                    if library_indexed and callable(getattr(store, "set_item_xxhash", None)):
+                        store.set_item_xxhash(
+                            resolved_dest,
+                            digest=digest,
+                            size=file_size,
+                            mtime_ns=file_mtime_ns,
+                        )
             except Exception as idx_exc:
                 logger.debug("Mobile upload auto-index skipped for %s: %s", dest_path, idx_exc)
                 library_indexed = False
@@ -860,6 +1373,16 @@ def create_mobile_subapp(
                 status="imported",
                 filename=dest_name,
                 size=total_bytes,
+            )
+            _broadcast_mobile_activity(
+                ctx,
+                {
+                    "action": "upload",
+                    "path": resolved_dest,
+                    "filename": os.path.basename(resolved_dest),
+                    "bytes": int(total_bytes),
+                    "library_indexed": bool(library_indexed),
+                },
             )
             return {
                 "ok": True,

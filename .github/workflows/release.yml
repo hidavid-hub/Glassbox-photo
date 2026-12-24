@@ -7,11 +7,12 @@ on:
   workflow_dispatch:
     inputs:
       models_mode:
-        description: "Model bundling mode (lite recommended for GitHub CI)"
+        description: "Model bundling mode (both builds Lite + Full ZIPs)"
         required: false
-        default: "lite"
+        default: "both"
         type: choice
         options:
+          - both
           - lite
           - all
 
@@ -92,7 +93,7 @@ jobs:
 
       - name: Build Standalone Windows Package & ZIP
         run: |
-          $mode = "${{ inputs.models_mode || 'lite' }}"
+          $mode = if ("${{ inputs.models_mode }}") { "${{ inputs.models_mode }}" } else { "both" }
           python build_exe.py --models $mode --zip
 
       - name: Generate SHA256 Checksums

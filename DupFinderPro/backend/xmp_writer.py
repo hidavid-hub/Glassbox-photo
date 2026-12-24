@@ -409,16 +409,8 @@ def write_xmp_tags_atomic(
     }
 
 
-def parse_xmp_tags_from_bytes(raw: bytes) -> list[str]:
-    """Extracts deduplicated tags from raw XMP bytes (`lr:hierarchicalSubject` + `dc:subject`)."""
-    if not raw or not raw.strip():
-        return []
-    _reject_xxe(raw)
-    _begin_pi, xml_body, _end_pi = _strip_xpacket_wrappers(raw)
-    if not xml_body:
-        return []
-
-    root = ET.fromstring(xml_body)  # nosec B314
+def _extract_xmp_tags_from_root(root: ET.Element) -> list[str]:
+    """Extracts deduplicated tags from a parsed XMP root (`lr:hierarchicalSubject` + `dc:subject`)."""
     li_tag = f"{{{NS_RDF}}}li"
     lr_tag = f"{{{NS_LR}}}hierarchicalSubject"
     dc_tag = f"{{{NS_DC}}}subject"
@@ -449,6 +441,19 @@ def parse_xmp_tags_from_bytes(raw: bytes) -> list[str]:
                 extra_dc.append(val)
 
     return [*hierarchical, *extra_dc]
+
+
+def parse_xmp_tags_from_bytes(raw: bytes) -> list[str]:
+    """Extracts deduplicated tags from raw XMP bytes (`lr:hierarchicalSubject` + `dc:subject`)."""
+    if not raw or not raw.strip():
+        return []
+    _reject_xxe(raw)
+    _begin_pi, xml_body, _end_pi = _strip_xpacket_wrappers(raw)
+    if not xml_body:
+        return []
+
+    root = ET.fromstring(xml_body)  # nosec B314
+    return _extract_xmp_tags_from_root(root)
 
 
 def read_xmp_tags(
@@ -706,6 +711,114 @@ def read_xmp_metadata(
     return {**meta, **edit_info, "sidecar_path": sidecar}
 
 
+def read_xmp_bundle(
+    image_path: str,
+    preferred_naming: str = "filename",
+    *,
+    sidecar_path: Optional[str] = None,
+    sidecar_exists: bool = True,
+    use_cache: bool = True,
+) -> dict[str, Any]:
+    """Reads XMP tags, metadata, develop edit flags, and sidecar `st_mtime` in a single file & XML pass."""
+    empty: dict[str, Any] = {
+        "tags": [],
+        "rating": None,
+        "label": "",
+        "title": "",
+        "description": "",
+        "location": "",
+        "sidecar_path": None,
+        "xmp_edited": False,
+        "edit_source": "",
+        "xmp_mtime": 0.0,
+    }
+    if not sidecar_exists:
+        return empty
+
+    if sidecar_path is not None:
+        clean_sc = str(sidecar_path).strip()
+        if not clean_sc:
+            return empty
+        if clean_sc.startswith("\\\\?\\"):
+            clean_sc = clean_sc[4:]
+        sidecar: Optional[str] = os.path.normpath(clean_sc)
+    else:
+        sidecar = find_existing_xmp_sidecar(image_path, preferred_naming=preferred_naming)
+
+    if not sidecar:
+        return empty
+
+    lp = win_long_path(sidecar)
+    try:
+        with open(lp, "rb") as fh:
+            st = os.fstat(fh.fileno())
+            size = int(st.st_size)
+            mtime = float(st.st_mtime)
+            mtime_ns = int(st.st_mtime_ns)
+            raw = fh.read()
+    except OSError as e:
+        logger.debug("Failed to read XMP bundle file %s: %s", sidecar, e)
+        return empty
+
+    if not raw or not raw.strip():
+        if use_cache and size > 0 and mtime_ns > 0:
+            try:
+                cache = get_hash_cache()
+                if cache is not None:
+                    cache.set(sidecar, size, mtime_ns, XMP_TAGS_CACHE_ALGO, "[]")
+            except Exception:
+                pass
+        return {**empty, "sidecar_path": sidecar, "xmp_mtime": mtime}
+
+    try:
+        _reject_xxe(raw)
+    except ValueError as e:
+        logger.debug("Rejected unsafe XMP sidecar %s: %s", sidecar, e)
+        return {**empty, "sidecar_path": sidecar, "xmp_mtime": mtime}
+
+    _begin_pi, xml_body, _end_pi = _strip_xpacket_wrappers(raw)
+    if not xml_body:
+        if use_cache and size > 0 and mtime_ns > 0:
+            try:
+                cache = get_hash_cache()
+                if cache is not None:
+                    cache.set(sidecar, size, mtime_ns, XMP_TAGS_CACHE_ALGO, "[]")
+            except Exception:
+                pass
+        return {**empty, "sidecar_path": sidecar, "xmp_mtime": mtime}
+
+    try:
+        root = ET.fromstring(xml_body)  # nosec B314
+    except ET.ParseError as e:
+        logger.debug("Malformed XMP XML in %s: %s", sidecar, e)
+        return {**empty, "sidecar_path": sidecar, "xmp_mtime": mtime}
+
+    tags = _extract_xmp_tags_from_root(root)
+    meta = _extract_xmp_metadata_from_root(root)
+    edit_info = _detect_xmp_develop_edits_from_root(root)
+
+    if use_cache and size > 0 and mtime_ns > 0:
+        try:
+            cache = get_hash_cache()
+            if cache is not None:
+                cache.set(sidecar, size, mtime_ns, XMP_TAGS_CACHE_ALGO, json.dumps(tags))
+        except Exception:
+            pass
+
+    return {
+        "tags": tags,
+        "rating": meta["rating"],
+        "label": meta["label"],
+        "title": meta["title"],
+        "description": meta["description"],
+        "location": meta["location"],
+        "sidecar_path": sidecar,
+        "xmp_edited": bool(edit_info["xmp_edited"]),
+        "edit_source": str(edit_info["edit_source"]),
+        "xmp_mtime": mtime,
+    }
+
+
 def _set_alt_text(root: ET.Element, default_desc: ET.Element, prop_qname: str, text: str) -> None:
     desc_tag = f"{{{NS_RDF}}}Description"
     for desc in root.iter(desc_tag):
@@ -934,6 +1047,7 @@ __all__ = [
     "merge_tags_into_xmp_bytes",
     "normalize_xmp_naming",
     "parse_xmp_tags_from_bytes",
+    "read_xmp_bundle",
     "read_xmp_metadata",
     "read_xmp_tags",
     "resolve_xmp_sidecar_path",

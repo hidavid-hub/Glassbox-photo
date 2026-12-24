@@ -5049,3 +5049,47 @@ body.hints-off .lib-smart-help-card {
 .grid-set-header {
   cursor: pointer;
 }
+
+/* v9.13.5 Hold `\` Before / After Original RAW Preview Pill & Toolbar Button */
+.sbs-grid {
+  position: relative;
+}
+
+.raw-preview-pill {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 25;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.88);
+  color: #fbbf24;
+  border: 1px solid rgba(251, 191, 36, 0.72);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  pointer-events: none;
+  user-select: none;
+  backdrop-filter: blur(8px);
+}
+
+.raw-preview-pill.hidden {
+  display: none;
+}
+
+.btn-raw-hold.active {
+  background: rgba(245, 158, 11, 0.2);
+  color: #fbbf24;
+  border-color: rgba(251, 191, 36, 0.55);
+}
+
+[data-theme="light"] .btn-raw-hold.active {
+  background: rgba(217, 119, 6, 0.14);
+  color: #b45309;
+  border-color: rgba(217, 119, 6, 0.45);
+}
