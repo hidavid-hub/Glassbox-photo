@@ -39,7 +39,8 @@ class HashCache:
     def _configure_and_create_schema(self, conn: sqlite3.Connection) -> None:
         conn.execute("PRAGMA journal_mode=WAL;")
         conn.execute("PRAGMA synchronous=NORMAL;")
-        conn.execute("PRAGMA busy_timeout=5000;")
+        conn.execute("PRAGMA busy_timeout=10000;")
+        conn.execute("PRAGMA wal_autocheckpoint=1000;")
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS file_hashes (
@@ -90,7 +91,7 @@ class HashCache:
             db_dir = os.path.dirname(self.db_path)
             if db_dir:
                 os.makedirs(db_dir, exist_ok=True)
-            conn = sqlite3.connect(self.db_path, timeout=5.0, check_same_thread=False)
+            conn = sqlite3.connect(self.db_path, timeout=10.0, check_same_thread=False)
             check_row = conn.execute("PRAGMA quick_check;").fetchone()
             integrity = (
                 str(check_row[0]).strip().lower()
@@ -116,7 +117,7 @@ class HashCache:
             )
             self._quarantine_corrupt_db()
             try:
-                fresh_conn = sqlite3.connect(self.db_path, timeout=5.0, check_same_thread=False)
+                fresh_conn = sqlite3.connect(self.db_path, timeout=10.0, check_same_thread=False)
                 self._configure_and_create_schema(fresh_conn)
                 self._conn = fresh_conn
             except (OSError, sqlite3.Error) as recover_err:
@@ -287,6 +288,26 @@ class HashCache:
                 "size_bytes": self._get_db_size_bytes(),
                 "entry_count": 0,
             }
+
+    def checkpoint_wal(self, mode: str = "PASSIVE") -> tuple[int, int, int]:
+        """Runs a safe WAL checkpoint and returns `(busy, log_frames, checkpointed_frames)`."""
+        safe_mode = str(mode or "PASSIVE").strip().upper()
+        if safe_mode not in {"PASSIVE", "FULL", "RESTART", "TRUNCATE"}:
+            safe_mode = "PASSIVE"
+        if not self.enabled:
+            return (0, 0, 0)
+        try:
+            with self._lock:
+                conn = self._conn
+                if not self._enabled or conn is None:
+                    return (0, 0, 0)
+                row = conn.execute(f"PRAGMA wal_checkpoint({safe_mode});").fetchone()
+                if row is not None and len(row) >= 3:
+                    return (int(row[0]), int(row[1]), int(row[2]))
+                return (0, 0, 0)
+        except sqlite3.Error as e:
+            logger.debug("Hash cache WAL checkpoint skipped: %s", e)
+            return (0, 0, 0)
 
     def _checkpoint_and_vacuum(self, conn: Optional[sqlite3.Connection] = None) -> None:
         """Runs WAL TRUNCATE checkpoint and VACUUM (caller must hold self._lock)."""

@@ -47,10 +47,20 @@ export function createXmpEditorController({
       description: false,
     },
     saving: false,
+    previousFocus: null,
   };
 
   function closeXmpEditorModal() {
+    const prev = _xmpState.previousFocus;
+    _xmpState.previousFocus = null;
     el.xmpEditorModal?.classList.add("hidden");
+    if (prev && typeof prev.focus === "function" && document.contains(prev)) {
+      try {
+        prev.focus({ preventScroll: true });
+      } catch {
+        prev.focus();
+      }
+    }
   }
 
   function _syncXmpEditorControlsDom() {
@@ -192,7 +202,12 @@ export function createXmpEditorController({
     el.xmpEditorCatalogHint?.classList.add("hidden");
     _syncXmpEditorControlsDom();
     _renderTagsChips();
+    _xmpState.previousFocus =
+      document.activeElement && document.activeElement !== document.body
+        ? document.activeElement
+        : null;
     el.xmpEditorModal.classList.remove("hidden");
+    el.xmpTitleInput?.focus?.();
 
     if (cleanPaths.length === 1) {
       try {

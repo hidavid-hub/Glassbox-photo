@@ -661,7 +661,7 @@ export class LibraryView {
     if (this.viewMode !== "grid" || !this.el.grid || this.el.grid.classList.contains("hidden")) return;
     if (
       document.querySelector(
-        ".modal-backdrop:not(.hidden), .survey-overlay:not(.hidden), .review-overlay:not(.hidden), .cmd-palette-backdrop:not(.hidden)"
+        ".modal-backdrop:not(.hidden), .survey-overlay:not(.hidden), .review-overlay:not(.hidden), .cmd-palette-backdrop:not(.hidden), .context-menu:not(.hidden), .lib-context-menu:not(.hidden), #photo-context-menu:not(.hidden)"
       )
     ) {
       return;
@@ -1320,7 +1320,8 @@ export class LibraryView {
     const cursorSigParams = new URLSearchParams(params);
     cursorSigParams.delete("offset");
     const cursorQueryKey = cursorSigParams.toString();
-    if (cursorQueryKey !== this._lastCursorQueryKey) {
+    const queryChanged = cursorQueryKey !== this._lastCursorQueryKey;
+    if (queryChanged) {
       this._lastCursorQueryKey = cursorQueryKey;
       this.cursorStack = new Map([[0, null]]);
       this.nextCursor = null;
@@ -1356,6 +1357,19 @@ export class LibraryView {
         }
       } else {
         this.focusedPath = null;
+      }
+      if (queryChanged || this.filters.offset <= 0) {
+        const scrollEl = this._virtualGrid?.scrollEl || this._resolveVirtualScrollContainer();
+        if (scrollEl && typeof scrollEl.scrollTop === "number") {
+          scrollEl.scrollTop = 0;
+        }
+        if (this.el.grid && this.el.grid !== scrollEl) {
+          this.el.grid.scrollTop = 0;
+        }
+        if (this._virtualGrid) {
+          this._virtualGrid.startIdx = 0;
+          this._virtualGrid.endIdx = 0;
+        }
       }
       this.renderGrid();
       this.renderStatusBar();
@@ -1587,6 +1601,8 @@ export class LibraryView {
     if (!selected.length) return;
     const paths = this._expandPathsWithPairs(selected);
     const isWinner = kind === "winner";
+    const prevWinners = [...this.winnerPaths];
+    const prevLosers = [...this.loserPaths];
     for (const p of paths) {
       if (isWinner) {
         this.winnerPaths.add(p);
@@ -1603,7 +1619,12 @@ export class LibraryView {
     this.apiFetch("/api/survey/marks", {
       method: "PUT",
       body: { winners: [...this.winnerPaths], losers: [...this.loserPaths] },
-    }).catch(() => {});
+    }).catch((err) => {
+      this.setSurveyMarks(prevWinners, prevLosers);
+      this.renderStatusBar();
+      this._updateToolbarButtons();
+      this.showToast(`Failed to save culling marks: ${err?.message || "request failed"}`, "error");
+    });
     if (!this.patchCardsInPlace(selected) && !this._hasPendingGridChunks()) {
       this.renderGrid();
     }
@@ -1619,9 +1640,11 @@ export class LibraryView {
   }
 
   async batchRateSelected(rating) {
+    if (this._batchRatingBusy) return;
     const paths = [...this.selectedPaths];
     if (!paths.length) return;
     const val = Math.max(0, Math.min(5, Math.round(Number(rating) || 0)));
+    this._batchRatingBusy = true;
     try {
       await this.apiFetch("/api/xmp/metadata", {
         method: "POST",
@@ -1640,6 +1663,8 @@ export class LibraryView {
       );
     } catch (err) {
       this.showToast(`Batch XMP rating failed: ${err.message}`, "error");
+    } finally {
+      this._batchRatingBusy = false;
     }
   }
 
@@ -1705,6 +1730,8 @@ export class LibraryView {
     if (!selected.length) return;
     const paths = this._expandPathsWithPairs(selected);
     const isWinner = kind === "winner";
+    const prevWinners = [...this.winnerPaths];
+    const prevLosers = [...this.loserPaths];
     for (const p of paths) {
       if (isWinner) {
         this.winnerPaths.add(p);
@@ -1721,7 +1748,12 @@ export class LibraryView {
     this.apiFetch("/api/survey/marks", {
       method: "PUT",
       body: { winners: [...this.winnerPaths], losers: [...this.loserPaths] },
-    }).catch(() => {});
+    }).catch((err) => {
+      this.setSurveyMarks(prevWinners, prevLosers);
+      this.renderStatusBar();
+      this._updateToolbarButtons();
+      this.showToast(`Failed to save culling marks: ${err?.message || "request failed"}`, "error");
+    });
     if (!this.patchCardsInPlace(selected) && !this._hasPendingGridChunks()) {
       this.renderGrid();
     }
@@ -1737,9 +1769,11 @@ export class LibraryView {
   }
 
   async batchRateSelected(rating) {
+    if (this._batchRatingBusy) return;
     const paths = [...this.selectedPaths];
     if (!paths.length) return;
     const val = Math.max(0, Math.min(5, Math.round(Number(rating) || 0)));
+    this._batchRatingBusy = true;
     try {
       await this.apiFetch("/api/xmp/metadata", {
         method: "POST",
@@ -1758,6 +1792,8 @@ export class LibraryView {
       );
     } catch (err) {
       this.showToast(`Batch XMP rating failed: ${err.message}`, "error");
+    } finally {
+      this._batchRatingBusy = false;
     }
   }
 
@@ -3018,6 +3054,9 @@ export class LibraryView {
 
   async quickUpdateXmp(path, patch = {}) {
     if (!path) return;
+    if (!this._inFlightXmpPaths) this._inFlightXmpPaths = new Set();
+    if (this._inFlightXmpPaths.has(path)) return;
+    this._inFlightXmpPaths.add(path);
     try {
       await this.apiFetch("/api/xmp/metadata", {
         method: "POST",
@@ -3045,6 +3084,8 @@ export class LibraryView {
       }
     } catch (err) {
       this.showToast(`Quick XMP update failed: ${err.message}`, "error");
+    } finally {
+      this._inFlightXmpPaths.delete(path);
     }
   }
 
@@ -4377,10 +4418,18 @@ export class LibraryView {
       winnerPaths: newWinners,
       knockedOutPaths: newLosers,
     });
+    const prevSnap = this._lastStackCullSnapshot;
     this.apiFetch("/api/survey/marks", {
       method: "PUT",
       body: { winners: [...this.winnerPaths], losers: [...this.loserPaths] },
-    }).catch(() => {});
+    }).catch((err) => {
+      if (prevSnap) {
+        this.setSurveyMarks(prevSnap.winners, prevSnap.losers);
+      }
+      this.renderStatusBar();
+      this._syncStackBarUi();
+      this.showToast(`Auto-cull save failed: ${err?.message || "request failed"}`, "error");
+    });
 
     if (!this.patchCardsInPlace(affected) && !this._hasPendingGridChunks()) {
       this.renderGrid();

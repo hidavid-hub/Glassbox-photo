@@ -94,8 +94,30 @@ jobs:
           tests/test_v9141_step2_raw_jpeg_pairing.py
           tests/test_v9142_step3_offline_thumb_cache.py
           tests/test_v9143_step4_card_ingest.py
+          tests/test_v9144_step5_windowing_and_linux.py
+          tests/test_v9145_cross_platform_hardening.py
+          tests/test_v9146_sqlite_concurrency_and_recovery.py
+          tests/test_v9147_raw_exif_xmp_edge_cases.py
+          tests/test_v9148_memory_and_shutdown_hygiene.py
+          tests/test_v9149_ui_state_sync_and_contrast.py
+          tests/test_v91411_xmp_atomic_lock_retry.py
+          tests/test_v91412_darktable_lr_xmp_interop.py
+          tests/test_v91413_xmp_encoding_and_sanitization.py
+          tests/test_v91414_xmp_concurrency_and_corrupt_backup.py
+          tests/test_v91415_xmp_live_drift_sync.py
+          tests/test_v91416_offline_usb_nas_longpath_resilience.py
+          tests/test_v91417_background_job_stability.py
+          tests/test_v91418_api_error_hygiene.py
+          tests/test_v91419_sse_stability_and_reconnect.py
+          tests/test_v91420_keyboard_and_focus_stability.py
+          tests/test_v91421_layout_overflow_stability.py
+          tests/test_v91422_ui_rollback_and_doubleclick_guard.py
+          tests/test_v91423_mobile_couch_culling_stability.py
+          tests/test_v91424_packaging_and_manifest_guard.py
           tests/test_v9131_perf_engine.py
           tests/test_v9132_cache_and_ui_perf.py
           tests/test_v9133_catalog_bridge_pro.py
           tests/test_v9134_mobile_companion_v2.py
+          tests/test_v9135_culling_ux_and_build_prep.py
+          tests/test_js_integrity.py
           -q

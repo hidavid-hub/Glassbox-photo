@@ -52,7 +52,15 @@ def resolve_drive_key(path: str) -> str:
     if len(raw) >= 2 and raw[1] == ":" and raw[0].isalpha():
         return f"{raw[0].upper()}:"
 
-    # POSIX path
+    # POSIX path — distinguish external mount points (/media/<user>/<vol>, /run/media/<user>/<vol>, /mnt/<vol>, /Volumes/<vol>)
+    posix_norm = raw.replace("\\", "/")
+    parts = [p for p in posix_norm.split("/") if p]
+    if len(parts) >= 3 and parts[0] == "media":
+        return f"mount:/media/{parts[1]}/{parts[2]}"
+    if len(parts) >= 4 and parts[0] == "run" and parts[1] == "media":
+        return f"mount:/run/media/{parts[2]}/{parts[3]}"
+    if len(parts) >= 2 and parts[0] in ("mnt", "Volumes"):
+        return f"mount:/{parts[0]}/{parts[1]}"
     return "/"
 
 
@@ -88,14 +96,36 @@ def get_windows_volume_serial(path: str) -> str:
     return ""
 
 
+def get_posix_device_id(path: str) -> str:
+    """Returns a stable hex POSIX `st_dev` identifier for an online path, else ''."""
+    if os.name == "nt":
+        return ""
+    raw = str(path or "").strip()
+    if not raw:
+        return ""
+    try:
+        st = os.stat(raw)
+        if st.st_dev:
+            return f"{int(st.st_dev):x}"
+    except OSError:
+        pass
+    return ""
+
+
 def resolve_physical_drive_id(path: str, volume_serial: str = "") -> str:
-    """Resolves a stable physical storage identifier (`vol:`, `unc:`, or `drive:`)."""
+    """Resolves a stable physical storage identifier (`vol:`, `unc:`, `dev:`, `mount:`, or `drive:`)."""
     clean_serial = str(volume_serial or "").strip()
     if clean_serial:
         return f"vol:{clean_serial.upper()}"
     drive_key = resolve_drive_key(path)
     if drive_key.startswith("\\\\"):
         return f"unc:{drive_key.lower()}"
+    if os.name != "nt":
+        dev_id = get_posix_device_id(path)
+        if dev_id:
+            return f"dev:{dev_id}"
+    if drive_key.startswith("mount:"):
+        return drive_key.lower()
     return f"drive:{drive_key.upper()}"
 
 

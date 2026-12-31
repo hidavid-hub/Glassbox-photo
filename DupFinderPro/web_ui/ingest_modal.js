@@ -45,6 +45,7 @@ export function createCardIngestController(options = {}) {
   let pollTimer = null;
   let lastResult = null;
   let detectedDrives = [];
+  let previousFocus = null;
 
   function isOpen() {
     return Boolean(modal && !modal.classList.contains("hidden"));
@@ -397,6 +398,10 @@ export function createCardIngestController(options = {}) {
 
   function open(defaultDestRoot = "") {
     if (!modal) return;
+    previousFocus =
+      document.activeElement && document.activeElement !== document.body
+        ? document.activeElement
+        : null;
     if (inputDest && !cleanPath(inputDest.value) && defaultDestRoot) {
       inputDest.value = String(defaultDestRoot);
     }
@@ -426,6 +431,15 @@ export function createCardIngestController(options = {}) {
     }
     stopPolling();
     modal.classList.add("hidden");
+    const prev = previousFocus;
+    previousFocus = null;
+    if (prev && typeof prev.focus === "function" && document.contains(prev)) {
+      try {
+        prev.focus({ preventScroll: true });
+      } catch {
+        prev.focus();
+      }
+    }
   }
 
   function bindEvents() {
@@ -474,6 +488,7 @@ export function createCardIngestController(options = {}) {
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape" && isOpen() && !running) {
         e.preventDefault();
+        e.stopPropagation();
         close();
       }
     });

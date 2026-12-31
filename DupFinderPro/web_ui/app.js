@@ -3070,6 +3070,9 @@ async function handleExternalReverseImage(rawPath) {
 // SSE Stream & Status Hydration
 // ============================================================================
 let eventSource = null;
+let sseReconnectTimer = null;
+let sseReconnectDelayMs = 1500;
+let sseLifecycleBound = false;
 let _mobileUploadRefreshTimer = null;
 
 function _normDesktopPathKey(p) {
@@ -3284,9 +3287,44 @@ function _handleMobileActivityEvent(msg) {
   }
 }
 
+function scheduleSSEReconnect() {
+  if (sseReconnectTimer !== null) return;
+  const delay = sseReconnectDelayMs;
+  sseReconnectDelayMs = Math.min(15000, Math.round(sseReconnectDelayMs * 1.8));
+  sseReconnectTimer = window.setTimeout(() => {
+    sseReconnectTimer = null;
+    if (!eventSource || eventSource.readyState === EventSource.CLOSED) {
+      connectSSE();
+    }
+  }, delay);
+}
+
+function bindSSELifecycleListeners() {
+  if (sseLifecycleBound) return;
+  sseLifecycleBound = true;
+  const recover = () => {
+    if (document.visibilityState === "hidden") return;
+    if (!eventSource || eventSource.readyState === EventSource.CLOSED) {
+      sseReconnectDelayMs = 1500;
+      connectSSE();
+      fetchStatus();
+    }
+  };
+  document.addEventListener("visibilitychange", recover);
+  window.addEventListener("online", recover);
+}
+
 function connectSSE() {
+  bindSSELifecycleListeners();
+  if (sseReconnectTimer !== null) {
+    window.clearTimeout(sseReconnectTimer);
+    sseReconnectTimer = null;
+  }
   if (eventSource) eventSource.close();
   eventSource = new EventSource("/api/scan/events");
+  eventSource.addEventListener("open", () => {
+    sseReconnectDelayMs = 1500;
+  });
 
   eventSource.onmessage = async (ev) => {
     try {
@@ -3390,7 +3428,9 @@ function connectSSE() {
   };
 
   eventSource.addEventListener("error", () => {
-    // EventSource auto-reconnects; keep quiet unless persistent
+    if (eventSource && eventSource.readyState === EventSource.CLOSED) {
+      scheduleSSEReconnect();
+    }
   });
 }
 

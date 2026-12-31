@@ -43,6 +43,7 @@ from config import (
     SUPPORTED_IMAGE_EXTENSIONS,
     SUPPORTED_VIDEO_EXTENSIONS,
 )
+from utils.helpers import open_path_in_os
 from web_api.schemas import (
     CatalogConnectRequest,
     CatalogExportActionsRequest,
@@ -406,17 +407,10 @@ def build_catalog_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
                 )
 
         norm = os.path.normpath(target_dir)
-        try:
-            if os.name == "nt":
-                subprocess.Popen(["explorer", norm])
-            elif sys.platform == "darwin":
-                subprocess.Popen(["open", norm])
-            else:
-                subprocess.Popen(["xdg-open", norm])
-            return {"ok": True, "provider": adapter.provider, "plugin_dir": norm}
-        except Exception as e:
-            logger.error("Failed to open %s plugin folder %s: %s", adapter.provider, norm, e)
-            raise HTTPException(status_code=500, detail=f"Could not open plugin folder: {e}")
+        if not open_path_in_os(norm):
+            logger.error("Failed to open %s plugin folder %s", adapter.provider, norm)
+            raise HTTPException(status_code=500, detail="Could not open plugin folder")
+        return {"ok": True, "provider": adapter.provider, "plugin_dir": norm}
 
     @router.post("/api/catalog/refresh")
     def catalog_refresh(

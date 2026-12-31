@@ -1,7 +1,109 @@
 ================================================================================
 GLASSBOX PHOTO — RELEASE NOTES
-Version: 9.14.4
-Date:    2026-12-24
+Version: 9.14.25
+Date:    2026-12-31
+================================================================================
+
+v9.14.25 — XMP, BACKEND, UI/UX & COUCH-CULLING STABILITY MILESTONE (v9.14.11 -> v9.14.25)
+--------------------------------------------------------------------------------
+Focused 15-step stability, XMP interoperability, backend resilience, and UI/UX
+polish milestone:
+
+1. XMP Sidecar Hardening & darktable / Lightroom Interop (`v9.14.11` – `v9.14.15` —
+   `backend/xmp_writer.py`, `backend/library_sync.py`):
+   - Hardened atomic XMP writes with `flush()` + `os.fsync()`, exponential
+     backoff retry on transient Windows/OS sharing locks (darktable, Lightroom,
+     Defender), and `cleanup_stale_xmp_temps()`.
+   - Added bidirectional `darktable:colorlabels` (`0..4`) <-> `xmp:Label` sync
+     and preserved `xmp:Rating="-1"` (Reject) without touching `darktable:history`
+     or `crs:` develop edits.
+   - Added UTF-16/UTF-8 BOM & CRLF normalization (closing UTF-16 XXE bypasses),
+     illegal XML 1.0 control-char sanitization, and case-insensitive hierarchical
+     tag deduplication (`Ort|Deutschland|Alpen`).
+   - Added re-entrant per-path XMP write locks, automatic `<file>.xmp.bak.<ts>`
+     backup before rebuilding corrupt XML, and `find_all_existing_xmp_sidecars()`.
+   - Tightened `LibrarySyncWorker` external XMP create/edit/delete live-drift
+     detection (`1e-6` mtime tolerance, video XMP support, `xmp_refreshed` count).
+
+2. Backend, I/O, Job & SSE Resilience (`v9.14.16` – `v9.14.19` —
+   `utils/helpers.py`, `backend/library_sync.py`, `web_api/server.py`,
+   `web_api/routers/library.py`, `web_api/routers/workflow_tools.py`, `web_ui/app.js`):
+   - Added mid-sync USB/NAS disconnect protection (marks root offline and skips
+     pruning instead of removing indexed rows) and `strip_win_long_path()` for
+     both local `\\?\C:\...` and SMB/NAS `\\?\UNC\...` paths.
+   - Added central `get_active_write_jobs()` coordinator returning `409 Conflict`
+     on overlapping heavy write jobs (`Library Sync`, `SD-Card Ingest`, `3-2-1 Backup`).
+   - Added clean JSON `500` error handling (zero stacktrace leaks, security
+     headers preserved) and `403` rejection for NUL-byte paths.
+   - Capped SSE subscriber pool (`64`) with clean eviction and added frontend
+     `EventSource` exponential-backoff reconnect on `visibilitychange` / `online`.
+
+3. Desktop & Mobile Couch-Culling UI/UX Stability (`v9.14.20` – `v9.14.24` —
+   `web_ui/xmp_editor.js`, `web_ui/ingest_modal.js`, `web_ui/review.js`,
+   `web_ui/library.js`, `web_ui/styles_library.css`, `web_ui/mobile.js`,
+   `web_ui/mobile.css`, `tests/test_v91424_packaging_and_manifest_guard.py`):
+   - Restored focus after closing XMP Editor / SD-Card Ingest modals and ensured
+     `Escape` dismisses open context menus before closing Photo Review.
+   - Hardened Library grid/card CSS (`min-width: 0`, `overflow-x: hidden`,
+     `overscroll-behavior: contain`, `scrollbar-gutter: stable`).
+   - Added optimistic survey-mark rollback on API error and double-click guards
+     on quick/batch XMP rating & color-label actions.
+   - Upgraded Mobile/Tablet Couch-Culling with `IntersectionObserver` infinite
+     scroll, Loupe end-of-page auto-fetch, bounded 3-slot preload ring (`n+1`,
+     `n+2`, `n-1`), Loupe-close grid scroll-sync, overscroll containment, and
+     wake/Wi-Fi reconnect checks.
+   - Added automated PyInstaller `BACKEND_HIDDEN_IMPORTS` & `EXPECTED_WEB_UI_FILES`
+     parity guard tests.
+
+================================================================================
+
+v9.14.10 — STABILITY & QUALITY MILESTONE (v9.14.5 -> v9.14.10)
+--------------------------------------------------------------------------------
+Focused stability, crash-recovery, cross-platform hygiene, and UI polish release:
+
+1. Cross-Platform Path & OS Action Hardening (`v9.14.5` —
+   `web_api/server.py`, `web_api/routers/catalog.py`, `backend/backup_auditor.py`,
+   `.github/workflows/ci.yml`):
+   - Unified all OS open/reveal endpoints (`/api/actions/open`, Lightroom and
+     darktable plugin folder launchers) onto `open_path_in_os` and
+     `reveal_path_in_file_manager` from `utils/helpers.py`.
+   - Upgraded 3-2-1 Backup Auditor (`resolve_drive_key` & `resolve_physical_drive_id`)
+     to recognize POSIX external mounts (`/media/<user>/<vol>`, `/run/media/...`,
+     `/mnt/<vol>`, `/Volumes/<vol>`) and `st_dev` device IDs on Linux/macOS.
+
+2. SQLite WAL Concurrency & Crash-Recovery Hardening (`v9.14.6` —
+   `backend/library_store.py`, `backend/face_identity.py`, `backend/hashing_utils.py`):
+   - Standardized `timeout=10.0`, `PRAGMA busy_timeout=10000`, `PRAGMA synchronous=NORMAL`,
+     and `PRAGMA wal_autocheckpoint=1000` across `LibraryStore`, `PeopleStore`, and
+     `HashCache`, plus a safe `checkpoint_wal()` helper on all three stores.
+   - Added startup `PRAGMA quick_check` + automatic corrupt-DB quarantine
+     (`*.corrupt.<timestamp>`) and clean schema rebuild in `LibraryStore` and
+     `PeopleStore` (closing handles before rename to avoid Windows `WinError 32` locks).
+
+3. RAW, EXIF, XMP & `RAW+JPEG` Edge-Case Polish (`v9.14.7` —
+   `backend/raw_jpeg_pairing.py`, `web_api/routers/workflow_tools.py`):
+   - Preserved exact on-disk extension casing (`.JPG` / `.ARW`) during paired
+     RAW+JPEG discovery and Batch Rename on Windows/macOS so darktable
+     (`.ARW.xmp`, `_01.ARW.xmp`, `.JPG.xmp`) and Adobe (`.xmp`) sidecars stay
+     in sync through rename and full Undo.
+   - Added symmetric JPEG-first paired Batch Rename support and malformed
+     RAW/EXIF/XMP/XXE fuzz tests.
+
+4. Memory Bounds & Clean Lifespan Shutdown (`v9.14.8` —
+   `web_api/server.py`, `web_api/routers/workflow_tools.py`):
+   - Made `AppContext.shutdown()` idempotent, wired `_backup_sync_cancel` and
+     `_ingest_cancel` into shutdown, flushed catalog preview + RAM caches, and
+     added `checkpoint_wal("PASSIVE")` across SQLite stores before process exit.
+
+5. UI State-Sync, Modal Precedence & Contrast Polish (`v9.14.9` —
+   `web_ui/library.js`, `web_ui/styles_library.css`):
+   - Reset virtualized scroll position (`scrollTop = 0`) and window bounds on
+     filter/query changes in `queryItems()`.
+   - Updated `_onKeyDown()` so `Escape` dismisses open context menus and modals
+     before clearing multi-selection.
+   - Upgraded `.grid-card-pill.lib-pill-pair` to a high-contrast opaque badge in
+     both Dark and Light themes so `RAW+JPG` stays crisp over any photo.
+
 ================================================================================
 
 v9.14.4 — PERSISTENT UNSTACK & PEOPLE RE-MATCH, TRUE RAW+JPEG PAIRING, OFFLINE USB THUMBNAIL CACHE, READ-ONLY SD-CARD INGEST, DOM WINDOWING & LINUX READINESS

@@ -103,4 +103,4 @@ def test_v9144_dom_windowing_ci_and_docs_contracts():
         app_root / "requirements.txt",
     ):
         txt = doc_path.read_text(encoding="utf-8")
-        assert "9.14.4" in txt, f"{doc_path.name} missing 9.14.4 reference"
+        assert ("9.14.4" in txt) or (APP_VERSION in txt), f"{doc_path.name} missing version reference"

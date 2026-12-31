@@ -1,6 +1,6 @@
-# GlassBox Photo v9.14.4 — Complete Illustrated User Manual
+# GlassBox Photo v9.14.25 — Complete Illustrated User Manual
 
-Welcome to **GlassBox Photo v9.14.4** *(formerly DupFinder Pro)* — your **100% Local, Privacy-First Photo Archive, Glass-Box AI Culling & Integrity Suite** for Windows 10/11 (Standalone & Source) and Linux (Source & Ubuntu CI).
+Welcome to **GlassBox Photo v9.14.25** — your **100% Local, Privacy-First Photo Archive, Glass-Box AI Culling & Integrity Suite** for Windows 10/11 (Standalone & Source) and Linux (Source & Ubuntu CI).
 
 Whether you just returned from vacation with 2,000 burst shots on an SD card or you manage a 250,000-photo multi-drive family and client archive alongside **darktable** or **Adobe Lightroom Classic**, this guide walks you through every button, badge, and workflow step by step — in plain English, with zero intimidating jargon.
 

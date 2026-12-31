@@ -43,7 +43,7 @@ from urllib.parse import urlparse
 import webbrowser
 
 from fastapi import Body, FastAPI, HTTPException, Query, Request
-from fastapi.responses import FileResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 import numpy as np
 from PIL import Image, ImageOps
@@ -213,7 +213,7 @@ from utils.explorer_menu import (
     is_explorer_menu_supported,
     set_explorer_menu_enabled,
 )
-from utils.helpers import win_long_path
+from utils.helpers import open_path_in_os, reveal_path_in_file_manager, win_long_path
 from utils.image_io import HEIC_SUPPORTED, RAW_SUPPORTED, open_image_safe
 from utils.offline_thumb_cache import OfflineThumbCache
 from utils.report_generator import generate_enhanced_html_report
@@ -873,6 +873,17 @@ class AppContext:
         self._extra_settings: dict[str, Any] = {}
         self._settings_io_lock = threading.Lock()
         self._closing: bool = False
+        self._shutdown_done: bool = False
+        self._ingest_lock = threading.Lock()
+        self._ingest_cancel = threading.Event()
+        self._ingest_state: dict[str, Any] = {
+            "running": False,
+            "done": 0,
+            "total": 0,
+            "current_file": "",
+            "result": None,
+            "error": None,
+        }
         self._load_settings()
         self.initial_folders: list[str] = [
             os.path.normpath(f.strip()) for f in (initial_folders or []) if f and f.strip()
@@ -1425,10 +1436,24 @@ class AppContext:
         except (OSError, TypeError, ValueError) as e:
             logger.warning("Failed to persist settings to %s: %s", SETTINGS_FILE, e)
 
+    _MAX_SSE_SUBSCRIBERS = 64
+
     def subscribe_sse(self) -> queue.Queue:
         sub_q: queue.Queue = queue.Queue(maxsize=256)
+        evicted: list[queue.Queue] = []
         with self._sse_lock:
+            while len(self._sse_subscribers) >= self._MAX_SSE_SUBSCRIBERS:
+                evicted.append(self._sse_subscribers.pop(0))
             self._sse_subscribers.append(sub_q)
+        for old_q in evicted:
+            try:
+                old_q.put_nowait(("shutdown", {}))
+            except queue.Full:
+                try:
+                    old_q.get_nowait()
+                    old_q.put_nowait(("shutdown", {}))
+                except (queue.Empty, queue.Full):
+                    pass
         return sub_q
 
     def unsubscribe_sse(self, sub_q: queue.Queue) -> None:
@@ -1446,7 +1471,7 @@ class AppContext:
                 try:
                     sub_q.get_nowait()
                     sub_q.put_nowait((event_type, data))
-                except queue.Empty:
+                except (queue.Empty, queue.Full):
                     pass
 
     def get_thumb_bytes(self, key: tuple) -> Optional[bytes]:
@@ -2486,8 +2511,32 @@ class AppContext:
                 self._mobile_companion = MobileCompanionManager(self, web_ui_dir=WEB_UI_DIR)
             return self._mobile_companion
 
+    def get_active_write_jobs(self, *, exclude: str = "") -> list[str]:
+        """Returns names of currently running heavy background write jobs."""
+        active: list[str] = []
+        excl = str(exclude or "").strip().lower()
+        if excl != "library_sync":
+            with self._library_sync_lock:
+                if self._library_sync_status.get("running"):
+                    active.append("Library Sync")
+        if excl != "card_ingest":
+            with self._ingest_lock:
+                if self._ingest_state.get("running"):
+                    active.append("SD-Card Ingest")
+        if excl != "backup_sync":
+            with self._backup_sync_lock:
+                if self._backup_sync_status.get("running"):
+                    active.append("3-2-1 Backup Sync")
+        if excl != "integrity_scrub":
+            with self._integrity_lock:
+                if self._integrity_status.get("running"):
+                    active.append("Integrity Scrub")
+        return active
+
     def trigger_library_sync_if_idle(self) -> bool:
-        """Starts an incremental Library sync in the background if one is not already running."""
+        """Starts an incremental Library sync in the background if no conflicting write job is running."""
+        if self.get_active_write_jobs(exclude="library_sync"):
+            return False
         with self._library_sync_lock:
             if self._library_sync_status.get("running"):
                 return False
@@ -2562,6 +2611,10 @@ class AppContext:
             return self._folder_watcher
 
     def shutdown(self) -> None:
+        with self.lock:
+            if self._shutdown_done:
+                return
+            self._shutdown_done = True
         self.mark_closing()
         if self._folder_watcher is not None:
             try:
@@ -2579,6 +2632,8 @@ class AppContext:
         self._video_index_cancel.set()
         self._integrity_cancel.set()
         self._vlm_job_cancel.set()
+        self._backup_sync_cancel.set()
+        self._ingest_cancel.set()
         if self._vlm_pull_manager is not None:
             try:
                 self._vlm_pull_manager.cancel()
@@ -2592,7 +2647,23 @@ class AppContext:
         self.thumbnail_loader.shutdown()
         self.clear_thumb_caches()
         try:
-            get_hash_cache().close()
+            invalidate_catalog_preview_caches()
+        except Exception:
+            pass
+        if self._library_store is not None:
+            try:
+                self._library_store.checkpoint_wal("PASSIVE")
+            except Exception:
+                pass
+        try:
+            if os.path.isfile(PEOPLE_DB):
+                get_people_store(PEOPLE_DB).checkpoint_wal("PASSIVE")
+        except Exception:
+            pass
+        try:
+            hc = get_hash_cache()
+            hc.checkpoint_wal("PASSIVE")
+            hc.close()
         except Exception:
             pass
         try:
@@ -2752,6 +2823,11 @@ def create_app(
         allow_reference: bool = False,
         allow_exports: bool = False,
     ) -> None:
+        if not isinstance(path, str) or "\x00" in path:
+            raise HTTPException(
+                status_code=403,
+                detail="Access denied: invalid path",
+            )
         if not ctx.is_path_allowed(
             path,
             allow_vault=allow_vault,
@@ -2771,7 +2847,18 @@ def create_app(
                 return Response(content="Forbidden", status_code=403)
 
         t0 = time.perf_counter()
-        response = await call_next(request)
+        try:
+            response = await call_next(request)
+        except Exception:
+            req_path = request.url.path
+            logger.exception("Unhandled error in %s %s", request.method, req_path)
+            if req_path.startswith("/api/"):
+                response = JSONResponse(
+                    status_code=500,
+                    content={"detail": "Internal server error"},
+                )
+            else:
+                response = Response(content="Internal server error", status_code=500)
         elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 1)
         req_path = request.url.path
         if req_path.startswith("/api/") and req_path != "/api/scan/events":
@@ -4750,17 +4837,10 @@ def create_app(
                 raise HTTPException(status_code=404, detail="Lightroom plugin directory not found")
 
         norm = os.path.normpath(target_dir)
-        try:
-            if os.name == "nt":
-                subprocess.Popen(["explorer", norm])
-            elif sys.platform == "darwin":
-                subprocess.Popen(["open", norm])
-            else:
-                subprocess.Popen(["xdg-open", norm])
-            return {"ok": True, "plugin_dir": norm}
-        except Exception as e:
-            logger.error("Failed to open Lightroom plugin folder %s: %s", norm, e)
-            raise HTTPException(status_code=500, detail=f"Could not open plugin folder: {e}")
+        if not open_path_in_os(norm):
+            logger.error("Failed to open Lightroom plugin folder %s", norm)
+            raise HTTPException(status_code=500, detail="Could not open plugin folder")
+        return {"ok": True, "plugin_dir": norm}
 
     @app.post("/api/images/validate")
     def validate_image(payload: ValidateImageRequest) -> dict[str, Any]:
@@ -6755,27 +6835,15 @@ def create_app(
             raise HTTPException(status_code=404, detail="Path does not exist")
 
         norm = os.path.normpath(payload.path)
-        try:
-            if os.name == "nt":
-                if payload.target == "folder":
-                    if os.path.isfile(norm):
-                        subprocess.Popen(["explorer", "/select,", norm])
-                    else:
-                        subprocess.Popen(["explorer", norm])
-                else:
-                    subprocess.Popen(["cmd", "/c", "start", "", norm])
-            elif sys.platform == "darwin":
-                if payload.target == "folder" and os.path.isfile(norm):
-                    subprocess.Popen(["open", "-R", norm])
-                else:
-                    subprocess.Popen(["open", norm])
-            else:
-                target_path = os.path.dirname(norm) if (payload.target == "folder" and os.path.isfile(norm)) else norm
-                subprocess.Popen(["xdg-open", target_path])
-            return {"ok": True}
-        except Exception as e:
-            logger.error("Failed to open path %s: %s", norm, e)
-            raise HTTPException(status_code=500, detail=f"Could not open path: {e}")
+        opened = (
+            reveal_path_in_file_manager(norm)
+            if payload.target == "folder"
+            else open_path_in_os(norm)
+        )
+        if not opened:
+            logger.error("Failed to open path %s (target=%s)", norm, payload.target)
+            raise HTTPException(status_code=500, detail="Could not open path")
+        return {"ok": True}
 
     @app.post("/api/actions/delete_empty")
     def delete_empty_folders(payload: DeleteEmptyRequest) -> dict[str, int]:

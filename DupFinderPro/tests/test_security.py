@@ -119,10 +119,10 @@ class TestSecurityPathScoping:
         assert client.get("/api/thumbnail", params={"path": str(allowed_img), "size": 64}).status_code == 200
         assert client.get("/api/image", params={"path": str(allowed_img), "max_dim": 200}).status_code == 200
         assert client.get("/api/exif", params={"path": str(allowed_img)}).status_code == 200
-        with patch("web_api.server.subprocess.Popen") as mock_popen:
+        with patch("web_api.server.open_path_in_os") as mock_open:
             r_open = client.post("/api/actions/open", json={"path": str(allowed_img), "target": "file"})
             assert r_open.status_code == 200
-            assert mock_popen.called
+            assert mock_open.called
 
     def test_protected_folder_blocks_delete_and_hardlink_with_403(self, security_client):
         client, tmp_path = security_client

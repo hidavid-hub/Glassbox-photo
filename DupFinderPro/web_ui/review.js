@@ -1084,7 +1084,9 @@ export class ReviewOverlay {
     }
     const isSingle = this._isSingleImageMode();
     if (key === "Escape") {
-      const ctxMenu = document.getElementById("context-menu");
+      const ctxMenu =
+        document.querySelector(".context-menu:not(.hidden)") ||
+        document.getElementById("context-menu");
       if (ctxMenu && !ctxMenu.classList.contains("hidden")) {
         e.preventDefault();
         e.stopPropagation();

@@ -363,15 +363,47 @@ class LibraryStore:
 
     def _connect(self) -> sqlite3.Connection:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        conn = sqlite3.connect(str(self.db_path), timeout=3.0)
-        conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA foreign_keys=ON")
+        conn = sqlite3.connect(str(self.db_path), timeout=10.0)
+        try:
+            conn.row_factory = sqlite3.Row
+            conn.execute("PRAGMA foreign_keys=ON")
+            conn.execute("PRAGMA busy_timeout=10000")
+            conn.execute("PRAGMA synchronous=NORMAL")
+        except Exception:
+            try:
+                conn.close()
+            except sqlite3.Error:
+                pass
+            raise
         return conn
 
-    def _init_db(self) -> None:
-        with self._lock, self._connect() as conn:
-            conn.execute("PRAGMA journal_mode=WAL")
-            conn.executescript(
+    def _quarantine_corrupt_db(self) -> None:
+        db_str = str(self.db_path)
+        if not db_str or db_str == ":memory:":
+            return
+        ts = int(time.time())
+        corrupt_path = f"{db_str}.corrupt.{ts}"
+        try:
+            if os.path.isfile(db_str):
+                os.replace(db_str, corrupt_path)
+                logger.warning(
+                    "Corrupt library DB moved to %s; initializing fresh library index.",
+                    corrupt_path,
+                )
+        except OSError as move_err:
+            logger.warning("Failed to rename corrupt library DB %s: %s", db_str, move_err)
+        for suffix in ("-wal", "-shm"):
+            sidecar = f"{db_str}{suffix}"
+            try:
+                if os.path.isfile(sidecar):
+                    os.remove(sidecar)
+            except OSError:
+                pass
+
+    def _init_schema(self, conn: sqlite3.Connection) -> None:
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA wal_autocheckpoint=1000")
+        conn.executescript(
                 """
                 CREATE TABLE IF NOT EXISTS library_roots (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -479,70 +511,127 @@ class LibraryStore:
                     created_at REAL NOT NULL
                 );
                 """
-            )
-            # Safe schema migration for existing library.db instances created before v9.2.0 / v9.4.0 / v9.5.0
-            cols = {str(r["name"]) for r in conn.execute("PRAGMA table_info(media_items)").fetchall()}
-            if "ocr_text" not in cols:
-                conn.execute("ALTER TABLE media_items ADD COLUMN ocr_text TEXT NOT NULL DEFAULT ''")
-            if "xmp_rating" not in cols:
-                conn.execute("ALTER TABLE media_items ADD COLUMN xmp_rating INTEGER")
-            if "xmp_label" not in cols:
-                conn.execute("ALTER TABLE media_items ADD COLUMN xmp_label TEXT NOT NULL DEFAULT ''")
-            if "xmp_title" not in cols:
-                conn.execute("ALTER TABLE media_items ADD COLUMN xmp_title TEXT NOT NULL DEFAULT ''")
-            if "xmp_description" not in cols:
-                conn.execute("ALTER TABLE media_items ADD COLUMN xmp_description TEXT NOT NULL DEFAULT ''")
-            if "aesthetic_score" not in cols:
-                conn.execute("ALTER TABLE media_items ADD COLUMN aesthetic_score REAL")
-            # v9.6.0 Integrity Scrubbing & Bit-Rot Watch columns
-            if "last_scrubbed_at" not in cols:
-                conn.execute("ALTER TABLE media_items ADD COLUMN last_scrubbed_at REAL")
-            if "integrity_status" not in cols:
-                conn.execute("ALTER TABLE media_items ADD COLUMN integrity_status TEXT NOT NULL DEFAULT ''")
-            if "xxhash" not in cols:
-                conn.execute("ALTER TABLE media_items ADD COLUMN xxhash TEXT NOT NULL DEFAULT ''")
-            if "xxhash_size" not in cols:
-                conn.execute("ALTER TABLE media_items ADD COLUMN xxhash_size INTEGER")
-            if "xxhash_mtime_ns" not in cols:
-                conn.execute("ALTER TABLE media_items ADD COLUMN xxhash_mtime_ns INTEGER")
-            if "taste_score" not in cols:
-                conn.execute("ALTER TABLE media_items ADD COLUMN taste_score REAL")
-            if "exposure_time_sec" not in cols:
-                conn.execute("ALTER TABLE media_items ADD COLUMN exposure_time_sec REAL")
-            if "has_develop_edits" not in cols:
-                conn.execute("ALTER TABLE media_items ADD COLUMN has_develop_edits INTEGER NOT NULL DEFAULT 0")
-            if "xmp_mtime" not in cols:
-                conn.execute("ALTER TABLE media_items ADD COLUMN xmp_mtime REAL NOT NULL DEFAULT 0.0")
-            # Create indexes on migrated v9.5.0 / v9.6.0 columns after ALTER TABLE guarantees their existence
-            conn.execute(
-                "CREATE INDEX IF NOT EXISTS idx_media_rating_label ON media_items(xmp_rating, xmp_label)"
-            )
-            conn.execute(
-                "CREATE INDEX IF NOT EXISTS idx_media_aesthetic ON media_items(is_offline, aesthetic_score DESC, id DESC)"
-            )
-            conn.execute(
-                "CREATE INDEX IF NOT EXISTS idx_media_taste ON media_items(is_offline, taste_score DESC, id DESC)"
-            )
-            conn.execute(
-                "CREATE INDEX IF NOT EXISTS idx_media_offline_sort_ts ON media_items(is_offline, COALESCE(exif_ts, mtime) DESC, id DESC)"
-            )
-            conn.execute(
-                "CREATE INDEX IF NOT EXISTS idx_media_integrity ON media_items(is_offline, integrity_status, last_scrubbed_at)"
-            )
-            conn.execute(
-                "CREATE INDEX IF NOT EXISTS idx_media_xxhash ON media_items(xxhash) WHERE xxhash != ''"
-            )
-            conn.execute(
-                "CREATE INDEX IF NOT EXISTS idx_media_edited ON media_items(is_offline, has_develop_edits) WHERE has_develop_edits = 1"
-            )
-            root_cols = {str(r["name"]) for r in conn.execute("PRAGMA table_info(library_roots)").fetchall()}
-            if "volume_serial" not in root_cols:
-                conn.execute("ALTER TABLE library_roots ADD COLUMN volume_serial TEXT NOT NULL DEFAULT ''")
-            vf_cols = {str(r["name"]) for r in conn.execute("PRAGMA table_info(video_frames)").fetchall()}
-            if "model_id" not in vf_cols:
-                conn.execute("ALTER TABLE video_frames ADD COLUMN model_id TEXT NOT NULL DEFAULT 'clip-vit-b32'")
-            if "dim" not in vf_cols:
-                conn.execute("ALTER TABLE video_frames ADD COLUMN dim INTEGER NOT NULL DEFAULT 512")
+        )
+        # Safe schema migration for existing library.db instances created before v9.2.0 / v9.4.0 / v9.5.0
+        cols = {str(r["name"]) for r in conn.execute("PRAGMA table_info(media_items)").fetchall()}
+        if "ocr_text" not in cols:
+            conn.execute("ALTER TABLE media_items ADD COLUMN ocr_text TEXT NOT NULL DEFAULT ''")
+        if "xmp_rating" not in cols:
+            conn.execute("ALTER TABLE media_items ADD COLUMN xmp_rating INTEGER")
+        if "xmp_label" not in cols:
+            conn.execute("ALTER TABLE media_items ADD COLUMN xmp_label TEXT NOT NULL DEFAULT ''")
+        if "xmp_title" not in cols:
+            conn.execute("ALTER TABLE media_items ADD COLUMN xmp_title TEXT NOT NULL DEFAULT ''")
+        if "xmp_description" not in cols:
+            conn.execute("ALTER TABLE media_items ADD COLUMN xmp_description TEXT NOT NULL DEFAULT ''")
+        if "aesthetic_score" not in cols:
+            conn.execute("ALTER TABLE media_items ADD COLUMN aesthetic_score REAL")
+        # v9.6.0 Integrity Scrubbing & Bit-Rot Watch columns
+        if "last_scrubbed_at" not in cols:
+            conn.execute("ALTER TABLE media_items ADD COLUMN last_scrubbed_at REAL")
+        if "integrity_status" not in cols:
+            conn.execute("ALTER TABLE media_items ADD COLUMN integrity_status TEXT NOT NULL DEFAULT ''")
+        if "xxhash" not in cols:
+            conn.execute("ALTER TABLE media_items ADD COLUMN xxhash TEXT NOT NULL DEFAULT ''")
+        if "xxhash_size" not in cols:
+            conn.execute("ALTER TABLE media_items ADD COLUMN xxhash_size INTEGER")
+        if "xxhash_mtime_ns" not in cols:
+            conn.execute("ALTER TABLE media_items ADD COLUMN xxhash_mtime_ns INTEGER")
+        if "taste_score" not in cols:
+            conn.execute("ALTER TABLE media_items ADD COLUMN taste_score REAL")
+        if "exposure_time_sec" not in cols:
+            conn.execute("ALTER TABLE media_items ADD COLUMN exposure_time_sec REAL")
+        if "has_develop_edits" not in cols:
+            conn.execute("ALTER TABLE media_items ADD COLUMN has_develop_edits INTEGER NOT NULL DEFAULT 0")
+        if "xmp_mtime" not in cols:
+            conn.execute("ALTER TABLE media_items ADD COLUMN xmp_mtime REAL NOT NULL DEFAULT 0.0")
+        # Create indexes on migrated v9.5.0 / v9.6.0 columns after ALTER TABLE guarantees their existence
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_media_rating_label ON media_items(xmp_rating, xmp_label)"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_media_aesthetic ON media_items(is_offline, aesthetic_score DESC, id DESC)"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_media_taste ON media_items(is_offline, taste_score DESC, id DESC)"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_media_offline_sort_ts ON media_items(is_offline, COALESCE(exif_ts, mtime) DESC, id DESC)"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_media_integrity ON media_items(is_offline, integrity_status, last_scrubbed_at)"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_media_xxhash ON media_items(xxhash) WHERE xxhash != ''"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_media_edited ON media_items(is_offline, has_develop_edits) WHERE has_develop_edits = 1"
+        )
+        root_cols = {str(r["name"]) for r in conn.execute("PRAGMA table_info(library_roots)").fetchall()}
+        if "volume_serial" not in root_cols:
+            conn.execute("ALTER TABLE library_roots ADD COLUMN volume_serial TEXT NOT NULL DEFAULT ''")
+        vf_cols = {str(r["name"]) for r in conn.execute("PRAGMA table_info(video_frames)").fetchall()}
+        if "model_id" not in vf_cols:
+            conn.execute("ALTER TABLE video_frames ADD COLUMN model_id TEXT NOT NULL DEFAULT 'clip-vit-b32'")
+        if "dim" not in vf_cols:
+            conn.execute("ALTER TABLE video_frames ADD COLUMN dim INTEGER NOT NULL DEFAULT 512")
+
+    def _init_db(self) -> None:
+        with self._lock:
+            conn: Optional[sqlite3.Connection] = None
+            try:
+                conn = self._connect()
+                check_row = conn.execute("PRAGMA quick_check").fetchone()
+                integrity = (
+                    str(check_row[0]).strip().lower()
+                    if check_row and check_row[0] is not None
+                    else ""
+                )
+                if integrity != "ok":
+                    raise sqlite3.DatabaseError(
+                        f"PRAGMA quick_check returned '{integrity or 'unknown'}'"
+                    )
+                with conn:
+                    self._init_schema(conn)
+            except sqlite3.DatabaseError as db_err:
+                if conn is not None:
+                    try:
+                        conn.close()
+                    except sqlite3.Error:
+                        pass
+                    conn = None
+                logger.warning(
+                    "Library DB integrity check failed (%s); quarantining and rebuilding schema.",
+                    db_err,
+                )
+                self._quarantine_corrupt_db()
+                fresh = self._connect()
+                try:
+                    with fresh:
+                        self._init_schema(fresh)
+                finally:
+                    fresh.close()
+            finally:
+                if conn is not None:
+                    try:
+                        conn.close()
+                    except sqlite3.Error:
+                        pass
+
+    def checkpoint_wal(self, mode: str = "PASSIVE") -> tuple[int, int, int]:
+        """Runs a safe WAL checkpoint and returns `(busy, log_frames, checkpointed_frames)`."""
+        safe_mode = str(mode or "PASSIVE").strip().upper()
+        if safe_mode not in {"PASSIVE", "FULL", "RESTART", "TRUNCATE"}:
+            safe_mode = "PASSIVE"
+        with self._lock:
+            conn = self._connect()
+            try:
+                row = conn.execute(f"PRAGMA wal_checkpoint({safe_mode})").fetchone()
+                if row is not None and len(row) >= 3:
+                    return (int(row[0]), int(row[1]), int(row[2]))
+                return (0, 0, 0)
+            finally:
+                conn.close()
 
     @staticmethod
     def _row_to_root(row: sqlite3.Row) -> dict[str, Any]:

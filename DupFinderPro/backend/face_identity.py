@@ -802,15 +802,46 @@ class PeopleStore:
         parent = os.path.dirname(self.db_path)
         if parent:
             os.makedirs(parent, exist_ok=True)
-        conn = sqlite3.connect(self.db_path, timeout=3.0)
-        conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA foreign_keys=ON")
+        conn = sqlite3.connect(self.db_path, timeout=10.0)
+        try:
+            conn.row_factory = sqlite3.Row
+            conn.execute("PRAGMA foreign_keys=ON")
+            conn.execute("PRAGMA busy_timeout=10000")
+            conn.execute("PRAGMA synchronous=NORMAL")
+        except Exception:
+            try:
+                conn.close()
+            except sqlite3.Error:
+                pass
+            raise
         return conn
 
-    def _init_db(self) -> None:
-        with self._lock, self._connect() as conn:
-            conn.execute("PRAGMA journal_mode=WAL")
-            conn.executescript(
+    def _quarantine_corrupt_db(self) -> None:
+        if not self.db_path or self.db_path == ":memory:":
+            return
+        ts = int(time.time())
+        corrupt_path = f"{self.db_path}.corrupt.{ts}"
+        try:
+            if os.path.isfile(self.db_path):
+                os.replace(self.db_path, corrupt_path)
+                logger.warning(
+                    "Corrupt people DB moved to %s; initializing fresh people store.",
+                    corrupt_path,
+                )
+        except OSError as move_err:
+            logger.warning("Failed to rename corrupt people DB %s: %s", self.db_path, move_err)
+        for suffix in ("-wal", "-shm"):
+            sidecar = f"{self.db_path}{suffix}"
+            try:
+                if os.path.isfile(sidecar):
+                    os.remove(sidecar)
+            except OSError:
+                pass
+
+    def _init_schema(self, conn: sqlite3.Connection) -> None:
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA wal_autocheckpoint=1000")
+        conn.executescript(
                 """
                 CREATE TABLE IF NOT EXISTS persons (
                     person_id TEXT PRIMARY KEY,
@@ -854,14 +885,71 @@ class PeopleStore:
                     FOREIGN KEY (person_id) REFERENCES persons(person_id) ON DELETE CASCADE
                 );
                 """
-            )
-            # Safe schema migration for legacy people.db missing face_assignments.embedding
-            fa_cols = {
-                str(r["name"])
-                for r in conn.execute("PRAGMA table_info(face_assignments)").fetchall()
-            }
-            if "embedding" not in fa_cols:
-                conn.execute("ALTER TABLE face_assignments ADD COLUMN embedding BLOB")
+        )
+        # Safe schema migration for legacy people.db missing face_assignments.embedding
+        fa_cols = {
+            str(r["name"])
+            for r in conn.execute("PRAGMA table_info(face_assignments)").fetchall()
+        }
+        if "embedding" not in fa_cols:
+            conn.execute("ALTER TABLE face_assignments ADD COLUMN embedding BLOB")
+
+    def _init_db(self) -> None:
+        with self._lock:
+            conn: Optional[sqlite3.Connection] = None
+            try:
+                conn = self._connect()
+                check_row = conn.execute("PRAGMA quick_check").fetchone()
+                integrity = (
+                    str(check_row[0]).strip().lower()
+                    if check_row and check_row[0] is not None
+                    else ""
+                )
+                if integrity != "ok":
+                    raise sqlite3.DatabaseError(
+                        f"PRAGMA quick_check returned '{integrity or 'unknown'}'"
+                    )
+                with conn:
+                    self._init_schema(conn)
+            except sqlite3.DatabaseError as db_err:
+                if conn is not None:
+                    try:
+                        conn.close()
+                    except sqlite3.Error:
+                        pass
+                    conn = None
+                logger.warning(
+                    "People DB integrity check failed (%s); quarantining and rebuilding schema.",
+                    db_err,
+                )
+                self._quarantine_corrupt_db()
+                fresh = self._connect()
+                try:
+                    with fresh:
+                        self._init_schema(fresh)
+                finally:
+                    fresh.close()
+            finally:
+                if conn is not None:
+                    try:
+                        conn.close()
+                    except sqlite3.Error:
+                        pass
+
+    def checkpoint_wal(self, mode: str = "PASSIVE") -> tuple[int, int, int]:
+        """Runs a safe WAL checkpoint and returns `(busy, log_frames, checkpointed_frames)`."""
+        safe_mode = str(mode or "PASSIVE").strip().upper()
+        if safe_mode not in {"PASSIVE", "FULL", "RESTART", "TRUNCATE"}:
+            safe_mode = "PASSIVE"
+        with self._lock:
+            conn = self._connect()
+            try:
+                row = conn.execute(f"PRAGMA wal_checkpoint({safe_mode})").fetchone()
+                if row is not None and len(row) >= 3:
+                    return (int(row[0]), int(row[1]), int(row[2]))
+                return (0, 0, 0)
+            finally:
+                conn.close()
 
     @staticmethod
     def _norm_key(path: str) -> str:

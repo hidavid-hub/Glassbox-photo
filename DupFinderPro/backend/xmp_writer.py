@@ -11,12 +11,14 @@ Invariants:
 
 from __future__ import annotations
 
+import errno
 import io
 import json
 import logging
 import os
 import re
 import threading
+import time
 import uuid
 # XXE is explicitly blocked via _reject_xxe() before any XML parsing.
 import xml.etree.ElementTree as ET  # nosec B405
@@ -96,6 +98,16 @@ _CRS_BOOL_TRUE_KEYS: frozenset[str] = frozenset(
 )
 
 VALID_XMP_LABELS: tuple[str, ...] = ("", "Red", "Yellow", "Green", "Blue", "Purple")
+_DARKTABLE_COLOR_TO_LABEL: dict[int, str] = {
+    0: "Red",
+    1: "Yellow",
+    2: "Green",
+    3: "Blue",
+    4: "Purple",
+}
+_LABEL_TO_DARKTABLE_COLOR: dict[str, int] = {
+    v.lower(): k for k, v in _DARKTABLE_COLOR_TO_LABEL.items()
+}
 _UNSET: Any = object()
 
 _DEFAULT_NAMESPACES: dict[str, str] = {
@@ -105,6 +117,7 @@ _DEFAULT_NAMESPACES: dict[str, str] = {
     "lr": NS_LR,
     "xmp": NS_XMP,
     "Iptc4xmpCore": NS_IPTC_CORE,
+    "darktable": NS_DARKTABLE,
 }
 
 _XPACKET_BEGIN_DEFAULT = '<?xpacket begin="\ufeff" id="W5M0MpCehiHzreSzNTczkc9d"?>'
@@ -113,8 +126,147 @@ _XPACKET_END_DEFAULT = '<?xpacket end="w"?>'
 _XPACKET_BEGIN_RE = re.compile(rb"^\s*(<\?xpacket\s+begin=.*?\?>)", re.DOTALL | re.IGNORECASE)
 _XPACKET_END_RE = re.compile(rb"(<\?xpacket\s+end=.*?\?>)\s*$", re.DOTALL | re.IGNORECASE)
 _XML_DECL_RE = re.compile(rb"^\s*<\?xml\s+.*?\?>\s*", re.DOTALL | re.IGNORECASE)
+_ILLEGAL_XML_CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 
 _NS_LOCK = threading.Lock()
+_PATH_LOCKS_GUARD = threading.Lock()
+_PATH_LOCKS: dict[str, threading.RLock] = {}
+_MAX_PATH_LOCKS = 2048
+_XMP_TMP_RE = re.compile(r"\.xmp\.[0-9a-f]{8}\.tmp$", re.IGNORECASE)
+
+
+def _get_xmp_write_lock(xmp_path: str) -> threading.RLock:
+    """Returns a re-entrant per-path write lock to prevent lost updates on concurrent XMP edits."""
+    key = os.path.normcase(os.path.normpath(os.path.abspath(xmp_path)))
+    with _PATH_LOCKS_GUARD:
+        lock = _PATH_LOCKS.get(key)
+        if lock is None:
+            if len(_PATH_LOCKS) >= _MAX_PATH_LOCKS:
+                # Evict unlocked entries when pool grows large
+                for old_key, old_lock in list(_PATH_LOCKS.items()):
+                    if old_lock.acquire(blocking=False):
+                        old_lock.release()
+                        _PATH_LOCKS.pop(old_key, None)
+                        if len(_PATH_LOCKS) < _MAX_PATH_LOCKS // 2:
+                            break
+            lock = threading.RLock()
+            _PATH_LOCKS[key] = lock
+        return lock
+
+
+def _backup_corrupt_xmp(xmp_path: str, raw_bytes: bytes) -> Optional[str]:
+    """Saves unreadable/corrupt XMP bytes to `<xmp_path>.bak.<ts>` before rebuilding cleanly."""
+    if not xmp_path or not raw_bytes:
+        return None
+    ts = int(time.time())
+    bak_path = f"{xmp_path}.bak.{ts}"
+    lp_bak = win_long_path(bak_path)
+    if os.path.exists(lp_bak):
+        bak_path = f"{xmp_path}.bak.{ts}.{uuid.uuid4().hex[:6]}"
+        lp_bak = win_long_path(bak_path)
+    try:
+        with open(lp_bak, "wb") as fh:
+            fh.write(raw_bytes)
+        logger.warning(
+            "Corrupt XMP sidecar backed up to %s; rebuilding clean XMP structure.",
+            bak_path,
+        )
+        return bak_path
+    except OSError as exc:
+        logger.warning("Failed to back up corrupt XMP sidecar %s: %s", xmp_path, exc)
+        return None
+_TRANSIENT_WINERRORS: frozenset[int] = frozenset({5, 32, 33})
+_TRANSIENT_ERRNOS: frozenset[int] = frozenset(
+    {errno.EACCES, errno.EPERM, errno.EBUSY}
+)
+
+
+def _is_transient_lock_error(exc: OSError) -> bool:
+    """Returns True when an OSError represents a transient file-sharing lock (Defender/DT/LR)."""
+    if isinstance(exc, PermissionError):
+        return True
+    winerr = getattr(exc, "winerror", None)
+    if winerr in _TRANSIENT_WINERRORS:
+        return True
+    return getattr(exc, "errno", None) in _TRANSIENT_ERRNOS
+
+
+def _atomic_write_xmp_bytes(
+    xmp_path: str,
+    payload: bytes,
+    *,
+    max_retries: int = 5,
+    base_delay_sec: float = 0.03,
+) -> None:
+    """Atomically writes `payload` to `xmp_path` with fsync, Windows lock-retry, and temp cleanup."""
+    parent_dir = os.path.dirname(xmp_path)
+    if parent_dir:
+        os.makedirs(win_long_path(parent_dir), exist_ok=True)
+
+    lp_xmp = win_long_path(xmp_path)
+    tmp_path = f"{xmp_path}.{uuid.uuid4().hex[:8]}.tmp"
+    lp_tmp = win_long_path(tmp_path)
+    attempts = max(1, int(max_retries) + 1)
+
+    try:
+        with open(lp_tmp, "wb") as fh:
+            fh.write(payload)
+            fh.flush()
+            try:
+                os.fsync(fh.fileno())
+            except OSError:
+                pass
+
+        for attempt in range(attempts):
+            try:
+                os.replace(lp_tmp, lp_xmp)
+                return
+            except OSError as exc:
+                if attempt + 1 >= attempts or not _is_transient_lock_error(exc):
+                    raise
+                delay = max(0.0, float(base_delay_sec)) * (2 ** attempt)
+                logger.debug(
+                    "XMP replace locked for %s (attempt %d/%d): %s; retrying in %.3fs",
+                    xmp_path,
+                    attempt + 1,
+                    attempts,
+                    exc,
+                    delay,
+                )
+                if delay > 0:
+                    time.sleep(delay)
+    except Exception:
+        try:
+            if os.path.exists(lp_tmp):
+                os.remove(lp_tmp)
+        except OSError:
+            pass
+        raise
+
+
+def cleanup_stale_xmp_temps(directory: str, max_age_sec: float = 3600.0) -> int:
+    """Removes orphaned `*.xmp.<8hex>.tmp` files older than `max_age_sec` in `directory`."""
+    if not directory or not os.path.isdir(win_long_path(directory)):
+        return 0
+    cutoff = time.time() - max(0.0, float(max_age_sec))
+    removed = 0
+    try:
+        with os.scandir(win_long_path(directory)) as it:
+            for entry in it:
+                if not _XMP_TMP_RE.search(entry.name):
+                    continue
+                try:
+                    if not entry.is_file(follow_symlinks=False):
+                        continue
+                    st = entry.stat(follow_symlinks=False)
+                    if st.st_mtime <= cutoff:
+                        os.remove(entry.path)
+                        removed += 1
+                except OSError:
+                    continue
+    except OSError:
+        return removed
+    return removed
 
 
 def normalize_xmp_naming(naming: Optional[str]) -> str:
@@ -140,37 +292,71 @@ def resolve_xmp_sidecar_path(image_path: str, naming: str = "filename") -> str:
     return f"{norm}.xmp"
 
 
+def find_all_existing_xmp_sidecars(
+    image_path: str,
+    preferred_naming: str = "filename",
+) -> list[str]:
+    """Returns all existing `.xmp` sidecars for `image_path` (preferred naming first, deduplicated)."""
+    if not isinstance(image_path, str) or not image_path.strip():
+        return []
+    pref = normalize_xmp_naming(preferred_naming)
+    fallback = "stem" if pref == "filename" else "filename"
+    found: list[str] = []
+    seen: set[str] = set()
+    for mode in (pref, fallback):
+        cand = resolve_xmp_sidecar_path(image_path, naming=mode)
+        key = os.path.normcase(os.path.normpath(cand))
+        if key in seen:
+            continue
+        try:
+            if os.path.isfile(win_long_path(cand)):
+                seen.add(key)
+                found.append(cand)
+        except OSError:
+            continue
+    return found
+
+
 def find_existing_xmp_sidecar(
     image_path: str,
     preferred_naming: str = "filename",
 ) -> Optional[str]:
     """Finds an existing `.xmp` sidecar, checking preferred naming first and fallback second."""
-    if not isinstance(image_path, str) or not image_path.strip():
-        return None
-    pref = normalize_xmp_naming(preferred_naming)
-    fallback = "stem" if pref == "filename" else "filename"
-    for mode in (pref, fallback):
-        cand = resolve_xmp_sidecar_path(image_path, naming=mode)
-        try:
-            if os.path.isfile(win_long_path(cand)):
-                return cand
-        except OSError:
-            continue
-    return None
+    all_found = find_all_existing_xmp_sidecars(image_path, preferred_naming=preferred_naming)
+    return all_found[0] if all_found else None
+
+
+def _normalize_xmp_bytes(raw: bytes) -> bytes:
+    """Normalizes UTF-16/UTF-8 BOM XMP bytes to UTF-8 with LF line endings."""
+    if not raw:
+        return b""
+    if raw.startswith(b"\xff\xfe") or raw.startswith(b"\xfe\xff"):
+        text = raw.decode("utf-16", errors="replace")
+        body = text.lstrip("\ufeff").encode("utf-8")
+    elif raw.startswith(b"\xef\xbb\xbf"):
+        body = raw[3:]
+    else:
+        body = raw
+    return body.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+
+
+def _sanitize_xml_text(text: str) -> str:
+    """Strips illegal XML 1.0 control characters while preserving tabs and newlines."""
+    if not text:
+        return ""
+    return _ILLEGAL_XML_CTRL_RE.sub("", text)
 
 
 def _reject_xxe(raw: bytes) -> None:
     """Rejects XML containing DOCTYPE or ENTITY declarations to prevent XXE/Billion-Laughs."""
-    lower = raw.lower()
+    lower = _normalize_xmp_bytes(raw).lower()
     if b"<!doctype" in lower or b"<!entity" in lower:
         raise ValueError("Refusing to parse XMP containing DOCTYPE or ENTITY declarations.")
 
 
 def _strip_xpacket_wrappers(raw: bytes) -> tuple[str, bytes, str]:
     """Extracts leading/trailing `<?xpacket ...?>` PIs and returns `(begin_pi, xml_body, end_pi)`."""
-    body = raw
-    if body.startswith(b"\xef\xbb\xbf"):
-        body = body[3:]
+    body = _normalize_xmp_bytes(raw)
 
     begin_pi = _XPACKET_BEGIN_DEFAULT
     end_pi = _XPACKET_END_DEFAULT
@@ -214,14 +400,24 @@ def _register_namespaces_locked(ns_map: dict[str, str]) -> None:
 
 def _clean_tag_list(tags: list[str]) -> list[str]:
     cleaned: list[str] = []
-    seen: set[str] = set()
+    seen_low: set[str] = set()
     for raw in tags or []:
         if not isinstance(raw, str):
             continue
-        t = raw.strip()
-        if not t or t in seen:
+        sanitized = _sanitize_xml_text(raw).strip()
+        if not sanitized:
             continue
-        seen.add(t)
+        if "|" in sanitized:
+            parts = [seg.strip() for seg in sanitized.split("|") if seg.strip()]
+            t = "|".join(parts)
+        else:
+            t = sanitized
+        if not t:
+            continue
+        key = t.lower()
+        if key in seen_low:
+            continue
+        seen_low.add(key)
         cleaned.append(t)
     return cleaned
 
@@ -369,44 +565,42 @@ def write_xmp_tags_atomic(
     """Atomically merges `tags` into the `.xmp` sidecar for `image_path` via `.tmp` + `os.replace`.
 
     If a sidecar already exists (under either naming convention), updates it in place
-    to avoid creating duplicate conflicting sidecars.
+    to avoid creating duplicate conflicting sidecars. Serialized per sidecar path to
+    prevent lost updates under concurrent edits, and backs up corrupt XML before rebuild.
     """
     clean_tags = _clean_tag_list(tags)
-    existing_sidecar = find_existing_xmp_sidecar(image_path, preferred_naming=naming)
-    xmp_path = existing_sidecar or resolve_xmp_sidecar_path(image_path, naming=naming)
+    all_sidecars = find_all_existing_xmp_sidecars(image_path, preferred_naming=naming)
+    xmp_path = all_sidecars[0] if all_sidecars else resolve_xmp_sidecar_path(image_path, naming=naming)
+    alt_sidecars = all_sidecars[1:] if len(all_sidecars) > 1 else []
 
-    existing_bytes: Optional[bytes] = None
-    lp_xmp = win_long_path(xmp_path)
-    if os.path.isfile(lp_xmp):
-        with open(lp_xmp, "rb") as fh:
-            existing_bytes = fh.read()
+    with _get_xmp_write_lock(xmp_path):
+        existing_bytes: Optional[bytes] = None
+        backup_path: Optional[str] = None
+        lp_xmp = win_long_path(xmp_path)
+        if os.path.isfile(lp_xmp):
+            with open(lp_xmp, "rb") as fh:
+                existing_bytes = fh.read()
 
-    new_bytes = merge_tags_into_xmp_bytes(existing_bytes, clean_tags)
-
-    parent_dir = os.path.dirname(xmp_path)
-    if parent_dir:
-        os.makedirs(win_long_path(parent_dir), exist_ok=True)
-
-    tmp_path = f"{xmp_path}.{uuid.uuid4().hex[:8]}.tmp"
-    lp_tmp = win_long_path(tmp_path)
-    try:
-        with open(lp_tmp, "wb") as fh:
-            fh.write(new_bytes)
-        os.replace(lp_tmp, lp_xmp)
-    except Exception:
         try:
-            if os.path.exists(lp_tmp):
-                os.remove(lp_tmp)
-        except OSError:
-            pass
-        raise
+            new_bytes = merge_tags_into_xmp_bytes(existing_bytes, clean_tags)
+        except ET.ParseError:
+            if existing_bytes:
+                backup_path = _backup_corrupt_xmp(xmp_path, existing_bytes)
+            new_bytes = merge_tags_into_xmp_bytes(None, clean_tags)
 
-    return {
+        _atomic_write_xmp_bytes(xmp_path, new_bytes)
+
+    result: dict[str, Any] = {
         "xmp_path": xmp_path,
         "created": existing_bytes is None,
         "tags_written": clean_tags,
         "bytes_written": len(new_bytes),
     }
+    if backup_path:
+        result["backup_path"] = backup_path
+    if alt_sidecars:
+        result["alternate_sidecars"] = alt_sidecars
+    return result
 
 
 def _extract_xmp_tags_from_root(root: ET.Element) -> list[str]:
@@ -538,6 +732,45 @@ def _extract_alt_text(root: ET.Element, prop_qname: str) -> str:
     return fallback_text
 
 
+def _extract_darktable_colorlabel(root: ET.Element) -> str:
+    """Extracts the primary color label from `<darktable:colorlabels><rdf:Seq><rdf:li>0..4</rdf:li>`."""
+    dt_color_q = f"{{{NS_DARKTABLE}}}colorlabels"
+    li_tag = f"{{{NS_RDF}}}li"
+    for prop in root.iter(dt_color_q):
+        for li in prop.iter(li_tag):
+            if li.text is None:
+                continue
+            try:
+                code = int(str(li.text).strip())
+            except ValueError:
+                continue
+            mapped = _DARKTABLE_COLOR_TO_LABEL.get(code)
+            if mapped:
+                return mapped
+    return ""
+
+
+def _set_darktable_colorlabel(root: ET.Element, default_desc: ET.Element, label: str) -> None:
+    """Synchronizes `<darktable:colorlabels>` with a standard XMP color label (`Red..Purple` or empty)."""
+    desc_tag = f"{{{NS_RDF}}}Description"
+    dt_color_q = f"{{{NS_DARKTABLE}}}colorlabels"
+    seq_tag = f"{{{NS_RDF}}}Seq"
+    li_tag = f"{{{NS_RDF}}}li"
+
+    for d in root.iter(desc_tag):
+        for child in list(d.findall(dt_color_q)):
+            d.remove(child)
+
+    code = _LABEL_TO_DARKTABLE_COLOR.get(str(label or "").strip().lower())
+    if code is None:
+        return
+
+    prop = ET.SubElement(default_desc, dt_color_q)
+    seq = ET.SubElement(prop, seq_tag)
+    li = ET.SubElement(seq, li_tag)
+    li.text = str(code)
+
+
 def _extract_xmp_metadata_from_root(root: ET.Element) -> dict[str, Any]:
     desc_tag = f"{{{NS_RDF}}}Description"
     rating_q = f"{{{NS_XMP}}}Rating"
@@ -567,7 +800,7 @@ def _extract_xmp_metadata_from_root(root: ET.Element) -> dict[str, Any]:
                 if l_el is not None and l_el.text is not None:
                     raw_l = l_el.text
             if raw_l is not None and str(raw_l).strip():
-                label_val = str(raw_l).strip()
+                label_val = _normalize_xmp_label(raw_l)
         if not location_val:
             raw_loc = desc.get(loc_q)
             if raw_loc is None:
@@ -576,6 +809,9 @@ def _extract_xmp_metadata_from_root(root: ET.Element) -> dict[str, Any]:
                     raw_loc = loc_el.text
             if raw_loc is not None and str(raw_loc).strip():
                 location_val = str(raw_loc).strip()
+
+    if not label_val:
+        label_val = _extract_darktable_colorlabel(root)
 
     title_val = _extract_alt_text(root, f"{{{NS_DC}}}title")
     desc_val = _extract_alt_text(root, f"{{{NS_DC}}}description")
@@ -881,10 +1117,40 @@ def write_xmp_metadata(
     remove_tags: Any = _UNSET,
 ) -> dict[str, Any]:
     """Atomically updates XMP metadata fields on the `.xmp` sidecar while preserving all other nodes."""
-    existing_sidecar = find_existing_xmp_sidecar(image_path, preferred_naming=naming)
-    xmp_path = existing_sidecar or resolve_xmp_sidecar_path(image_path, naming=naming)
+    all_sidecars = find_all_existing_xmp_sidecars(image_path, preferred_naming=naming)
+    xmp_path = all_sidecars[0] if all_sidecars else resolve_xmp_sidecar_path(image_path, naming=naming)
+    alt_sidecars = all_sidecars[1:] if len(all_sidecars) > 1 else []
 
+    with _get_xmp_write_lock(xmp_path):
+        return _write_xmp_metadata_locked(
+            xmp_path=xmp_path,
+            alt_sidecars=alt_sidecars,
+            rating=rating,
+            label=label,
+            title=title,
+            description=description,
+            location=location,
+            tags=tags,
+            add_tags=add_tags,
+            remove_tags=remove_tags,
+        )
+
+
+def _write_xmp_metadata_locked(
+    *,
+    xmp_path: str,
+    alt_sidecars: list[str],
+    rating: Any = _UNSET,
+    label: Any = _UNSET,
+    title: Any = _UNSET,
+    description: Any = _UNSET,
+    location: Any = _UNSET,
+    tags: Any = _UNSET,
+    add_tags: Any = _UNSET,
+    remove_tags: Any = _UNSET,
+) -> dict[str, Any]:
     existing_bytes: Optional[bytes] = None
+    backup_path: Optional[str] = None
     lp_xmp = win_long_path(xmp_path)
     if os.path.isfile(lp_xmp):
         with open(lp_xmp, "rb") as fh:
@@ -898,8 +1164,17 @@ def write_xmp_metadata(
         _reject_xxe(existing_bytes)
         begin_pi, xml_body, end_pi = _strip_xpacket_wrappers(existing_bytes)
         if xml_body:
-            discovered_ns = _collect_namespaces(xml_body)
-            root = ET.fromstring(xml_body)  # nosec B314
+            try:
+                discovered_ns = _collect_namespaces(xml_body)
+                root = ET.fromstring(xml_body)  # nosec B314
+            except ET.ParseError:
+                backup_path = _backup_corrupt_xmp(xmp_path, existing_bytes)
+                begin_pi = _XPACKET_BEGIN_DEFAULT
+                end_pi = _XPACKET_END_DEFAULT
+                discovered_ns = {}
+                existing_bytes = None
+                root = ET.Element(f"{{{NS_X}}}xmpmeta")
+                root.set(f"{{{NS_X}}}xmptk", APP_NAME)
         else:
             root = ET.Element(f"{{{NS_X}}}xmpmeta")
             root.set(f"{{{NS_X}}}xmptk", APP_NAME)
@@ -935,16 +1210,22 @@ def write_xmp_metadata(
         clean_l = _normalize_xmp_label(label)
         if clean_l:
             desc_el.set(label_q, clean_l)
+        _set_darktable_colorlabel(root, desc_el, clean_l)
 
     if title is not _UNSET:
-        _set_alt_text(root, desc_el, f"{{{NS_DC}}}title", "" if title is None else str(title))
+        _set_alt_text(
+            root,
+            desc_el,
+            f"{{{NS_DC}}}title",
+            "" if title is None else _sanitize_xml_text(str(title)),
+        )
 
     if description is not _UNSET:
         _set_alt_text(
             root,
             desc_el,
             f"{{{NS_DC}}}description",
-            "" if description is None else str(description),
+            "" if description is None else _sanitize_xml_text(str(description)),
         )
 
     if location is not _UNSET:
@@ -954,7 +1235,7 @@ def write_xmp_metadata(
                 d.remove(child)
             if loc_q in d.attrib:
                 del d.attrib[loc_q]
-        clean_loc = "" if location is None else str(location).strip()
+        clean_loc = "" if location is None else _sanitize_xml_text(str(location)).strip()
         if clean_loc:
             desc_el.set(loc_q, clean_loc)
 
@@ -1005,26 +1286,9 @@ def write_xmp_metadata(
         + end_pi.encode("utf-8")
         + b"\n"
     )
+    _atomic_write_xmp_bytes(xmp_path, new_bytes)
 
-    parent_dir = os.path.dirname(xmp_path)
-    if parent_dir:
-        os.makedirs(win_long_path(parent_dir), exist_ok=True)
-
-    tmp_path = f"{xmp_path}.{uuid.uuid4().hex[:8]}.tmp"
-    lp_tmp = win_long_path(tmp_path)
-    try:
-        with open(lp_tmp, "wb") as fh:
-            fh.write(new_bytes)
-        os.replace(lp_tmp, lp_xmp)
-    except Exception:
-        try:
-            if os.path.exists(lp_tmp):
-                os.remove(lp_tmp)
-        except OSError:
-            pass
-        raise
-
-    return {
+    result: dict[str, Any] = {
         "sidecar_path": xmp_path,
         "created": existing_bytes is None,
         "rating": final_meta["rating"],
@@ -1033,6 +1297,11 @@ def write_xmp_metadata(
         "description": final_meta["description"],
         "tags": final_tags if final_tags is not None else parse_xmp_tags_from_bytes(new_bytes),
     }
+    if backup_path:
+        result["backup_path"] = backup_path
+    if alt_sidecars:
+        result["alternate_sidecars"] = alt_sidecars
+    return result
 
 
 __all__ = [
@@ -1042,7 +1311,9 @@ __all__ = [
     "NS_XMP",
     "VALID_XMP_LABELS",
     "XMP_TAGS_CACHE_ALGO",
+    "cleanup_stale_xmp_temps",
     "detect_xmp_develop_edits",
+    "find_all_existing_xmp_sidecars",
     "find_existing_xmp_sidecar",
     "merge_tags_into_xmp_bytes",
     "normalize_xmp_naming",

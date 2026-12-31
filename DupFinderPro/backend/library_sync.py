@@ -46,7 +46,7 @@ from config import (
     SUPPORTED_IMAGE_EXTENSIONS,
     SUPPORTED_VIDEO_EXTENSIONS,
 )
-from utils.helpers import win_long_path
+from utils.helpers import strip_win_long_path, win_long_path
 from utils.image_io import open_image_header_safe, open_image_safe
 
 logger = logging.getLogger(__name__)
@@ -474,6 +474,7 @@ class LibrarySyncWorker:
         updated = 0
         skipped = 0
         removed = 0
+        xmp_refreshed = 0
         offline_roots = 0
         cancelled = False
         chunk_size = 64
@@ -527,6 +528,7 @@ class LibrarySyncWorker:
             seen_paths: set[str] = set()
             # (cpath, mtime, mtime_ns, size, is_new, sidecar_path, xmp_mtime)
             to_process: list[tuple[str, float, int, int, bool, Optional[str], float]] = []
+            root_went_offline = False
 
             dir_stack: list[str] = [long_rpath]
             while dir_stack:
@@ -541,6 +543,9 @@ class LibrarySyncWorker:
                 try:
                     scandir_it = os.scandir(cur_dir)
                 except OSError:
+                    if not os.path.isdir(long_rpath):
+                        root_went_offline = True
+                        break
                     continue
 
                 with scandir_it:
@@ -562,17 +567,13 @@ class LibrarySyncWorker:
                         if ext_low == ".xmp":
                             try:
                                 st_x = entry.stat()
-                                raw_xp = entry.path
-                                if raw_xp.startswith("\\\\?\\"):
-                                    raw_xp = raw_xp[4:]
+                                raw_xp = strip_win_long_path(entry.path)
                                 cxp = os.path.normpath(os.path.abspath(raw_xp))
                                 dir_xmps[ename.lower()] = (cxp, float(st_x.st_mtime))
                             except OSError:
                                 continue
                         elif ext_low in _ALL_MEDIA_EXT_SET:
-                            raw_full = entry.path
-                            if raw_full.startswith("\\\\?\\"):
-                                raw_full = raw_full[4:]
+                            raw_full = strip_win_long_path(entry.path)
                             cpath = os.path.normpath(os.path.abspath(raw_full))
                             seen_paths.add(cpath)
                             try:
@@ -593,7 +594,7 @@ class LibrarySyncWorker:
                 for ename, stem, ext_low, cpath, mtime, mtime_ns, size in dir_media:
                     sidecar_path: Optional[str] = None
                     xmp_mtime: float = 0.0
-                    if dir_xmps and ext_low in _IMAGE_EXT_SET:
+                    if dir_xmps:
                         xmp_hit = (
                             dir_xmps.get(f"{ename.lower()}.xmp")
                             or dir_xmps.get(f"{stem.lower()}.xmp")
@@ -602,18 +603,40 @@ class LibrarySyncWorker:
                             sidecar_path, xmp_mtime = xmp_hit
 
                     prev = existing_norm_map.get(os.path.normcase(cpath))
-                    if (
-                        not force_reindex
-                        and prev is not None
+                    media_same = (
+                        prev is not None
                         and abs(prev[0] - mtime) < 1e-3
                         and prev[1] == size
-                        and abs(prev[2] - xmp_mtime) < 1e-3
-                    ):
+                    )
+                    xmp_presence_same = (
+                        prev is not None and (prev[2] > 0.0) == (xmp_mtime > 0.0)
+                    )
+                    xmp_mtime_same = (
+                        xmp_presence_same
+                        and prev is not None
+                        and abs(prev[2] - xmp_mtime) < 1e-6
+                    )
+                    if not force_reindex and media_same and xmp_mtime_same:
                         skipped += 1
                         continue
+                    if not force_reindex and media_same and not xmp_mtime_same:
+                        xmp_refreshed += 1
                     to_process.append(
                         (cpath, mtime, mtime_ns, size, prev is None, sidecar_path, xmp_mtime)
                     )
+
+            if root_went_offline:
+                logger.warning(
+                    "Library root went offline mid-sync (%s); preserving indexed rows and skipping pruning.",
+                    rpath,
+                )
+                self.store.set_root_offline(rid, True)
+                offline_roots += 1
+                self._emit_progress(
+                    progress_cb,
+                    {"phase": "offline", "root_id": rid, "root_path": rpath},
+                )
+                continue
 
             if cancelled:
                 break
@@ -742,7 +765,7 @@ class LibrarySyncWorker:
                         except ValueError:
                             pass
 
-                    if mtype == "image" and sidecar_path is not None:
+                    if sidecar_path is not None:
                         xmp_bundle = read_xmp_bundle(
                             cpath,
                             sidecar_path=sidecar_path,
@@ -844,6 +867,18 @@ class LibrarySyncWorker:
                 )
 
             if not cancelled:
+                if not os.path.isdir(long_rpath):
+                    logger.warning(
+                        "Library root disappeared before pruning (%s); marking offline and preserving indexed rows.",
+                        rpath,
+                    )
+                    self.store.set_root_offline(rid, True)
+                    offline_roots += 1
+                    self._emit_progress(
+                        progress_cb,
+                        {"phase": "offline", "root_id": rid, "root_path": rpath},
+                    )
+                    continue
                 removed += self.store.delete_missing_for_root(rid, seen_paths)
                 self.store.update_root_sync_meta(rid, len(seen_paths), time.time())
                 if (added + updated + removed) >= 500:
@@ -870,6 +905,7 @@ class LibrarySyncWorker:
             "updated": updated,
             "skipped": skipped,
             "removed": removed,
+            "xmp_refreshed": xmp_refreshed,
             "offline_roots": offline_roots,
             "vectors_indexed": vectors_indexed,
             "model_id": model_id,

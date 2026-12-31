@@ -22,6 +22,17 @@ def win_long_path(path: str) -> str:
     return "\\\\?\\" + abs_path
 
 
+def strip_win_long_path(path: str) -> str:
+    """Reverses `win_long_path()` safely for both local (`\\\\?\\C:\\...`) and UNC (`\\\\?\\UNC\\server\\share\\...`) paths."""
+    if not isinstance(path, str) or not path:
+        return path
+    if path.startswith("\\\\?\\UNC\\") or path.startswith("\\\\?\\unc\\"):
+        return "\\\\" + path[8:]
+    if path.startswith("\\\\?\\"):
+        return path[4:]
+    return path
+
+
 def format_bytes(size_in_bytes: int) -> str:
     """Converts bytes into a human-readable format (KB, MB, GB)."""
     if not isinstance(size_in_bytes, (int, float)):

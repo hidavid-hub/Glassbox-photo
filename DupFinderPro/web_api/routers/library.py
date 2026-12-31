@@ -132,6 +132,14 @@ def build_library_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
 
     @router.post("/api/library/sync")
     def start_library_sync(req: LibrarySyncRequest) -> dict[str, Any]:
+        get_busy = getattr(ctx, "get_active_write_jobs", None)
+        if callable(get_busy):
+            busy = [j for j in get_busy(exclude="library_sync") if j in ("SD-Card Ingest", "3-2-1 Backup Sync")]
+            if busy:
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"Cannot start Library Sync while {', '.join(busy)} is running",
+                )
         with ctx._library_sync_lock:
             if ctx._library_sync_status.get("running"):
                 raise HTTPException(status_code=409, detail="Library sync is already running")

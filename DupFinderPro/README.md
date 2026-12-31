@@ -1,11 +1,11 @@
-# GlassBox Photo v9.14.4
+# GlassBox Photo v9.14.25
 
 [![Latest Release](https://img.shields.io/github/v/release/hidavid-hub/Glassbox-photo?style=flat-square)](https://github.com/hidavid-hub/Glassbox-photo/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/hidavid-hub/Glassbox-photo/total?style=flat-square&color=brightgreen)](https://github.com/hidavid-hub/Glassbox-photo/releases)
 [![License: MIT](https://img.shields.io/github/license/hidavid-hub/Glassbox-photo?style=flat-square)](../LICENSE)
 ![Windows](https://img.shields.io/badge/platform-Windows%2010%2F11%20%7C%20Linux%20(Source)-0078D6?style=flat-square)
 
-**GlassBox Photo** *(formerly DupFinder Pro)* is a **100% Local, Privacy-First Photo Archive, Glass-Box AI Culling & Integrity Suite** for Windows (Standalone & Source) and Linux (Source & Ubuntu CI) — built on multi-core Python engines (`ONNX Runtime`, `PyAV`, `LibRaw`, `SQLite WAL`) and a zero-build desktop Web-UI (`FastAPI` + `PyWebView`).
+**GlassBox Photo** is a **100% Local, Privacy-First Photo Archive, Glass-Box AI Culling & Integrity Suite** for Windows (Standalone & Source) and Linux (Source & Ubuntu CI) — built on multi-core Python engines (`ONNX Runtime`, `PyAV`, `LibRaw`, `SQLite WAL`) and a zero-build desktop Web-UI (`FastAPI` + `PyWebView`).
 
 **Core Design Philosophy:**
 - **Index, Never Own:** Your original photos, RAW files, Lightroom `.lrcat`, and darktable `library.db` remain **100% read-only**. Non-destructive edits live strictly in `.xmp` sidecars or catalog bridge exports.
@@ -25,7 +25,7 @@
 ---
 
 ## Table of Contents
-1. [What's New in v9.14.4](#whats-new-in-v9144)
+1. [What's New in v9.14.25](#whats-new-in-v91425)
 2. [Two Clean Workspaces: Session vs. Library](#two-clean-workspaces-session-vs-library)
 3. [Session Mode — 9 Scan & Search Engines](#session-mode--9-scan--search-engines)
 4. [Persistent Library Mode, World Map & Time Travel](#persistent-library-mode-world-map--time-travel)
@@ -42,10 +42,11 @@
 
 ---
 
-## What's New in v9.14.4
+## What's New in v9.14.25
 
 | Feature | Highlights |
 | :--- | :--- |
+| **Stability, XMP & Couch-Culling Milestone (`v9.14.5 – v9.14.25`)** | Hardened atomic XMP writes (`fsync` + Windows lock-retry + stale `.tmp` cleanup), bidirectional `darktable:colorlabels` (`0..4`) ↔ `xmp:Label` sync & `xmp:Rating="-1"` Reject preservation, UTF-16/BOM & XML-1.0 sanitization, per-path XMP write locks + `.xmp.bak.<ts>` corrupt recovery, SQLite WAL `busy_timeout=10s` + startup `PRAGMA quick_check` auto-quarantine across all 3 DBs, mid-sync USB/NAS disconnect protection + SMB/UNC long-path restoration, case-exact `RAW+JPEG` Batch Rename + sidecar Undo, `409` overlapping write-job coordinator, SSE standby/sleep auto-reconnect, modal focus restoration + optimistic rollback, Mobile/Tablet Couch-Culling infinite scroll + 3-slot preload ring + overscroll protection, and automated PyInstaller manifest parity tests. |
 | **Persistent Unstack, People Re-Match & Dual CI (`v9.14.0`)** | Persistent `stack_exclusions` table in `library.db` (`GET/POST/DELETE /api/library/stacks/unstack`) with dedicated **`↗ Unstack`** & **`★ Set as Cover`** actions in expanded stack cards and **`Reset Unstacked (N)`** in the Stack Bar; 1-click **`Re-Match Unnamed`** (`POST /api/people/rematch-unnamed`) in People Manager matching all unnamed face clusters against learned multi-prototypes (`best-first` with group-photo protection); live People pill updates inside the open **Photo Review** overlay after *Identify Faces*; and dual-build `.github/workflows/release.yml` (`--models both --zip` → Lite + Full ZIP + `SHA256SUMS.txt`). |
 | **True `RAW + JPEG` Pairing (`v9.14.1`)** | Non-destructive `RAW + JPEG` Pairing (`backend/raw_jpeg_pairing.py`, persisted `pair_raw_jpeg` setting, **`RAW+JPG`** Library toolbar toggle): collapses matching RAW+JPEG pairs in the same folder into a single card with a **`RAW+JPG`** badge and *Paired JPEG* details in the Library Inspector (preventing pairs from stacking as "2 similar photos"), with atomic **`Ctrl+Z`-undoable synced actions** across XMP ratings/labels/tags, `★ Winner`/`Reject`, Vault/Trash, Copy to Folder, and Batch Rename. |
 | **Persistent Offline USB Thumbnail Cache (`v9.14.2`)** | Bounded 2-hex-sharded WebP disk LRU cache (`utils/offline_thumb_cache.py`, `~/.GlassBoxPhoto/offline_thumbs/`, `320px` WebP `q=78`, default `500 MB`, configurable `Off / 250 MB / 500 MB / 1 GB / 2 GB` + **`Clear Cache`** in *Settings → General*). Auto-populates while browsing online drives and seamlessly serves cached WebP previews across `/api/thumbnail`, `/api/survey/tile`, and `/api/image` even after external USB drives are unplugged. |
@@ -167,7 +168,7 @@ Switch instantaneously between workspaces in the top header (`[ Session ] | [ Li
 - **Localhost-Only & Strict Path-Scoping (`403`):** Binds strictly to `127.0.0.1`, enforces `realpath` + `commonpath` checks on every file endpoint, blocks non-localhost `Origin` headers on mutating requests, and sets strict CSP (`script-src 'self'`, `0` inline `onclick=`/`onerror=`, `0` `window.alert/confirm/prompt`).
 - **Safe Parsing & Downloads:** Explicit XXE rejection (`<!DOCTYPE` / `<!ENTITY`) before XML parsing, `allow_pickle=False` on all `.npz` loads, HTTPS allowlist + SHA-256 verification on model downloads, `shell=False` on all subprocesses, and end-to-end Windows Long-Path (`\\?\`) support.
 - **SQLite Self-Healing & Compaction:** Startup integrity checks + automatic `.corrupt.<ts>` quarantine & rebuild across `hash_cache.db`, `library.db`, and `people.db`, plus `POST /api/cache/compact` (`WAL TRUNCATE` + `VACUUM`).
-- **Verified Quality:** `600+` automated `pytest` tests (covering Embedded RAW fast-path & zero-pixel RAW header parsing across `.ARW`/`.NEF`/`.DNG`/`.CR2`/`.ORF`/`.RW2`/`.RAF`/`.CR3`, single-pass `os.scandir()` + `.xmp` bundle sync, blocked BLAS `SGEMM` stacking, `ETag`/`304` RAM preview LRU, Lightroom WAL + 1-click plugin installer + Catalog Facets, Mobile Companion 2.0 + Live-SSE, Hold `\` Original RAW preview, Fast-Cull Loupe & Center-Playhead Filmstrip, on-click GitHub Update Checker & URL allowlisting, pinned `MODEL_CATALOG` SHA-256 verification, corrupt-media/XXE/long-path fuzzing, Offline 3-2-1 Backup & Redundancy Auditor, Batch Rename, Gallery Export, Branding/Migration, and VLM workflows), `0` Medium/High `bandit` findings, `0` known `pip-audit` CVEs, `0` SQL full-table scans on 50k–250k benchmarks, and `tools/audit_contracts.py` contract enforcement (`APP_VERSION=9.14.4`, 100% pinned `MODEL_CATALOG` SHA-256 audit, HTML & Lightroom/darktable Lua bridge version sync, block-scoped duplicate `const`/`let` detection, and comment/string-aware local ES module import/export verification).
+- **Verified Quality:** `695+` automated `pytest` tests (covering Embedded RAW fast-path & zero-pixel RAW header parsing across `.ARW`/`.NEF`/`.DNG`/`.CR2`/`.ORF`/`.RW2`/`.RAF`/`.CR3`, single-pass `os.scandir()` + `.xmp` bundle sync, blocked BLAS `SGEMM` stacking, `ETag`/`304` RAM preview LRU, Lightroom WAL + 1-click plugin installer + Catalog Facets, Mobile Companion 2.0 + Live-SSE, Hold `\` Original RAW preview, Fast-Cull Loupe & Center-Playhead Filmstrip, on-click GitHub Update Checker & URL allowlisting, pinned `MODEL_CATALOG` SHA-256 verification, corrupt-media/XXE/long-path fuzzing, Offline 3-2-1 Backup & Redundancy Auditor, Batch Rename, Gallery Export, Branding/Migration, and VLM workflows), `0` Medium/High `bandit` findings, `0` known `pip-audit` CVEs, `0` SQL full-table scans on 50k–250k benchmarks, and `tools/audit_contracts.py` contract enforcement (`APP_VERSION=9.14.25`, 100% pinned `MODEL_CATALOG` SHA-256 audit, HTML & Lightroom/darktable Lua bridge version sync, block-scoped duplicate `const`/`let` detection, and comment/string-aware local ES module import/export verification).
 
 ---
 
@@ -201,7 +202,7 @@ python build_exe.py --models both --zip   # Builds both Lite & Full .zip + unifi
 ```
 - `--models all` *(default)*: Bundles all **7 ONNX models + 2 tokenizer assets** (`mobilenetv2-12.onnx`, `dinov2-small-int8.onnx`, `clip-vit-b32-vision-int8.onnx`, `clip-vit-b32-text-int8.onnx` + `vocab.json` & `merges.txt`, YuNet, MediaPipe Landmarks, OpenCV SFace), plugins, offline GeoNames index, and docs (`verify_bundle()` checks every asset including `manual_images/`).
 - `--models lite`: Bundles `mobilenetv2-12.onnx`, `world_countries_110m.geojson`, and CLIP BPE tokenizers (with a 1-click `#ai-setup-banner` on first launch to install offline SigLIP 2 Multilingual + Face Culling packs, or any model via Model Manager).
-- `--models both --zip`: Builds both `GlassBoxPhoto_v9.14.4_Win64_lite.zip` and `GlassBoxPhoto_v9.14.4_Win64_all.zip` and writes a unified `dist/SHA256SUMS.txt` checksum manifest automatically.
+- `--models both --zip`: Builds both `GlassBoxPhoto_v9.14.25_Win64_lite.zip` and `GlassBoxPhoto_v9.14.25_Win64_all.zip` and writes a unified `dist/SHA256SUMS.txt` checksum manifest automatically.
 
 ---
 

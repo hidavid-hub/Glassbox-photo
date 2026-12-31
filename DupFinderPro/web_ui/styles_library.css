@@ -959,8 +959,12 @@
 
 .library-grid-scroll {
   flex: 1;
+  min-width: 0;
   min-height: 0;
   overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
   padding: 12px 14px;
 }
 
@@ -982,6 +986,7 @@
 .lib-card {
   display: flex;
   flex-direction: column;
+  min-width: 0;
   background: var(--bg-surface);
   border: 1.5px solid var(--border);
   border-radius: var(--radius-md);
@@ -1236,6 +1241,7 @@
   padding: 6px 8px;
   display: flex;
   flex-direction: column;
+  min-width: 0;
   gap: 2px;
 }
 
@@ -2789,8 +2795,7 @@ body.light-theme .grid-card-pill.is-loser-pill {
 /* ============================================================================
    RAW + JPEG Pairing Badge & Inspector Row
    ============================================================================ */
-.lib-pill-pair,
-.grid-card-pill.lib-pill-pair {
+.lib-pill-pair {
   display: inline-flex;
   align-items: center;
   background: rgba(14, 165, 233, 0.24);
@@ -2804,13 +2809,33 @@ body.light-theme .grid-card-pill.is-loser-pill {
   line-height: 1.35;
 }
 
+.grid-card-pill.lib-pill-pair {
+  display: inline-flex;
+  align-items: center;
+  background: rgba(3, 105, 161, 0.92);
+  border: 1px solid rgba(125, 211, 252, 0.78);
+  color: #f0f9ff;
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.35);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  padding: 1px 6px;
+  border-radius: 999px;
+  line-height: 1.35;
+}
+
 [data-theme="light"] .lib-pill-pair,
-[data-theme="light"] .grid-card-pill.lib-pill-pair,
-body.light-theme .lib-pill-pair,
-body.light-theme .grid-card-pill.lib-pill-pair {
+body.light-theme .lib-pill-pair {
   background: rgba(2, 132, 199, 0.14);
   border-color: rgba(2, 132, 199, 0.45);
   color: #0369a1;
+}
+
+[data-theme="light"] .grid-card-pill.lib-pill-pair,
+body.light-theme .grid-card-pill.lib-pill-pair {
+  background: rgba(3, 105, 161, 0.94);
+  border-color: rgba(186, 230, 253, 0.85);
+  color: #ffffff;
 }
 
 .lib-insp-pair-row td {

@@ -51,6 +51,20 @@ def _norm_path_key(path: str) -> str:
     return os.path.normcase(os.path.normpath(os.path.abspath(path)))
 
 
+def _resolve_disk_filename_case(path: str) -> str:
+    """Returns `path` with exact on-disk basename casing preserved (Windows/macOS)."""
+    parent_dir, base = os.path.split(path)
+    if not base:
+        return path
+    try:
+        real_base = os.path.basename(os.path.realpath(win_long_path(path)))
+        if real_base and real_base.lower() == base.lower():
+            return os.path.join(parent_dir, real_base)
+    except OSError:
+        pass
+    return path
+
+
 def find_paired_jpeg_on_disk(raw_path: str) -> Optional[str]:
     """Finds a matching `<stem>.jpg/.jpeg` companion in the same directory as `raw_path`."""
     if not is_raw_path(raw_path):
@@ -63,7 +77,7 @@ def find_paired_jpeg_on_disk(raw_path: str) -> Optional[str]:
         cand = os.path.join(parent_dir, f"{stem}{ext}")
         try:
             if os.path.isfile(win_long_path(cand)):
-                return cand
+                return _resolve_disk_filename_case(cand)
         except OSError:
             continue
     return None
@@ -81,7 +95,7 @@ def find_paired_raw_on_disk(jpeg_path: str) -> Optional[str]:
         cand = os.path.join(parent_dir, f"{stem}{raw_ext}")
         try:
             if os.path.isfile(win_long_path(cand)):
-                return cand
+                return _resolve_disk_filename_case(cand)
         except OSError:
             continue
     return None

@@ -31,7 +31,12 @@ from backend.card_ingest import (
     run_card_ingest,
 )
 from backend.commands import BatchRenameCommand
-from backend.raw_jpeg_pairing import find_paired_jpeg_on_disk, is_raw_path
+from backend.raw_jpeg_pairing import (
+    find_paired_jpeg_on_disk,
+    find_paired_raw_on_disk,
+    is_jpeg_path,
+    is_raw_path,
+)
 from utils.helpers import win_long_path
 
 logger = logging.getLogger(__name__)
@@ -118,12 +123,17 @@ def build_workflow_tools_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
                 continue
             src = str(entry.get("src") or "")
             dst = str(entry.get("dst") or "")
-            if not src or not dst or not is_raw_path(src):
+            if not src or not dst:
                 continue
-            paired_jpeg = find_paired_jpeg_on_disk(src)
-            if not paired_jpeg:
+            if is_raw_path(src):
+                paired_companion = find_paired_jpeg_on_disk(src)
+            elif is_jpeg_path(src):
+                paired_companion = find_paired_raw_on_disk(src)
+            else:
                 continue
-            paired_norm = os.path.normpath(paired_jpeg)
+            if not paired_companion:
+                continue
+            paired_norm = os.path.normpath(paired_companion)
             paired_key = os.path.normcase(paired_norm)
             if paired_key in existing_src_keys:
                 continue
@@ -293,16 +303,25 @@ def build_workflow_tools_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
         return {"ok": True, **status}
 
     # -- Read-Only SD-Card / Camera-Folder Ingest API (v9.14.3) ---------------
-    ingest_lock = threading.Lock()
-    ingest_cancel = threading.Event()
-    ingest_state: dict[str, Any] = {
-        "running": False,
-        "done": 0,
-        "total": 0,
-        "current_file": "",
-        "result": None,
-        "error": None,
-    }
+    ingest_lock = getattr(ctx, "_ingest_lock", None)
+    if ingest_lock is None:
+        ingest_lock = threading.Lock()
+        ctx._ingest_lock = ingest_lock
+    ingest_cancel = getattr(ctx, "_ingest_cancel", None)
+    if ingest_cancel is None:
+        ingest_cancel = threading.Event()
+        ctx._ingest_cancel = ingest_cancel
+    ingest_state = getattr(ctx, "_ingest_state", None)
+    if ingest_state is None:
+        ingest_state = {
+            "running": False,
+            "done": 0,
+            "total": 0,
+            "current_file": "",
+            "result": None,
+            "error": None,
+        }
+        ctx._ingest_state = ingest_state
 
     @router.get("/api/ingest/drives")
     def ingest_drives() -> dict[str, Any]:
@@ -327,6 +346,14 @@ def build_workflow_tools_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
 
     @router.post("/api/ingest/run")
     def ingest_run(req: CardIngestRunRequest) -> dict[str, Any]:
+        get_busy = getattr(ctx, "get_active_write_jobs", None)
+        if callable(get_busy):
+            busy = [j for j in get_busy(exclude="card_ingest") if j in ("Library Sync", "3-2-1 Backup Sync")]
+            if busy:
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"Cannot start SD-Card Ingest while {', '.join(busy)} is running",
+                )
         store = ctx.get_library_store()
         with ingest_lock:
             if ingest_state["running"]:

@@ -213,8 +213,15 @@ def test_gallery_export_api_capabilities_security_and_exports_dir(tmp_path: Path
         assert "@media print" in sheet_path.read_text(encoding="utf-8").lower()
 
         # 5. Open in Browser & Show in Folder for EXPORTS_DIR files succeed (200), outside stays 403
-        launched: list[list[str]] = []
-        monkeypatch.setattr(web_server.subprocess, "Popen", lambda args, **kw: launched.append(list(args)))
+        launched: list[tuple[str, str]] = []
+        monkeypatch.setattr(
+            web_server, "open_path_in_os", lambda p: (launched.append(("open", str(p))), True)[1]
+        )
+        monkeypatch.setattr(
+            web_server,
+            "reveal_path_in_file_manager",
+            lambda p: (launched.append(("reveal", str(p))), True)[1],
+        )
         r_open_file = client.post("/api/actions/open", json={"path": str(saved_path), "target": "file"})
         assert r_open_file.status_code == 200
         r_open_folder = client.post("/api/actions/open", json={"path": str(saved_path), "target": "folder"})

@@ -435,10 +435,17 @@
   }
 
   function closeLoupe() {
+    const lastIdx = state.loupeIndex;
     resetLoupeZoom();
     state.loupeIndex = -1;
     document.body.classList.remove("loupe-open");
     dom.loupe.classList.add("hidden");
+    if (lastIdx >= 0 && dom.grid) {
+      const tile = dom.grid.querySelector(`.m-tile[data-index="${lastIdx}"]`);
+      if (tile && typeof tile.scrollIntoView === "function") {
+        tile.scrollIntoView({ block: "nearest", behavior: "auto" });
+      }
+    }
   }
 
   function stepLoupe(delta) {
@@ -489,11 +496,29 @@
 
     updateUndoButton();
 
-    // Preload next photo for instant swiping
-    const nextItem = state.items[state.loupeIndex + 1];
-    if (nextItem) {
+    // Bounded 3-slot preload ring (n+1, n+2, n-1) for instant couch swiping
+    if (!state._preloadedUrls) state._preloadedUrls = new Set();
+    for (const offset of [1, 2, -1]) {
+      const neighbor = state.items[state.loupeIndex + offset];
+      if (!neighbor) continue;
+      const url = previewUrl(itemPath(neighbor), 1400);
+      if (state._preloadedUrls.has(url)) continue;
+      if (state._preloadedUrls.size >= 24) {
+        const firstKey = state._preloadedUrls.values().next().value;
+        if (firstKey) state._preloadedUrls.delete(firstKey);
+      }
+      state._preloadedUrls.add(url);
       const pre = new Image();
-      pre.src = previewUrl(itemPath(nextItem), 1400);
+      pre.src = url;
+    }
+
+    // Auto-fetch next page while swiping near end of loaded items in Loupe
+    if (
+      state.hasMore &&
+      !state.loading &&
+      state.loupeIndex >= state.items.length - 4
+    ) {
+      loadPhotos(true);
     }
   }
 
@@ -1209,6 +1234,37 @@
       colorCurrent(KEY_TO_COLOR[e.key]);
     }
   });
+
+  // =========================================================================
+  // Couch-Culling Infinite Scroll & Standby/Wi-Fi Reconnect Resilience
+  // =========================================================================
+  if (typeof IntersectionObserver !== "undefined" && dom.loadMoreWrap) {
+    const infiniteObserver = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting && state.hasMore && !state.loading) {
+            loadPhotos(true);
+            break;
+          }
+        }
+      },
+      { rootMargin: "320px 0px" }
+    );
+    infiniteObserver.observe(dom.loadMoreWrap);
+  }
+
+  let _lastWakeCheckAt = 0;
+  function checkConnectionOnWake() {
+    if (document.visibilityState === "hidden") return;
+    const now = Date.now();
+    if (now - _lastWakeCheckAt < 3000) return;
+    _lastWakeCheckAt = now;
+    loadStatus().catch(() => {
+      showToast("Connection to PC interrupted — tap Load More or reload when Wi-Fi returns.", "error");
+    });
+  }
+  document.addEventListener("visibilitychange", checkConnectionOnWake);
+  window.addEventListener("online", checkConnectionOnWake);
 
   // Boot
   (async function boot() {
