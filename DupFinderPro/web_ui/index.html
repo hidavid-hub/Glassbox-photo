@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>GlassBox Photo v9.14.25</title>
+  <title>GlassBox Photo v9.15.7</title>
   <link rel="icon" type="image/png" href="/static/glassbox_icon.png" />
   <link rel="stylesheet" href="/static/styles_tokens.css" />
   <link rel="stylesheet" href="/static/styles.css" />
@@ -24,7 +24,7 @@
             <img src="/static/glassbox_icon.png" alt="" width="24" height="24" />
           </span>
           <span class="brand-name" id="app-name">GlassBox Photo</span>
-          <span class="version-badge" id="app-version">v9.14.25</span>
+          <span class="version-badge" id="app-version">v9.15.7</span>
         </div>
         <div id="workspace-switcher" class="workspace-switcher" role="tablist" aria-label="Workspace Mode">
           <button type="button" id="btn-ws-session" class="ws-tab active" role="tab" aria-selected="true" data-help-title="Session Mode" data-help-body="Quickly scan one or more folders to find duplicates, sort photo bursts, or pick your best shots — without adding them to your main Library.">Session</button>
@@ -356,7 +356,7 @@
               <div class="settings-section">
                 <div class="settings-about-brand">
                   <span class="settings-section-title">GlassBox Photo</span>
-                  <span class="version-badge" id="settings-about-version">v9.14.25</span>
+                  <span class="version-badge" id="settings-about-version">v9.15.7</span>
                 </div>
                 <div class="settings-hint">Local AI-powered duplicate photo, video &amp; audio finder with Recovery Vault and Lightroom / darktable sync.</div>
                 <div class="settings-btn-row update-check-actions">
@@ -977,6 +977,7 @@
               <button class="btn btn-ghost btn-xs" id="btn-zoom-1to1" type="button" aria-pressed="false" title="Toggle 1:1 (100%) pixel loupe (Z)">1:1</button>
               <button class="btn btn-ghost btn-xs" id="btn-eye-jump" type="button" disabled title="Jump to 1:1 Eye Focus (E) — click again to cycle faces">Eye 1:1</button>
               <button class="btn btn-ghost btn-xs" id="btn-face-overlay" type="button" aria-pressed="false" disabled title="Toggle Face &amp; Eye bounding box overlay">Faces</button>
+              <button class="btn btn-ghost btn-xs" id="btn-compare-af-points" type="button" aria-pressed="false" title="Toggle Camera AF-Point Overlay (A)">AF</button>
               <button class="btn btn-ghost btn-xs" id="btn-toggle-peaking" type="button" aria-pressed="false" title="Highlight sharp in-focus edges (Focus Peaking)">Peaking</button>
               <button class="btn btn-ghost btn-xs" id="btn-toggle-histogram" type="button" aria-pressed="false" title="Toggle RGB Histogram &amp; Exposure Check">Histogram</button>
               <button class="btn btn-ghost btn-xs btn-raw-hold" id="btn-compare-raw-hold" type="button" aria-pressed="false" title="Hold \ (or press &amp; hold) to compare Original / RAW vs. Edited preview">&#92; Raw</button>
@@ -1014,7 +1015,7 @@
       </aside>
     </div>
 
-    <!-- Persistent Library Workspace (v9.14.25) -->
+    <!-- Persistent Library Workspace (v9.15.7) -->
     <section id="library-workspace" class="library-workspace hidden" aria-label="Persistent Library Workspace">
       <div class="library-topbar">
         <div class="library-topbar-search">
@@ -1065,6 +1066,8 @@
           <button type="button" class="btn btn-secondary btn-sm" id="btn-lib-gallery-export" disabled title="Export Offline HTML Proofing Gallery or Print Contact Sheet (A4 / PDF)" data-help-title="Shareable Offline Gallery &amp; Contact Sheet" data-help-body="Saves a single offline web page you can send to family or clients to pick favorites — or a clean printable contact sheet (A4 / PDF). No cloud or internet needed.">Gallery / Print&hellip;</button>
           <button type="button" class="btn btn-accent-soft btn-sm" id="btn-lib-send-session" disabled title="Add selected photo folders to Session Mode for duplicate scanning">Check in Session</button>
           <button type="button" class="btn btn-secondary btn-sm hidden" id="btn-lib-send-catalog" disabled title="Export selected library photos to Lightroom / darktable">Send to LR</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-lib-import-darktable" title="Export XMP &amp; queue selected photos (or Winners) for darktable">darktable</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-lib-check-xmp-conflicts" title="Compare GlassBox Library DB vs. on-disk darktable/Lightroom .xmp sidecars">XMP Conflicts</button>
           <span class="toolbar-divider" aria-hidden="true"></span>
           <button type="button" class="btn btn-secondary btn-sm active" id="btn-lib-edited-preview" aria-pressed="true" title="Toggle read-only darktable / Lightroom developed previews vs. original/RAW previews">Edited View</button>
           <button type="button" class="btn btn-secondary btn-sm" id="btn-lib-pair-raw-jpeg" aria-pressed="false" title="Group matching RAW + JPEG pairs in the same folder into one card and sync ratings, picks, rejects, vault, and rename">RAW+JPG</button>
@@ -1121,6 +1124,15 @@
               <button type="button" class="btn btn-ghost btn-xs" id="btn-lib-stack-exit" title="Exit Stack Similar view">&times;</button>
             </div>
           </div>
+          <div class="lib-culling-progress-bar" id="lib-culling-progress-bar" role="region" aria-label="Culling Progress">
+            <div class="lib-culling-progress-info">
+              <span class="lib-culling-progress-text" id="lib-culling-progress-text">Reviewed 0 / 0 (0%) &middot; &#9733; 0 Keep &middot; &#10005; 0 Reject &middot; &#9675; 0 Unreviewed</span>
+              <div class="lib-culling-progress-track" aria-hidden="true">
+                <div class="lib-culling-progress-fill" id="lib-culling-progress-fill" style="width: 0%"></div>
+              </div>
+            </div>
+            <button type="button" class="btn btn-secondary btn-xs lib-unreviewed-btn" id="btn-lib-filter-unreviewed" aria-pressed="false" title="Show only unreviewed photos (U)">Unreviewed Only (U)</button>
+          </div>
           <div class="lib-status-bar" id="lib-status-bar"></div>
           <div class="library-grid-scroll" id="lib-grid"></div>
           <div id="lib-map-wrap" class="lib-map-wrap hidden"></div>
@@ -1167,6 +1179,7 @@
     <button class="ctx-item" data-ctx="identify-faces" role="menuitem">Assign / Train Faces&hellip;</button>
     <button class="ctx-item" data-ctx="extract-ocr" role="menuitem">Extract Text (OCR)&hellip;</button>
     <button class="ctx-item" data-ctx="edit-xmp" role="menuitem">Edit XMP Metadata&hellip;</button>
+    <button type="button" class="ctx-item" id="ctx-assign-gps" data-ctx="assign-gps" role="menuitem">Assign GPS Location on Map&hellip;</button>
     <button class="ctx-item" data-ctx="vlm-caption" role="menuitem">Generate AI Captions (.xmp)&hellip;</button>
     <button class="ctx-item" data-ctx="vlm-compare" role="menuitem">Compare Selected with Local VLM&hellip;</button>
     <button class="ctx-item" data-ctx="add-to-album" role="menuitem">Add to Album&hellip;</button>
@@ -1188,11 +1201,12 @@
       <div class="rev-controls">
         <button class="btn btn-ghost btn-xs" id="btn-review-eye-jump" type="button" disabled title="Jump to 1:1 Eye Focus (E) — click again to cycle faces">Eye 1:1</button>
         <button class="btn btn-ghost btn-xs" id="btn-review-face-overlay" type="button" aria-pressed="false" disabled title="Toggle Face &amp; Eye overlay">Faces</button>
+        <button class="btn btn-ghost btn-xs" id="btn-review-af-points" type="button" aria-pressed="false" title="Toggle Camera AF-Point Overlay (A)">AF</button>
       </div>
     </div>
   </div>
 
-  <!-- Fullscreen Knockout Survey View Overlay (v9.14.25) -->
+  <!-- Fullscreen Knockout Survey View Overlay (v9.15.7) -->
   <div class="survey-overlay hidden" id="survey-overlay" role="dialog" aria-modal="true" aria-label="Knockout Survey View"></div>
 
   <!-- In-App Confirmation Modal (PyWebView-safe replacement for window.confirm) -->
@@ -1408,7 +1422,7 @@
       <div class="modal-header-row">
         <div class="about-title-group">
           <h3 class="modal-title" id="about-modal-title">GlassBox Photo</h3>
-          <span class="version-badge" id="about-version-badge">v9.14.25</span>
+          <span class="version-badge" id="about-version-badge">v9.15.7</span>
         </div>
         <button type="button" class="icon-btn icon-btn-sm" id="btn-about-close-x" title="Close (Esc)" aria-label="Close">&times;</button>
       </div>
@@ -1711,7 +1725,7 @@
     </div>
   </div>
 
-  <!-- Document Deduplication (OCR) Modal (v9.14.25) -->
+  <!-- Document Deduplication (OCR) Modal (v9.15.7) -->
   <div class="modal-backdrop hidden" id="ocr-doc-modal" role="dialog" aria-modal="true" aria-labelledby="ocr-doc-modal-title">
     <div class="modal-card modal-card-wide">
       <div class="modal-header-row">
@@ -1730,7 +1744,7 @@
     </div>
   </div>
 
-  <!-- Library Video Player & Frame Grab Modal (v9.14.25) -->
+  <!-- Library Video Player & Frame Grab Modal (v9.15.7) -->
   <div class="modal-backdrop hidden" id="lib-video-modal" role="dialog" aria-modal="true" aria-labelledby="lib-video-modal-title">
     <div class="modal-card modal-card-wide">
       <div class="modal-header-row">
@@ -2276,6 +2290,74 @@
           <button type="button" class="btn btn-primary btn-sm hidden" id="btn-ingest-open-shoot">Open Imported Shoot</button>
           <button type="button" class="btn btn-primary btn-sm" id="btn-ingest-start" disabled>Start Import</button>
           <button type="button" class="btn btn-ghost btn-sm" id="btn-ingest-close">Close</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- XMP Sidecar Conflict Diff Modal (v9.15.7) -->
+  <div class="modal-backdrop hidden" id="xmp-conflict-modal" role="dialog" aria-modal="true" aria-labelledby="xmp-conflict-modal-title">
+    <div class="modal-card modal-card-wide xmp-conflict-modal-card">
+      <div class="modal-header-row">
+        <div class="xmp-conflict-title-wrap">
+          <h3 class="modal-title" id="xmp-conflict-modal-title">XMP Sidecar Conflicts (GlassBox vs. darktable / External)</h3>
+          <span class="selection-pill xmp-conflict-summary-badge" id="xmp-conflict-summary">0 conflicts</span>
+        </div>
+        <button type="button" class="icon-btn icon-btn-sm" id="btn-xmp-conflict-close" title="Close (Esc)" aria-label="Close">&times;</button>
+      </div>
+      <p class="modal-subtitle">Compare metadata differences between GlassBox DB and external <code>.xmp</code> sidecars, then resolve in batch or per file.</p>
+      <div class="xmp-conflict-list" id="xmp-conflict-list" aria-live="polite"></div>
+      <div class="modal-actions xmp-conflict-modal-actions">
+        <button type="button" class="btn btn-primary btn-sm" id="btn-xmp-conflict-keep-gb" disabled title="Overwrite external .xmp sidecars with GlassBox DB metadata">Keep GlassBox (Overwrite XMP)</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-xmp-conflict-reload-dt" disabled title="Reload metadata from external .xmp sidecars into GlassBox DB">Reload from darktable XMP</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Assign GPS Location on Map Modal (v9.15.7) -->
+  <div id="geo-assign-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="geo-assign-modal-title">
+    <div class="modal-card modal-card-wide modal-card-geo-assign">
+      <div class="modal-header-row">
+        <div class="geo-assign-title-wrap">
+          <h3 class="modal-title" id="geo-assign-modal-title">Assign GPS Location to XMP</h3>
+          <span class="selection-pill" id="geo-assign-count-pill">0 photos</span>
+        </div>
+        <button type="button" class="icon-btn icon-btn-sm" id="btn-geo-assign-close" title="Close (Esc)" aria-label="Close">&times;</button>
+      </div>
+      <div class="geo-assign-toolbar">
+        <div class="geo-assign-search-wrap">
+          <input type="search" class="text-input geo-assign-search-input" id="geo-assign-search-input" placeholder="Search city or country offline (e.g. Tokyo, Paris, Zurich)…" autocomplete="off" aria-label="Search city or country" />
+          <div class="geo-assign-search-results hidden" id="geo-assign-search-results" role="listbox" aria-label="City search results"></div>
+        </div>
+        <div class="geo-assign-map-controls">
+          <button type="button" class="btn btn-secondary btn-xs" id="btn-geo-assign-zoom-out" title="Zoom Out" aria-label="Zoom Out">&minus;</button>
+          <span class="lib-map-zoom-label" id="geo-assign-zoom-label">Z1.8</span>
+          <button type="button" class="btn btn-secondary btn-xs" id="btn-geo-assign-zoom-in" title="Zoom In" aria-label="Zoom In">+</button>
+          <button type="button" class="btn btn-ghost btn-xs" id="btn-geo-assign-reset" title="Reset World View">Reset</button>
+        </div>
+      </div>
+      <div class="geo-assign-map-viewport" id="geo-assign-map-viewport"></div>
+      <div class="geo-assign-footer">
+        <div class="geo-assign-coords-row">
+          <label class="geo-assign-coord-field">
+            <span class="field-label">Lat</span>
+            <input type="number" step="0.000001" min="-90" max="90" class="text-input geo-assign-coord-input" id="geo-assign-lat" placeholder="48.856600" />
+          </label>
+          <label class="geo-assign-coord-field">
+            <span class="field-label">Lon</span>
+            <input type="number" step="0.000001" min="-180" max="180" class="text-input geo-assign-coord-input" id="geo-assign-lon" placeholder="2.352200" />
+          </label>
+          <div class="geo-assign-place-wrap">
+            <span class="field-label">Nearest Place</span>
+            <span class="geo-assign-place-label is-muted" id="geo-assign-place-label" aria-live="polite">Click anywhere on the map or search a city</span>
+          </div>
+        </div>
+        <div class="geo-assign-actions">
+          <button type="button" class="btn btn-danger-soft btn-sm" id="btn-geo-assign-clear" title="Remove GPS coordinates from XMP sidecar(s)">Clear GPS</button>
+          <div class="geo-assign-actions-right">
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-geo-assign-cancel">Cancel</button>
+            <button type="button" class="btn btn-primary btn-sm" id="btn-geo-assign-save" disabled>Save GPS to XMP</button>
+          </div>
         </div>
       </div>
     </div>

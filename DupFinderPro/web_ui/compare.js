@@ -559,6 +559,144 @@ export function renderProHistogram(img, canvas, badge = null) {
   return true;
 }
 
+export function formatAfBrandLabel(brand) {
+  const raw = String(brand || "").trim();
+  if (!raw) return "";
+  const map = {
+    sony: "Sony",
+    canon: "Canon",
+    nikon: "Nikon",
+    fujifilm: "Fujifilm",
+    fuji: "Fujifilm",
+    olympus: "Olympus",
+    om: "OM System",
+    panasonic: "Panasonic",
+    leica: "Leica",
+    pentax: "Pentax",
+    hasselblad: "Hasselblad",
+    apple: "Apple",
+  };
+  const key = raw.toLowerCase();
+  return map[key] || raw.charAt(0).toUpperCase() + raw.slice(1);
+}
+
+export function normalizeAfPoints(afPoints) {
+  const list = Array.isArray(afPoints)
+    ? afPoints
+    : Array.isArray(afPoints?.af_points)
+      ? afPoints.af_points
+      : [];
+  if (!list.length) return [];
+  const out = [];
+  for (const pt of list) {
+    if (!pt || typeof pt !== "object") continue;
+    const rawX = Number(pt.x);
+    const rawY = Number(pt.y);
+    if (!Number.isFinite(rawX) || !Number.isFinite(rawY)) continue;
+    const rawW = Number(pt.w);
+    const rawH = Number(pt.h);
+    let x = rawX;
+    let y = rawY;
+    let w = Number.isFinite(rawW) && rawW > 0 ? rawW : 0;
+    let h = Number.isFinite(rawH) && rawH > 0 ? rawH : 0;
+    if (w <= 0 || h <= 0) {
+      w = w > 0 ? w : 0.04;
+      h = h > 0 ? h : 0.04;
+      x = rawX - w / 2;
+      y = rawY - h / 2;
+    }
+    x = Math.max(0, Math.min(1, x));
+    y = Math.max(0, Math.min(1, y));
+    w = Math.max(0.01, Math.min(1 - x, w));
+    h = Math.max(0.01, Math.min(1 - y, h));
+    out.push({
+      x,
+      y,
+      w,
+      h,
+      selected: Boolean(pt.selected),
+      label: typeof pt.label === "string" ? pt.label.trim() : "",
+    });
+  }
+  return out;
+}
+
+export function pickPrimaryAfPoint(afPoints) {
+  const list = normalizeAfPoints(afPoints);
+  if (!list.length) return null;
+  const selected = list.find((p) => p.selected) || list[0];
+  return {
+    ...selected,
+    cx: Math.max(0, Math.min(1, selected.x + selected.w / 2)),
+    cy: Math.max(0, Math.min(1, selected.y + selected.h / 2)),
+  };
+}
+
+export function computeContainedImageRect(img) {
+  if (!img || !img.naturalWidth || !img.naturalHeight) return null;
+  const boxW = img.offsetWidth || img.clientWidth;
+  const boxH = img.offsetHeight || img.clientHeight;
+  if (!boxW || !boxH) return null;
+  const fitScale = Math.min(boxW / img.naturalWidth, boxH / img.naturalHeight);
+  const drawW = img.naturalWidth * fitScale;
+  const drawH = img.naturalHeight * fitScale;
+  if (drawW <= 0 || drawH <= 0) return null;
+  const left = img.offsetLeft + (boxW - drawW) / 2;
+  const top = img.offsetTop + (boxH - drawH) / 2;
+  return { left, top, width: drawW, height: drawH };
+}
+
+export function renderAfPointOverlay(overlayEl, img, afPointsOrData, visible = true) {
+  if (!overlayEl) return false;
+  const isObj = Boolean(afPointsOrData && !Array.isArray(afPointsOrData) && typeof afPointsOrData === "object");
+  const rawPoints = isObj ? afPointsOrData.af_points : afPointsOrData;
+  const points = normalizeAfPoints(rawPoints);
+  if (!visible || !points.length) {
+    overlayEl.classList.add("hidden");
+    overlayEl.replaceChildren();
+    return false;
+  }
+  const rect = computeContainedImageRect(img);
+  if (!rect) {
+    overlayEl.classList.add("hidden");
+    return false;
+  }
+  overlayEl.style.left = `${rect.left}px`;
+  overlayEl.style.top = `${rect.top}px`;
+  overlayEl.style.width = `${rect.width}px`;
+  overlayEl.style.height = `${rect.height}px`;
+
+  const brandLabel = isObj ? formatAfBrandLabel(afPointsOrData.af_camera_brand) : "";
+  const modeLabel = isObj && typeof afPointsOrData.af_mode === "string" ? afPointsOrData.af_mode.trim() : "";
+  const summaryPrefix = [brandLabel, modeLabel].filter(Boolean).join(" · ");
+
+  const frag = document.createDocumentFragment();
+  for (const pt of points) {
+    const box = document.createElement("div");
+    box.className = pt.selected ? "af-point-box is-selected" : "af-point-box";
+    box.style.left = `${(pt.x * 100).toFixed(3)}%`;
+    box.style.top = `${(pt.y * 100).toFixed(3)}%`;
+    box.style.width = `${(pt.w * 100).toFixed(3)}%`;
+    box.style.height = `${(pt.h * 100).toFixed(3)}%`;
+    const tipParts = [summaryPrefix, pt.label].filter(Boolean);
+    if (tipParts.length) {
+      box.title = tipParts.join(" · ");
+    } else {
+      box.title = pt.selected ? "Active AF Point" : "AF Point";
+    }
+    if (pt.selected && pt.label) {
+      const lbl = document.createElement("span");
+      lbl.className = "af-point-label";
+      lbl.textContent = pt.label;
+      box.appendChild(lbl);
+    }
+    frag.appendChild(box);
+  }
+  overlayEl.replaceChildren(frag);
+  overlayEl.classList.remove("hidden");
+  return true;
+}
+
 export class CompareInspector {
   constructor(bodyEl, modeControlEl, callbacks) {
     this.bodyEl = bodyEl;
@@ -584,12 +722,17 @@ export class CompareInspector {
     this.showHistogram = false;
     this.showPeaking = false;
     this.showFaceOverlay = false;
+    this.showAfPoints = false;
+    this.afPointsVisible = false;
     this.isOneToOne = false;
     this.eyeJumpIdx = 0;
     this._diffImages = null;
     this._histDrawnRoles = new Set();
     this._peakingDrawnRoles = new Set();
     this._faceDrawnRoles = new Set();
+    this._afDataByRole = { A: null, B: null };
+    this._afResizeObserver = null;
+    this._onWindowResizeAf = () => this._repositionAfOverlays();
 
     this.abBarEl = document.getElementById("inspector-ab-bar");
     this.selectAEl = document.getElementById("select-compare-a");
@@ -599,6 +742,7 @@ export class CompareInspector {
     this.btnZoom1to1El = document.getElementById("btn-zoom-1to1");
     this.btnEyeJumpEl = document.getElementById("btn-eye-jump");
     this.btnFaceOverlayEl = document.getElementById("btn-face-overlay");
+    this.btnAfPointsEl = document.getElementById("btn-compare-af-points");
     this.btnPeakingEl = document.getElementById("btn-toggle-peaking");
     this.btnHistogramEl = document.getElementById("btn-toggle-histogram");
     this.btnRawHoldEl = document.getElementById("btn-compare-raw-hold");
@@ -627,6 +771,7 @@ export class CompareInspector {
     this.btnZoom1to1El?.addEventListener("click", () => this.toggleOneToOneZoom());
     this.btnEyeJumpEl?.addEventListener("click", () => this.jumpToEyeFocus());
     this.btnFaceOverlayEl?.addEventListener("click", () => this.toggleFaceOverlay());
+    this.btnAfPointsEl?.addEventListener("click", () => this.toggleAfPointOverlay());
     this.btnPeakingEl?.addEventListener("click", () => this.togglePeaking());
     this.btnHistogramEl?.addEventListener("click", () => this.toggleHistogram());
 
@@ -657,7 +802,10 @@ export class CompareInspector {
     });
 
     document.addEventListener("keydown", (e) => {
-      if ((e.key !== "\\" && e.code !== "Backslash") || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+      const isBackslash = e.key === "\\" || e.code === "Backslash";
+      const isAfToggle = !e.shiftKey && (e.key === "a" || e.key === "A");
+      if (!isBackslash && !isAfToggle) return;
       const tag = (e.target?.tagName || "").toUpperCase();
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || e.target?.isContentEditable) return;
       if (
@@ -669,9 +817,17 @@ export class CompareInspector {
       }
       if (!this.bodyEl || this.bodyEl.offsetParent === null) return;
       if (!this.metaA?.path && !this.metaB?.path) return;
+      if (isAfToggle) {
+        if (this.zoomControlsEl?.classList.contains("hidden")) return;
+        e.preventDefault();
+        this.toggleAfPointOverlay();
+        return;
+      }
       e.preventDefault();
       this.setRawPreviewHeld(true);
     });
+
+    window.addEventListener("resize", this._onWindowResizeAf);
 
     document.addEventListener("keyup", (e) => {
       if ((e.key === "\\" || e.code === "Backslash") && this.rawPreviewHeld) {
@@ -903,6 +1059,105 @@ export class CompareInspector {
     }
   }
 
+  _getAfPointsForRole(role) {
+    const exif = this._afDataByRole?.[role];
+    return Array.isArray(exif?.af_points) ? exif.af_points : [];
+  }
+
+  _hasAnyAfPoints() {
+    return this._getAfPointsForRole("A").length > 0 || this._getAfPointsForRole("B").length > 0;
+  }
+
+  _getAfBrandLabel() {
+    const brand = this._afDataByRole?.A?.af_camera_brand || this._afDataByRole?.B?.af_camera_brand || "";
+    return formatAfBrandLabel(brand);
+  }
+
+  _syncAfButton() {
+    const btn = this.btnAfPointsEl || document.getElementById("btn-compare-af-points");
+    if (!btn) return;
+    this.btnAfPointsEl = btn;
+    const hasAf = this._hasAnyAfPoints();
+    btn.disabled = !hasAf;
+    const active = hasAf && this.showAfPoints;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-pressed", String(active));
+    const brand = this._getAfBrandLabel();
+    btn.title = hasAf
+      ? brand
+        ? `Toggle Camera AF Points overlay (A) — AF (${brand})`
+        : "Toggle Camera AF Points overlay (A)"
+      : "No Camera AF Points available in EXIF";
+  }
+
+  toggleAfPointOverlay() {
+    if (!this._hasAnyAfPoints()) return;
+    this.showAfPoints = !this.showAfPoints;
+    this.afPointsVisible = this.showAfPoints;
+    this._syncAfButton();
+    if (this.showAfPoints) {
+      this._scheduleAfOverlays(this._renderToken);
+    } else {
+      this._disconnectAfObserver();
+      this.bodyEl?.querySelectorAll(".af-point-overlay").forEach((el) => {
+        el.classList.add("hidden");
+        el.replaceChildren();
+      });
+    }
+  }
+
+  _disconnectAfObserver() {
+    if (this._afResizeObserver) {
+      this._afResizeObserver.disconnect();
+      this._afResizeObserver = null;
+    }
+  }
+
+  _repositionAfOverlays() {
+    if (!this.showAfPoints || !this.bodyEl || this.mode === "diff") return;
+    const imgs = this.bodyEl.querySelectorAll("img[data-hist-role]");
+    imgs.forEach((img) => {
+      const role = img.dataset.histRole;
+      if (!role || !img.complete || !img.naturalWidth) return;
+      const overlay = this.bodyEl.querySelector(`.af-point-overlay[data-af-role="${role}"]`);
+      if (!overlay) return;
+      renderAfPointOverlay(overlay, img, this._getAfPointsForRole(role), true);
+    });
+    this._applyZoomTransform();
+  }
+
+  _scheduleAfOverlays(token) {
+    if (this._renderToken !== token || !this.showAfPoints || this.mode === "diff" || !this.bodyEl) return;
+    this._disconnectAfObserver();
+    const imgs = this.bodyEl.querySelectorAll("img[data-hist-role]");
+    if (typeof ResizeObserver !== "undefined") {
+      this._afResizeObserver = new ResizeObserver(() => {
+        if (this._renderToken !== token || !this.showAfPoints) return;
+        this._repositionAfOverlays();
+      });
+    }
+    imgs.forEach((img) => {
+      const role = img.dataset.histRole;
+      if (!role) return;
+      const stage = img.closest(".sbs-img-stage, .wipe-layer");
+      if (this._afResizeObserver && stage) {
+        this._afResizeObserver.observe(stage);
+      }
+      const draw = () => {
+        if (this._renderToken !== token || !this.showAfPoints) return;
+        const overlay = this.bodyEl?.querySelector(`.af-point-overlay[data-af-role="${role}"]`);
+        if (!overlay) return;
+        renderAfPointOverlay(overlay, img, this._getAfPointsForRole(role), true);
+        this._applyZoomTransform();
+      };
+      if (img.complete && img.naturalWidth > 0) {
+        draw();
+      } else {
+        img.addEventListener("load", draw, { once: true });
+      }
+    });
+  }
+
   toggleOneToOneZoom() {
     if (this.zoomControlsEl?.classList.contains("hidden")) return;
     if (this.isOneToOne) {
@@ -962,7 +1217,7 @@ export class CompareInspector {
       this.zoomReadoutEl.textContent = `${Math.round(this.zoom * 100)}%`;
     }
     const transform = `translate(${this.panX}px, ${this.panY}px) scale(${this.zoom})`;
-    this.bodyEl.querySelectorAll(".zoomable-img, .diff-canvas, .peaking-overlay, .face-overlay").forEach((img) => {
+    this.bodyEl.querySelectorAll(".zoomable-img, .diff-canvas, .peaking-overlay, .face-overlay, .af-point-overlay").forEach((img) => {
       img.style.transform = transform;
     });
     const isZoomed = this.zoom > 1;
@@ -980,7 +1235,10 @@ export class CompareInspector {
     this.pathB = null;
     this.eyeJumpIdx = 0;
     this._faceDrawnRoles.clear();
+    this._afDataByRole = { A: null, B: null };
+    this._disconnectAfObserver();
     this._syncFaceButtons(false);
+    this._syncAfButton();
     this._renderToken++;
     this.resetZoom();
     this.abBarEl?.classList.add("hidden");
@@ -1039,15 +1297,22 @@ export class CompareInspector {
     if (this.exifCache.has(path)) {
       return this.exifCache.get(path);
     }
+    const cacheSet = (key, val) => {
+      if (this.exifCache.size >= 200) {
+        const firstKey = this.exifCache.keys().next().value;
+        if (firstKey !== undefined) this.exifCache.delete(firstKey);
+      }
+      this.exifCache.set(key, val);
+    };
     try {
       const resp = await fetch(`/api/exif?path=${encodeURIComponent(path)}`);
       if (!resp.ok) throw new Error("EXIF fetch failed");
       const data = await resp.json();
-      this.exifCache.set(path, data);
+      cacheSet(path, data);
       return data;
     } catch {
       const fallback = { path, has_exif: false };
-      this.exifCache.set(path, fallback);
+      cacheSet(path, fallback);
       return fallback;
     }
   }
@@ -1098,6 +1363,7 @@ export class CompareInspector {
     this._histDrawnRoles.clear();
     this._peakingDrawnRoles.clear();
     this._faceDrawnRoles.clear();
+    this._disconnectAfObserver();
     this._syncAbDropdowns(metas, refMeta, compMeta);
 
     const isAudioCompare = isAudioMeta(refMeta) || isAudioMeta(compMeta);
@@ -1138,6 +1404,11 @@ export class CompareInspector {
     const bHeadLabel = compMeta.is_best ? "B · BEST" : "B";
     const cachedExifA = this.exifCache.get(refMeta.path) || null;
     const cachedExifB = this.exifCache.get(compMeta.path) || null;
+    this._afDataByRole = {
+      A: isAudioCompare || isVideoPlay ? null : cachedExifA,
+      B: isAudioCompare || isVideoPlay || metas.length < 2 ? null : cachedExifB,
+    };
+    this._syncAfButton();
     const editPillA = renderCompareEditPillHtml(refMeta, cachedExifA);
     const editPillB = renderCompareEditPillHtml(compMeta, cachedExifB);
     const editSlotAHtml = `<span class="compare-edit-pill-slot" data-compare-edit-slot="A">${editPillA}</span>`;
@@ -1233,11 +1504,13 @@ export class CompareInspector {
               <img class="zoomable-img" data-hist-role="B" src="${compUrl}" alt="${escapeHtml(compMeta.name)}" data-img-fallback="hide" />
               <canvas class="peaking-overlay zoomable-img ${this.showPeaking ? "" : "hidden"}" data-peaking-role="B" aria-hidden="true"></canvas>
               <canvas class="face-overlay zoomable-img ${this.showFaceOverlay && hasFaces ? "" : "hidden"}" data-face-role="B" aria-hidden="true"></canvas>
+              <div class="af-point-overlay hidden" data-af-role="B" aria-hidden="true"></div>
             </div>
             <div class="wipe-layer" id="wipe-top-layer" style="clip-path: inset(0 ${100 - this.wipePercent}% 0 0);">
               <img class="zoomable-img" data-hist-role="A" src="${refUrl}" alt="${escapeHtml(refMeta.name)}" data-img-fallback="hide" />
               <canvas class="peaking-overlay zoomable-img ${this.showPeaking ? "" : "hidden"}" data-peaking-role="A" aria-hidden="true"></canvas>
               <canvas class="face-overlay zoomable-img ${this.showFaceOverlay && hasFaces ? "" : "hidden"}" data-face-role="A" aria-hidden="true"></canvas>
+              <div class="af-point-overlay hidden" data-af-role="A" aria-hidden="true"></div>
             </div>
             <div class="wipe-divider" id="wipe-divider" style="left: ${this.wipePercent}%;">
               <div class="wipe-handle" id="wipe-handle">&harr;</div>
@@ -1280,6 +1553,7 @@ export class CompareInspector {
                 <img class="zoomable-img" data-hist-role="A" src="${refUrl}" alt="${escapeHtml(refMeta.name)}" data-img-fallback="no-preview" />
                 <canvas class="peaking-overlay zoomable-img ${this.showPeaking ? "" : "hidden"}" data-peaking-role="A" aria-hidden="true"></canvas>
                 <canvas class="face-overlay zoomable-img ${this.showFaceOverlay && hasFaces ? "" : "hidden"}" data-face-role="A" aria-hidden="true"></canvas>
+                <div class="af-point-overlay hidden" data-af-role="A" aria-hidden="true"></div>
               </div>
               <div class="sbs-card-foot">
                 <div class="sbs-card-name" title="${escapeHtml(refMeta.path)}">${escapeHtml(refMeta.name)}</div>
@@ -1299,6 +1573,7 @@ export class CompareInspector {
                 <img class="zoomable-img" data-hist-role="B" src="${compUrl}" alt="${escapeHtml(compMeta.name)}" data-img-fallback="no-preview" />
                 <canvas class="peaking-overlay zoomable-img ${this.showPeaking ? "" : "hidden"}" data-peaking-role="B" aria-hidden="true"></canvas>
                 <canvas class="face-overlay zoomable-img ${this.showFaceOverlay && hasFaces ? "" : "hidden"}" data-face-role="B" aria-hidden="true"></canvas>
+                <div class="af-point-overlay hidden" data-af-role="B" aria-hidden="true"></div>
                 <div id="inspector-ocr-overlay" class="inspector-ocr-overlay hidden" aria-hidden="true"></div>
               </div>
               <div class="sbs-card-foot">
@@ -1325,6 +1600,7 @@ export class CompareInspector {
             <img class="zoomable-img" data-hist-role="A" src="${compUrl}" alt="${escapeHtml(compMeta.name)}" data-img-fallback="no-preview" />
             <canvas class="peaking-overlay zoomable-img ${this.showPeaking ? "" : "hidden"}" data-peaking-role="A" aria-hidden="true"></canvas>
             <canvas class="face-overlay zoomable-img ${this.showFaceOverlay && hasFaces ? "" : "hidden"}" data-face-role="A" aria-hidden="true"></canvas>
+            <div class="af-point-overlay hidden" data-af-role="A" aria-hidden="true"></div>
             <div id="inspector-ocr-overlay" class="inspector-ocr-overlay hidden" aria-hidden="true"></div>
           </div>
           <div class="sbs-card-foot">
@@ -1982,6 +2258,9 @@ export class CompareInspector {
         if (this.showFaceOverlay && hasFaces) {
           this._scheduleFaceOverlays(token);
         }
+        if (this.showAfPoints && this._hasAnyAfPoints()) {
+          this._scheduleAfOverlays(token);
+        }
       }
 
       // Load EXIF diff asynchronously (with cache)
@@ -2306,6 +2585,16 @@ export class CompareInspector {
       compMeta.path === refMeta.path ? this._fetchExif(refMeta.path) : this._fetchExif(compMeta.path),
     ]);
     if (this._renderToken !== token) return;
+
+    const isSingleSet = (this.currentSet?.metas?.length || 0) < 2;
+    this._afDataByRole = {
+      A: refExif || null,
+      B: isSingleSet ? null : cmpExif || null,
+    };
+    this._syncAfButton();
+    if (this.showAfPoints && this._hasAnyAfPoints()) {
+      this._scheduleAfOverlays(token);
+    }
 
     this._updateDevelopHydration(refMeta, compMeta, refExif, cmpExif);
 

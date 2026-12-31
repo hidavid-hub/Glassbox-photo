@@ -6,8 +6,10 @@ import {
   computeEyeFocusPoint,
   drawFaceOverlayOnCanvas,
   escapeHtml,
+  formatAfBrandLabel,
   formatBytes,
   formatDuration,
+  renderAfPointOverlay,
   renderProHistogram,
 } from "./compare.js";
 import { renderCurationPillsHtml } from "./utils.js";
@@ -51,6 +53,10 @@ export class ReviewOverlay {
     this.xmpTarget = "A";
     this.showFaceOverlay = false;
     this.showInfoPanel = false;
+    this.afPointsVisible = false;
+    this._afPointsCache = new Map();
+    this._afResizeRaf = 0;
+    this._afResizeObserver = null;
     this.previewRev = 0;
     this.rawPreviewHeld = false;
     this._exifCache = new Map();
@@ -68,6 +74,7 @@ export class ReviewOverlay {
     this._onKeyDown = this._handleKeyDown.bind(this);
     this._onKeyUp = this._handleKeyUp.bind(this);
     this._onWindowBlur = this._handleWindowBlur.bind(this);
+    this._onWindowResize = this._handleWindowResize.bind(this);
     this._onContextMenu = this._handleContextMenu.bind(this);
     this.overlayEl?.addEventListener("contextmenu", this._onContextMenu);
   }
@@ -137,6 +144,15 @@ export class ReviewOverlay {
     }
   }
 
+  _handleWindowResize() {
+    if (!this.isOpen || !this.afPointsVisible) return;
+    if (this._afResizeRaf) cancelAnimationFrame(this._afResizeRaf);
+    this._afResizeRaf = requestAnimationFrame(() => {
+      this._afResizeRaf = 0;
+      this._repositionAfOverlays();
+    });
+  }
+
   setPreviewRev(rev) {
     const n = Number(rev);
     this.previewRev = Number.isFinite(n) && n > 0 ? Math.round(n) : 0;
@@ -192,6 +208,7 @@ export class ReviewOverlay {
     document.addEventListener("keydown", this._onKeyDown, true);
     document.addEventListener("keyup", this._onKeyUp, true);
     window.addEventListener("blur", this._onWindowBlur);
+    window.addEventListener("resize", this._onWindowResize);
     this.render();
   }
 
@@ -223,12 +240,19 @@ export class ReviewOverlay {
         <div class="rev-controls">
           <button class="btn btn-ghost btn-xs" id="btn-review-eye-jump" type="button" disabled title="Jump to 1:1 Eye Focus (E) — click again to cycle faces">Eye 1:1</button>
           <button class="btn btn-ghost btn-xs" id="btn-review-face-overlay" type="button" aria-pressed="false" disabled title="Toggle Face &amp; Eye overlay">Faces</button>
+          <button class="btn btn-ghost btn-xs" id="btn-review-af-points" type="button" aria-pressed="false" title="Toggle Camera AF Points (A) · Shift+A to zoom to AF point">AF Points</button>
         </div>
       </div>
     `;
     document.removeEventListener("keydown", this._onKeyDown, true);
     document.removeEventListener("keyup", this._onKeyUp, true);
     window.removeEventListener("blur", this._onWindowBlur);
+    window.removeEventListener("resize", this._onWindowResize);
+    if (this._afResizeRaf) {
+      cancelAnimationFrame(this._afResizeRaf);
+      this._afResizeRaf = 0;
+    }
+    this._disconnectAfObserver();
     this.callbacks.onClose?.();
   }
 
@@ -464,6 +488,222 @@ export class ReviewOverlay {
     this.render();
   }
 
+  _disconnectAfObserver() {
+    if (this._afResizeObserver) {
+      this._afResizeObserver.disconnect();
+      this._afResizeObserver = null;
+    }
+  }
+
+  _setAfPointsCache(path, exif) {
+    if (!path || !exif || typeof exif !== "object") return;
+    const entry = {
+      af_camera_brand: exif.af_camera_brand ?? null,
+      af_mode: exif.af_mode ?? null,
+      af_points: Array.isArray(exif.af_points) ? exif.af_points : [],
+    };
+    if (this._afPointsCache.has(path)) {
+      this._afPointsCache.delete(path);
+    } else if (this._afPointsCache.size >= 200) {
+      const oldest = this._afPointsCache.keys().next().value;
+      if (oldest !== undefined) this._afPointsCache.delete(oldest);
+    }
+    this._afPointsCache.set(path, entry);
+  }
+
+  async _fetchAfData(path) {
+    if (!path) return null;
+    if (this._afPointsCache.has(path)) return this._afPointsCache.get(path);
+    const cachedExif = this._exifCache.get(path);
+    if (cachedExif) {
+      this._setAfPointsCache(path, cachedExif);
+      return this._afPointsCache.get(path);
+    }
+    try {
+      const resp = await fetch(`/api/exif?path=${encodeURIComponent(path)}`);
+      if (!resp.ok) return null;
+      const exif = await resp.json();
+      if (this._exifCache.size >= 200) {
+        const firstKey = this._exifCache.keys().next().value;
+        if (firstKey !== undefined) this._exifCache.delete(firstKey);
+      }
+      this._exifCache.set(path, exif);
+      this._setAfPointsCache(path, exif);
+      return this._afPointsCache.get(path);
+    } catch {
+      return null;
+    }
+  }
+
+  _getCurrentAfMeta() {
+    const afA = this.metaA?.path ? this._afPointsCache.get(this.metaA.path) || null : null;
+    const afB = this.metaB?.path ? this._afPointsCache.get(this.metaB.path) || null : null;
+    const hasA = Array.isArray(afA?.af_points) && afA.af_points.length > 0;
+    const hasB = Array.isArray(afB?.af_points) && afB.af_points.length > 0;
+    const known = Boolean(afA || (!this.metaA?.path && afB));
+    const brand = formatAfBrandLabel(afA?.af_camera_brand || afB?.af_camera_brand || "");
+    return { hasAny: hasA || hasB, known, brand };
+  }
+
+  _syncAfButton() {
+    const btn = this.overlayEl?.querySelector("#btn-review-af-points") || document.getElementById("btn-review-af-points");
+    if (!btn) return;
+    const { hasAny, known, brand } = this._getCurrentAfMeta();
+    const disabled = known && !hasAny;
+    btn.disabled = disabled;
+    const active = !disabled && this.afPointsVisible;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-pressed", String(active));
+    if (disabled) {
+      btn.title = "No Camera AF Points available in EXIF";
+    } else if (hasAny && brand) {
+      btn.title = `AF (${brand}) — Toggle Camera AF Points (A) · Shift+A to jump 1:1`;
+    } else {
+      btn.title = "Toggle Camera AF Points (A) · Shift+A to jump 1:1";
+    }
+  }
+
+  toggleAfPoints() {
+    if (!this.isOpen) return;
+    const { hasAny, known } = this._getCurrentAfMeta();
+    if (known && !hasAny) return;
+    this.afPointsVisible = !this.afPointsVisible;
+    this._syncAfButton();
+    if (this.afPointsVisible) {
+      this._scheduleAfOverlays(this._renderToken);
+    } else {
+      this._disconnectAfObserver();
+      this.overlayEl?.querySelectorAll(".af-point-overlay").forEach((el) => {
+        el.classList.add("hidden");
+        el.replaceChildren();
+      });
+    }
+  }
+
+  async _prefetchCurrentAfState(token) {
+    const paths = [];
+    if (this.metaA?.path) paths.push(this.metaA.path);
+    if (this.metaB?.path && this.metaB.path !== this.metaA?.path) paths.push(this.metaB.path);
+    if (!paths.length) return;
+    await Promise.all(paths.map((p) => this._fetchAfData(p)));
+    if (this._renderToken !== token || !this.isOpen) return;
+    this._syncAfButton();
+  }
+
+  _repositionAfOverlays() {
+    if (!this.isOpen || !this.afPointsVisible || !this.overlayEl) return;
+    const imgs = this.overlayEl.querySelectorAll("img[data-review-role]");
+    imgs.forEach((img) => {
+      const role = img.dataset.reviewRole;
+      if (!role || !img.complete || !img.naturalWidth) return;
+      const meta = role === "B" ? this.metaB : this.metaA;
+      const afData = meta?.path ? this._afPointsCache.get(meta.path) : null;
+      const overlayEl = this.overlayEl.querySelector(`.af-point-overlay[data-af-role="${role}"]`);
+      if (overlayEl) {
+        renderAfPointOverlay(overlayEl, img, afData, this.afPointsVisible);
+      }
+    });
+    this._applyZoomTransform();
+  }
+
+  _scheduleAfOverlays(token) {
+    if (this._renderToken !== token || !this.afPointsVisible || !this.overlayEl) return;
+    this._disconnectAfObserver();
+    const imgs = this.overlayEl.querySelectorAll("img[data-review-role]");
+    if (typeof ResizeObserver !== "undefined") {
+      this._afResizeObserver = new ResizeObserver(() => {
+        if (this._renderToken !== token || !this.isOpen || !this.afPointsVisible) return;
+        this._repositionAfOverlays();
+      });
+    }
+    imgs.forEach((img) => {
+      const role = img.dataset.reviewRole;
+      if (!role) return;
+      const stage = img.closest(".rev-img-stage, .wipe-layer");
+      if (this._afResizeObserver && stage) {
+        this._afResizeObserver.observe(stage);
+      }
+      const meta = role === "B" ? this.metaB : this.metaA;
+      if (!meta?.path) return;
+      const renderNow = async () => {
+        const afData = await this._fetchAfData(meta.path);
+        if (this._renderToken !== token || !this.afPointsVisible) return;
+        this._syncAfButton();
+        const overlayEl = this.overlayEl.querySelector(`.af-point-overlay[data-af-role="${role}"]`);
+        if (!overlayEl) return;
+        if (img.complete && img.naturalWidth > 0) {
+          renderAfPointOverlay(overlayEl, img, afData, this.afPointsVisible);
+          this._applyZoomTransform();
+        } else {
+          img.addEventListener(
+            "load",
+            () => {
+              if (this._renderToken !== token || !this.afPointsVisible) return;
+              renderAfPointOverlay(overlayEl, img, afData, this.afPointsVisible);
+              this._applyZoomTransform();
+            },
+            { once: true }
+          );
+        }
+      };
+      renderNow();
+    });
+  }
+
+  async zoomToAfPoint() {
+    if (!this.isOpen || !this.metaA?.path) return;
+    const token = this._renderToken;
+    const afData = await this._fetchAfData(this.metaA.path);
+    if (this._renderToken !== token || !this.isOpen) return;
+    const points = Array.isArray(afData?.af_points) ? afData.af_points.filter((p) => p && typeof p === "object") : [];
+    if (!points.length) return;
+
+    const pt = points.find((p) => p.selected) || points[0];
+    const pw = Number.isFinite(Number(pt.w)) && Number(pt.w) > 0 ? Number(pt.w) : 0;
+    const ph = Number.isFinite(Number(pt.h)) && Number(pt.h) > 0 ? Number(pt.h) : 0;
+    const cx = Math.max(0, Math.min(1, (Number(pt.x) || 0) + pw * 0.5));
+    const cy = Math.max(0, Math.min(1, (Number(pt.y) || 0) + ph * 0.5));
+
+    const imgs = [...this.overlayEl.querySelectorAll("img.zoomable-img")];
+    const targetImg =
+      imgs.find((img) => img.dataset.reviewRole === "A" && img.naturalWidth > 0 && img.clientWidth > 0) ||
+      imgs.find((img) => img.naturalWidth > 0 && img.clientWidth > 0);
+
+    const applyJump = (img) => {
+      if (!img || !img.naturalWidth || !img.naturalHeight || !img.clientWidth || !img.clientHeight) return;
+      const boxW = img.clientWidth;
+      const boxH = img.clientHeight;
+      const fitScale = Math.min(boxW / img.naturalWidth, boxH / img.naturalHeight);
+      const drawW = img.naturalWidth * fitScale;
+      const drawH = img.naturalHeight * fitScale;
+      if (drawW <= 0 || drawH <= 0) return;
+
+      const factor = img.naturalWidth / drawW;
+      const targetZoom = Math.max(2, Math.min(8, Math.round(factor * 100) / 100));
+      this.isOneToOne = true;
+      this.panX = Math.round((0.5 - cx) * drawW * targetZoom);
+      this.panY = Math.round((0.5 - cy) * drawH * targetZoom);
+      this.setZoom(targetZoom, true);
+    };
+
+    if (targetImg) {
+      applyJump(targetImg);
+      return;
+    }
+
+    const pendingImg = imgs.find((img) => img.dataset.reviewRole === "A") || imgs[0];
+    if (pendingImg) {
+      pendingImg.addEventListener(
+        "load",
+        () => {
+          if (this._renderToken !== token) return;
+          applyJump(pendingImg);
+        },
+        { once: true }
+      );
+    }
+  }
+
   _scheduleReviewHistograms(token) {
     if (this._renderToken !== token || !this.showInfoPanel) return;
     const imgs = this.overlayEl.querySelectorAll("img[data-review-role]");
@@ -501,6 +741,7 @@ export class ReviewOverlay {
             if (firstKey !== undefined) this._exifCache.delete(firstKey);
           }
           this._exifCache.set(meta.path, exif);
+          this._setAfPointsCache(meta.path, exif);
         }
       } catch {
         exif = null;
@@ -589,18 +830,52 @@ export class ReviewOverlay {
       }
       if (pNames.length) metricRows.push(["People", pNames.join(", ")]);
     }
+    const _REVIEW_NOISE_TAG_TOKENS = new Set([
+      "darktable",
+      "format",
+      "dupfinder",
+      "auto",
+      "ai",
+      "scene",
+      "subject",
+      "person",
+      "changed",
+      "exported",
+      "skipped",
+      "style",
+      "raw",
+      "arw",
+      "cr2",
+      "cr3",
+      "nef",
+      "dng",
+      "raf",
+      "orf",
+      "rw2",
+      "pef",
+      "jpg",
+      "jpeg",
+      "heic",
+    ]);
+    const cleanXmpTags = [];
     if (Array.isArray(leftMeta.xmp_tags) && leftMeta.xmp_tags.length) {
       const seenT = new Set();
-      const tNames = [];
       for (const raw of leftMeta.xmp_tags) {
         const full = String(raw || "").trim();
         if (!full) continue;
-        const leaf = full.includes("|") ? full.split("|").pop().trim() : full;
-        if (!leaf || seenT.has(leaf.toLowerCase())) continue;
-        seenT.add(leaf.toLowerCase());
-        tNames.push(`#${leaf}`);
+        const lowFull = full.toLowerCase();
+        if (lowFull.startsWith("darktable|") || lowFull.startsWith("darktable/")) continue;
+        const parts = full.split(/[|/]/).map((p) => p.trim()).filter(Boolean);
+        const leaf = parts.length ? parts[parts.length - 1] : full;
+        const lowLeaf = leaf.toLowerCase();
+        if (!leaf || _REVIEW_NOISE_TAG_TOKENS.has(lowFull) || _REVIEW_NOISE_TAG_TOKENS.has(lowLeaf)) continue;
+        if (seenT.has(lowLeaf)) continue;
+        seenT.add(lowLeaf);
+        cleanXmpTags.push({ leaf, full });
       }
-      if (tNames.length) metricRows.push(["XMP Tags", tNames.join(" ")]);
+      if (cleanXmpTags.length) {
+        metricRows.push(["XMP Tags", cleanXmpTags.slice(0, 6).map((t) => `#${t.leaf}`).join(" ")]);
+      }
     }
     {
       const gazeParts = [];
@@ -672,12 +947,12 @@ export class ReviewOverlay {
       )
       .join("");
 
-    const tags = Array.isArray(leftMeta.xmp_tags) ? leftMeta.xmp_tags.filter(Boolean).slice(0, 12) : [];
+    const tags = cleanXmpTags.slice(0, 12);
     const tagsHtml = tags.length
       ? `
         <div class="rev-info-section">
           <div class="rev-info-head"><span>XMP Tags (${tags.length})</span></div>
-          <div class="rev-info-tags">${tags.map((t) => `<span class="xmp-tag-pill">${escapeHtml(t)}</span>`).join("")}</div>
+          <div class="rev-info-tags">${tags.map((t) => `<span class="xmp-tag-pill" title="${escapeHtml(t.full)}">#${escapeHtml(t.leaf)}</span>`).join("")}</div>
         </div>
       `
       : "";
@@ -730,7 +1005,7 @@ export class ReviewOverlay {
     const readout = this.overlayEl.querySelector("#rev-zoom-text");
     if (readout) readout.textContent = `${Math.round(this.zoom * 100)}%`;
     const transform = `translate(${this.panX}px, ${this.panY}px) scale(${this.zoom})`;
-    this.overlayEl.querySelectorAll(".zoomable-img, .face-overlay").forEach((elNode) => {
+    this.overlayEl.querySelectorAll(".zoomable-img, .face-overlay, .af-point-overlay").forEach((elNode) => {
       elNode.style.transform = transform;
     });
     const zoomed = this.zoom > 1;
@@ -1132,10 +1407,14 @@ export class ReviewOverlay {
       e.preventDefault();
       e.stopPropagation();
       this.unflagCurrent();
-    } else if (isSingle && (key === "a" || key === "A") && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    } else if ((key === "a" || key === "A") && !e.ctrlKey && !e.metaKey && !e.altKey) {
       e.preventDefault();
       e.stopPropagation();
-      this.setAutoAdvance(!this.autoAdvance);
+      if (e.shiftKey) {
+        this.zoomToAfPoint();
+      } else {
+        this.toggleAfPoints();
+      }
     } else if (isSingle && (key === "m" || key === "M") && !e.ctrlKey && !e.metaKey && !e.altKey) {
       e.preventDefault();
       e.stopPropagation();
@@ -1154,10 +1433,6 @@ export class ReviewOverlay {
       } else {
         this.toggleRejectCurrent();
       }
-    } else if ((key === "a" || key === "A") && !isSingle && !e.ctrlKey && !e.metaKey && !e.altKey) {
-      e.preventDefault();
-      e.stopPropagation();
-      this.rejectSlot("left");
     } else if ((key === "x" || key === "X") && !isSingle && !e.ctrlKey && !e.metaKey && !e.altKey) {
       e.preventDefault();
       e.stopPropagation();
@@ -1307,6 +1582,7 @@ export class ReviewOverlay {
               <img class="zoomable-img" data-review-role="A" src="${leftUrl}" alt="${escapeHtml(leftMeta.name)}" />
               <span class="raw-preview-pill ${this.rawPreviewHeld ? "" : "hidden"}" id="single-photo-raw-pill" aria-live="polite">ORIGINAL / RAW</span>
               <canvas class="face-overlay zoomable-img ${faceOverlayVisible ? "" : "hidden"}" data-face-role="A" aria-hidden="true"></canvas>
+              <div class="af-point-overlay hidden" data-af-role="A" aria-hidden="true"></div>
             </div>
             <div class="rev-pane-foot" title="${escapeHtml(leftMeta.path)}">${escapeHtml(leftMeta.path)}</div>
           </div>
@@ -1319,10 +1595,12 @@ export class ReviewOverlay {
           <div class="wipe-layer">
             <img class="zoomable-img" data-review-role="B" src="${rightUrl}" alt="${escapeHtml(rightMeta.name)}" />
             <canvas class="face-overlay zoomable-img ${faceOverlayVisible ? "" : "hidden"}" data-face-role="B" aria-hidden="true"></canvas>
+            <div class="af-point-overlay hidden" data-af-role="B" aria-hidden="true"></div>
           </div>
           <div class="wipe-layer" id="rev-wipe-top" style="clip-path: inset(0 ${100 - this.wipePercent}% 0 0);">
             <img class="zoomable-img" data-review-role="A" src="${leftUrl}" alt="${escapeHtml(leftMeta.name)}" />
             <canvas class="face-overlay zoomable-img ${faceOverlayVisible ? "" : "hidden"}" data-face-role="A" aria-hidden="true"></canvas>
+            <div class="af-point-overlay hidden" data-af-role="A" aria-hidden="true"></div>
           </div>
           <div class="wipe-divider" id="rev-wipe-divider" style="left: ${this.wipePercent}%;">
             <div class="wipe-handle" id="rev-wipe-handle">&harr;</div>
@@ -1355,6 +1633,7 @@ export class ReviewOverlay {
               <img class="zoomable-img" data-review-role="A" src="${leftUrl}" alt="${escapeHtml(leftMeta.name)}" />
               <span class="raw-preview-pill ${this.rawPreviewHeld ? "" : "hidden"}" id="single-photo-raw-pill" aria-live="polite">ORIGINAL / RAW</span>
               <canvas class="face-overlay zoomable-img ${faceOverlayVisible ? "" : "hidden"}" data-face-role="A" aria-hidden="true"></canvas>
+              <div class="af-point-overlay hidden" data-af-role="A" aria-hidden="true"></div>
             </div>
             <div class="rev-pane-foot" title="${escapeHtml(leftMeta.path)}">${escapeHtml(leftMeta.path)}</div>
           </div>
@@ -1373,6 +1652,7 @@ export class ReviewOverlay {
             <div class="rev-img-stage">
               <img class="zoomable-img" data-review-role="B" src="${rightUrl}" alt="${escapeHtml(rightMeta.name)}" />
               <canvas class="face-overlay zoomable-img ${faceOverlayVisible ? "" : "hidden"}" data-face-role="B" aria-hidden="true"></canvas>
+              <div class="af-point-overlay hidden" data-af-role="B" aria-hidden="true"></div>
             </div>
             <div class="rev-pane-foot" title="${escapeHtml(rightMeta.path)}">${escapeHtml(rightMeta.path)}</div>
           </div>
@@ -1522,6 +1802,7 @@ export class ReviewOverlay {
             <button class="btn btn-ghost btn-xs" id="rev-zoom-reset" title="Reset Zoom (0)">Reset</button>
             <button class="btn btn-ghost btn-xs ${hasFaces && this.isOneToOne ? "active" : ""}" id="btn-review-eye-jump" type="button" aria-pressed="${hasFaces && this.isOneToOne ? "true" : "false"}" ${hasFaces ? "" : "disabled"} title="Jump to 1:1 Eye Focus (E) — click again to cycle faces">Eye 1:1</button>
             <button class="btn btn-ghost btn-xs ${faceOverlayVisible ? "active" : ""}" id="btn-review-face-overlay" type="button" aria-pressed="${faceOverlayVisible ? "true" : "false"}" ${hasFaces ? "" : "disabled"} title="Toggle Face &amp; Eye overlay">Faces</button>
+            <button class="btn btn-ghost btn-xs ${this.afPointsVisible ? "active" : ""}" id="btn-review-af-points" type="button" aria-pressed="${this.afPointsVisible ? "true" : "false"}" title="Toggle Camera AF Points (A) · Shift+A to zoom to AF point">AF Points</button>
             <button class="btn btn-ghost btn-xs ${this.showInfoPanel ? "active" : ""}" id="btn-review-info-panel" type="button" aria-pressed="${this.showInfoPanel ? "true" : "false"}" title="Toggle Histogram &amp; EXIF Info Panel (H)">Info &middot; Hist</button>
             <button class="btn btn-ghost btn-xs btn-raw-hold ${this.rawPreviewHeld ? "active" : ""}" id="rev-btn-raw-hold" type="button" aria-pressed="${this.rawPreviewHeld ? "true" : "false"}" title="Hold \ (or press &amp; hold) to compare Original / RAW vs. Edited preview">&#92; Original</button>
           </div>
@@ -1551,6 +1832,7 @@ export class ReviewOverlay {
     `;
 
     this._syncFaceButtons(hasFaces);
+    this._syncAfButton();
     this._applyZoomTransform();
     this._wireOverlayEvents();
     this._setupFilmstripTrack(isSingle, safeLeftIdx);
@@ -1563,6 +1845,10 @@ export class ReviewOverlay {
     if (faceOverlayVisible) {
       this._scheduleFaceOverlays(token);
     }
+    if (this.afPointsVisible) {
+      this._scheduleAfOverlays(token);
+    }
+    this._prefetchCurrentAfState(token);
     if (this.showInfoPanel) {
       this._scheduleReviewHistograms(token);
       this._loadReviewExif(leftMeta, token);
@@ -1800,6 +2086,7 @@ export class ReviewOverlay {
     this.overlayEl.querySelector("#rev-zoom-reset")?.addEventListener("click", () => this.setZoom(1));
     this.overlayEl.querySelector("#btn-review-eye-jump")?.addEventListener("click", () => this.reviewCompare.jumpToEyeFocus());
     this.overlayEl.querySelector("#btn-review-face-overlay")?.addEventListener("click", () => this.reviewCompare.toggleFaceOverlay());
+    (this.overlayEl.querySelector("#btn-review-af-points") || document.getElementById("btn-review-af-points"))?.addEventListener("click", () => this.toggleAfPoints());
     this.overlayEl.querySelector("#btn-review-info-panel")?.addEventListener("click", () => this.toggleInfoPanel());
 
     this.overlayEl.querySelector("#rev-mode-control")?.addEventListener("click", (e) => {

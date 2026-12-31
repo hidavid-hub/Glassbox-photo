@@ -777,9 +777,36 @@ class LibrarySyncWorker:
                         eff_xmp_mtime = float(xmp_bundle["xmp_mtime"] or xmp_mtime)
                     else:
                         xmp_tags = []
-                        xmp_meta = {"rating": None, "label": "", "title": "", "description": ""}
+                        xmp_meta = {
+                            "rating": None,
+                            "label": "",
+                            "title": "",
+                            "description": "",
+                            "gps_lat": None,
+                            "gps_lon": None,
+                        }
                         has_develop_edits = False
                         eff_xmp_mtime = 0.0
+
+                    # Prefer XMP sidecar GPS (e.g. assigned via Map or darktable/LR) over missing/older EXIF GPS
+                    eff_lat = img_meta.get("lat")
+                    eff_lon = img_meta.get("lon")
+                    eff_place_tag = str(img_meta.get("place_tag") or "")
+                    xmp_lat = xmp_meta.get("gps_lat")
+                    xmp_lon = xmp_meta.get("gps_lon")
+                    if (
+                        xmp_lat is not None
+                        and xmp_lon is not None
+                        and math.isfinite(float(xmp_lat))
+                        and math.isfinite(float(xmp_lon))
+                        and -90.0 <= float(xmp_lat) <= 90.0
+                        and -180.0 <= float(xmp_lon) <= 180.0
+                    ):
+                        eff_lat = round(float(xmp_lat), 6)
+                        eff_lon = round(float(xmp_lon), 6)
+                        geo_xmp = reverse_geocode(eff_lat, eff_lon)
+                        if geo_xmp and geo_xmp.get("display"):
+                            eff_place_tag = str(geo_xmp["display"])
 
                     nk = os.path.normcase(os.path.normpath(cpath))
                     p_entries = people_by_norm.get(nk) or []
@@ -812,9 +839,9 @@ class LibrarySyncWorker:
                             "aperture": img_meta.get("aperture"),
                             "exposure_time_sec": img_meta.get("exposure_time_sec"),
                             "iso": img_meta.get("iso"),
-                            "lat": img_meta.get("lat"),
-                            "lon": img_meta.get("lon"),
-                            "place_tag": str(img_meta.get("place_tag") or ""),
+                            "lat": eff_lat,
+                            "lon": eff_lon,
+                            "place_tag": eff_place_tag,
                             "sharpness": sharpness,
                             "quality_score": quality_score,
                             "aesthetic_score": aesthetic_score,

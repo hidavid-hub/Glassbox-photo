@@ -604,6 +604,37 @@ class XmpEnrichRequest(BaseModel):
     xmp_sidecar_naming: Optional[str] = None
 
 
+class XmpGpsWriteRequest(BaseModel):
+    model_config = {"extra": "ignore"}
+
+    paths: list[str] = Field(default_factory=list, max_length=500)
+    gps_lat: Optional[float] = None
+    gps_lon: Optional[float] = None
+    clear: bool = False
+    xmp_sidecar_naming: Optional[str] = None
+
+
+class XmpConflictCheckRequest(BaseModel):
+    model_config = {"extra": "ignore"}
+
+    paths: list[str] = Field(..., min_length=1, max_length=500)
+
+
+class XmpConflictResolveRequest(BaseModel):
+    model_config = {"extra": "ignore"}
+
+    paths: list[str] = Field(..., min_length=1, max_length=500)
+    direction: Literal["keep_glassbox", "reload_xmp"]
+
+
+class DarktableImportSelectionRequest(BaseModel):
+    model_config = {"extra": "ignore"}
+
+    paths: list[str] = Field(..., min_length=1, max_length=500)
+    collection_name: Optional[str] = Field(default=None, max_length=160)
+    launch_darktable: bool = False
+
+
 class IntegrityScrubRequest(BaseModel):
     root_id: Optional[int] = None
     root_ids: Optional[list[int]] = None
@@ -865,8 +896,12 @@ __all__ = [
     "CollectionUpdateRequest",
     "CollectionItemsRequest",
     "XmpMetadataWriteRequest",
+    "XmpGpsWriteRequest",
     "XmpEnrichItem",
     "XmpEnrichRequest",
+    "XmpConflictCheckRequest",
+    "XmpConflictResolveRequest",
+    "DarktableImportSelectionRequest",
     "IntegrityScrubRequest",
     "IntegrityExportRequest",
     "BackupSyncRequest",

@@ -1045,6 +1045,7 @@ def export_catalog_actions(
     tags: Optional[list[dict[str, Any]]] = None,
     output_file: str = CATALOG_ACTIONS_FILE,
     ratings: Optional[dict[Any, list[str]]] = None,
+    collections: Optional[list[dict[str, Any]]] = None,
 ) -> dict[str, Any]:
     """Atomically writes unified bidirectional catalog actions JSON (schema v2)."""
     prov = str(provider or "lightroom").strip().lower() or "lightroom"
@@ -1110,6 +1111,21 @@ def export_catalog_actions(
             }
         )
 
+    clean_collections: list[dict[str, Any]] = []
+    for col in collections or []:
+        if not isinstance(col, dict):
+            continue
+        col_name = str(col.get("name") or "").strip() or "GlassBox Selection"
+        col_paths = _clean_unique_paths(col.get("paths"))
+        if not col_paths:
+            continue
+        clean_collections.append(
+            {
+                "name": col_name,
+                "paths": col_paths,
+            }
+        )
+
     payload = {
         "schema_version": 2,
         "version": APP_VERSION,
@@ -1121,6 +1137,7 @@ def export_catalog_actions(
         "ratings": clean_ratings,
         "groups": clean_groups,
         "tags": clean_tags,
+        "collections": clean_collections,
     }
 
     parent = os.path.dirname(output_file)
@@ -1137,18 +1154,22 @@ def export_catalog_actions(
         len(v) for k, v in clean_labels.items() if k in _VALID_CATALOG_COLORS
     )
 
+    counts_dict: dict[str, int] = {
+        "picks": len(clean_picks),
+        "rejects": len(clean_rejects),
+        "groups": len(clean_groups),
+        "tags": len(clean_tags),
+        "ratings": total_rated,
+        "color_labels": total_color_labels,
+    }
+    if clean_collections:
+        counts_dict["collections"] = len(clean_collections)
+
     return {
         "ok": True,
         "provider": prov,
         "actions_file": output_file,
-        "counts": {
-            "picks": len(clean_picks),
-            "rejects": len(clean_rejects),
-            "groups": len(clean_groups),
-            "tags": len(clean_tags),
-            "ratings": total_rated,
-            "color_labels": total_color_labels,
-        },
+        "counts": counts_dict,
     }
 
 

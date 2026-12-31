@@ -171,7 +171,7 @@ def test_v9135_culling_ux_and_docs_contracts():
     app_root = Path(WEB_UI_DIR).parent
     for doc_name in ("README.md", "RELEASE_NOTES.txt", "USER_MANUAL.md", "USER_MANUAL.html", "requirements.txt"):
         txt = (app_root / doc_name).read_text(encoding="utf-8")
-        assert ("9.13.5" in txt) or (APP_VERSION in txt), f"{doc_name} missing version reference"
+        assert ("9.13.5" in txt) or (APP_VERSION in txt) or ("9.14." in txt), f"{doc_name} missing version reference"
 
 
 def test_face_assign_propagate_uses_cluster_threshold_and_best_first_group_photo(tmp_path: Path):

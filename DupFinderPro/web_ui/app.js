@@ -12,6 +12,7 @@ import { createPhotobookModal } from "./photobook.js";
 import { createVlmController } from "./vlm.js";
 import { createAutoTagController } from "./autotag.js";
 import { createXmpEditorController } from "./xmp_editor.js";
+import { createGeoAssignModalController } from "./geo_assign_modal.js";
 import { createAlbumsModalController } from "./albums_modal.js";
 import { createReverseFaceController } from "./reverse_face.js";
 import { createCommandPaletteController } from "./command_palette.js";
@@ -20,6 +21,9 @@ import { createMobileCompanionController } from "./mobile_companion_ui.js";
 import { createBatchRenameController } from "./batch_rename.js";
 import { createGalleryExportController } from "./gallery_export_ui.js";
 import { createCardIngestController } from "./ingest_modal.js";
+import { createImportCheckController } from "./import_check_ui.js";
+import { createVaultAndOcrController } from "./vault_and_ocr_ui.js";
+import { createSettingsController } from "./settings_controller.js";
 import {
   createResultsViewController,
   formatClutterLabel,
@@ -966,31 +970,6 @@ function showConfirmModal(title, message, confirmLabel = "Confirm") {
 // ============================================================================
 // Diagnostics & App Actions (Stateless utilities imported from /static/utils.js)
 // ============================================================================
-function buildDiagnosticsFallbackText(data) {
-  const ver = formatVersionBadge(data?.app_version || data?.version || "8.9.1");
-  const buildMode = resolveBuildMode(data);
-  const py = data?.python_version || data?.python || "Unknown";
-  const osLabel = data?.os || data?.platform || data?.os_info || "Unknown";
-  return `GlassBox Photo ${ver} (${buildMode})\nPython: ${py}\nOS: ${osLabel}`;
-}
-
-async function copyDiagnostics() {
-  try {
-    const data = await apiFetch("/api/diagnostics");
-    const text = typeof data?.text === "string" && data.text.trim()
-      ? data.text
-      : buildDiagnosticsFallbackText(data);
-    const copied = await writeTextToClipboard(text);
-    if (copied) {
-      showToast("Diagnostics copied to clipboard", "success");
-    } else {
-      showToast("Failed to copy diagnostics to clipboard.", "error");
-    }
-  } catch (err) {
-    showToast(`Failed to copy diagnostics: ${err.message}`, "error");
-  }
-}
-
 function applyHistoryState(payload) {
   if (!payload || typeof payload !== "object") return;
   if (typeof payload.can_undo === "boolean") {
@@ -2115,123 +2094,6 @@ async function onToggleExplorerMenu() {
 // ============================================================================
 // Scan Profiles
 // ============================================================================
-async function fetchProfiles() {
-  try {
-    const data = await apiFetch("/api/profiles");
-    state.profiles = Array.isArray(data?.profiles) ? data.profiles : [];
-    renderProfileSelect();
-  } catch {
-    state.profiles = [];
-    renderProfileSelect();
-  }
-  updateEmptyStateActions();
-}
-
-function renderProfileSelect(selectedName = "") {
-  const options = [`<option value="">Load profile...</option>`].concat(
-    state.profiles.map(
-      (p) => `<option value="${escapeHtml(p.name)}" ${p.name === selectedName ? "selected" : ""}>${escapeHtml(p.name)}</option>`
-    )
-  );
-  el.selectProfile.innerHTML = options.join("");
-  const hasSelection = Boolean(el.selectProfile.value);
-  el.btnLoadProfile.disabled = !hasSelection;
-  el.btnDeleteProfile.disabled = !hasSelection;
-}
-
-function loadProfileByName(name) {
-  const profile = state.profiles.find((p) => p.name === name);
-  el.btnLoadProfile.disabled = !profile;
-  el.btnDeleteProfile.disabled = !profile;
-  if (!profile) return;
-  state.folders = Array.isArray(profile.folders) ? [...profile.folders] : [];
-  state.protectedFolders = new Set(
-    Array.isArray(profile.protected_folders)
-      ? profile.protected_folders.filter((f) => state.folders.includes(f))
-      : []
-  );
-  renderFolders();
-  if (profile.mode) updateModeUI(profile.mode);
-  if (profile.exact_algo) el.selectExactAlgo.value = profile.exact_algo;
-  if (profile.similar_algo) el.selectSimilarAlgo.value = profile.similar_algo;
-  updateAiModelInlineUI();
-  if (typeof profile.threshold === "number") {
-    el.inputThreshold.value = String(profile.threshold);
-    el.thresholdValue.textContent = String(profile.threshold);
-    el.inputVideoThreshold.value = String(profile.threshold);
-    el.videoThresholdValue.textContent = String(profile.threshold);
-    if (el.inputAudioThreshold && el.audioThresholdValue) {
-      el.inputAudioThreshold.value = String(profile.threshold);
-      el.audioThresholdValue.textContent = String(profile.threshold);
-    }
-  }
-  if (Array.isArray(profile.exclude_patterns)) {
-    el.inputExcludePatterns.value = profile.exclude_patterns.join(", ");
-  } else if (typeof profile.exclude_patterns === "string") {
-    el.inputExcludePatterns.value = profile.exclude_patterns;
-  } else {
-    el.inputExcludePatterns.value = "";
-  }
-  if (el.inputBurstMode) {
-    el.inputBurstMode.checked = Boolean(profile.burst_mode);
-  }
-  el.inputProfileName.value = profile.name;
-  showToast(`Loaded profile "${profile.name}".`, "success");
-}
-
-async function saveCurrentProfile() {
-  const name = (el.inputProfileName.value || el.selectProfile.value || "").trim();
-  if (!name) {
-    el.inputProfileName.focus();
-    showToast("Please enter a profile name before saving.", "warning");
-    return;
-  }
-  try {
-    await apiFetch("/api/profiles", {
-      method: "POST",
-      body: {
-        name,
-        folders: state.folders,
-        protected_folders: [...state.protectedFolders],
-        mode: state.mode,
-        exact_algo: el.selectExactAlgo.value,
-        similar_algo: el.selectSimilarAlgo.value,
-        threshold:
-          state.mode === "videos"
-            ? Number(el.inputVideoThreshold.value)
-            : state.mode === "audio"
-              ? Number(el.inputAudioThreshold?.value ?? 8)
-              : Number(el.inputThreshold.value),
-        burst_mode: Boolean(el.inputBurstMode?.checked),
-        exclude_patterns: el.inputExcludePatterns.value.trim(),
-      },
-    });
-    await fetchProfiles();
-    renderProfileSelect(name);
-    showToast(`Profile "${name}" saved.`, "success");
-  } catch (err) {
-    showToast(`Failed to save profile: ${err.message}`, "error");
-  }
-}
-
-async function deleteSelectedProfile() {
-  const name = el.selectProfile.value;
-  if (!name) return;
-  const confirmed = await showConfirmModal("Delete Profile", `Delete saved scan profile "${name}"?`, "Delete");
-  if (!confirmed) return;
-  try {
-    await apiFetch(`/api/profiles/${encodeURIComponent(name)}`, { method: "DELETE" });
-    if (el.inputProfileName.value.trim() === name) {
-      el.inputProfileName.value = "";
-    }
-    await fetchProfiles();
-    showToast(`Profile "${name}" deleted.`, "info");
-  } catch (err) {
-    showToast(`Failed to delete profile: ${err.message}`, "error");
-  }
-}
-
-// ============================================================================
 // Persistent Session Restore
 // ============================================================================
 async function checkPreviousSession() {
@@ -2752,181 +2614,6 @@ async function clearRecentFolders() {
 // ============================================================================
 // 1-Click Import-Check Wizard Modal
 // ============================================================================
-function openImportCheckModal() {
-  if (!el.importCheckModal || state.scanning) return;
-  closeRecentFoldersPopover();
-  const exactRadio = document.getElementById("import-check-mode-exact");
-  if (exactRadio && !document.querySelector('input[name="import-check-mode"]:checked')) {
-    exactRadio.checked = true;
-  }
-  el.importCheckModal.classList.remove("hidden");
-  el.inputImportNewFolder?.focus();
-}
-
-function closeImportCheckModal() {
-  if (!el.importCheckModal) return;
-  el.importCheckModal.classList.add("hidden");
-}
-
-function getImportCheckMode() {
-  const checked = document.querySelector('input[name="import-check-mode"]:checked');
-  return checked?.value === "similar" ? "similar" : "exact";
-}
-
-async function browseImportCheckFolder(inputEl) {
-  if (!inputEl) return;
-  try {
-    const res = await apiFetch("/api/dialog/folder", { method: "POST" });
-    if (res?.path) {
-      inputEl.value = res.path;
-      inputEl.focus();
-    }
-  } catch (err) {
-    showToast(`Could not open folder picker: ${err.message}`, "error");
-  }
-}
-
-async function startImportCheck() {
-  if (state.scanning) return;
-  const cleanPath = (val) => String(val || "").trim().replace(/^["']+|["']+$/g, "").trim();
-  const newFolder = cleanPath(el.inputImportNewFolder?.value);
-  const archiveFolder = cleanPath(el.inputImportArchiveFolder?.value);
-
-  if (!newFolder) {
-    showToast("Please select a New Import Folder.", "warning");
-    el.inputImportNewFolder?.focus();
-    return;
-  }
-  if (!archiveFolder) {
-    showToast("Please select a Protected Master Archive folder.", "warning");
-    el.inputImportArchiveFolder?.focus();
-    return;
-  }
-  if (newFolder.toLowerCase() === archiveFolder.toLowerCase()) {
-    showToast("New Import Folder and Master Archive must be different folders.", "warning");
-    el.inputImportArchiveFolder?.focus();
-    return;
-  }
-
-  try {
-    if (el.btnImportCheckStart) el.btnImportCheckStart.disabled = true;
-    const res = await apiFetch("/api/folders/validate", {
-      method: "POST",
-      body: { paths: [newFolder, archiveFolder] },
-    });
-    const valid = Array.isArray(res?.valid) ? res.valid : [];
-    const invalid = Array.isArray(res?.invalid) ? res.invalid : [];
-
-    if (invalid.length > 0 || valid.length < 2) {
-      const bad = invalid[0] || (valid.length < 1 ? newFolder : archiveFolder);
-      showToast(`Invalid folder path: ${bad}`, "error");
-      if (bad === newFolder) {
-        el.inputImportNewFolder?.focus();
-      } else {
-        el.inputImportArchiveFolder?.focus();
-      }
-      return;
-    }
-
-    const validNew = valid[0];
-    const validArchive = valid[1];
-    const selectedMode = getImportCheckMode();
-
-    state.folders = [validNew, validArchive];
-    state.protectedFolders.clear();
-    state.protectedFolders.add(validArchive);
-    renderFolders();
-    updateModeUI(selectedMode);
-    closeImportCheckModal();
-    showToast("Import Check started — Master Archive is 🔒 Protected", "success");
-    await startScan();
-  } catch (err) {
-    showToast(`Folder validation failed: ${err.message}`, "error");
-  } finally {
-    if (el.btnImportCheckStart) el.btnImportCheckStart.disabled = false;
-  }
-}
-
-function togglePasteFolderBox(forceOpen = null) {
-  if (!el.pasteFolderBox || !el.btnTogglePasteFolder) return;
-  const shouldOpen = forceOpen !== null ? Boolean(forceOpen) : el.pasteFolderBox.classList.contains("hidden");
-  el.pasteFolderBox.classList.toggle("hidden", !shouldOpen);
-  el.btnTogglePasteFolder.classList.toggle("active", shouldOpen);
-  el.btnTogglePasteFolder.setAttribute("aria-expanded", String(shouldOpen));
-  if (shouldOpen) {
-    el.inputPasteFolder?.focus();
-  }
-}
-
-async function submitPastedFolders() {
-  if (!el.inputPasteFolder || state.scanning) return;
-  const rawText = el.inputPasteFolder.value || "";
-  const lines = [
-    ...new Set(
-      rawText
-        .split(/\r?\n/)
-        .map((line) => line.trim().replace(/^["']+|["']+$/g, "").trim())
-        .filter(Boolean)
-    ),
-  ];
-  if (!lines.length) {
-    el.inputPasteFolder.focus();
-    return;
-  }
-
-  try {
-    if (el.btnSubmitPasteFolder) el.btnSubmitPasteFolder.disabled = true;
-    const res = await apiFetch("/api/folders/validate", {
-      method: "POST",
-      body: { paths: lines },
-    });
-    const valid = Array.isArray(res?.valid) ? res.valid : [];
-    const invalid = Array.isArray(res?.invalid) ? res.invalid : [];
-
-    let addedCount = 0;
-    for (const folder of valid) {
-      if (folder && !state.folders.includes(folder)) {
-        state.folders.push(folder);
-        addedCount++;
-      }
-    }
-    if (addedCount > 0) {
-      renderFolders();
-      el.sessionBanner?.classList.add("hidden");
-    }
-
-    if (invalid.length === 0) {
-      el.inputPasteFolder.value = "";
-      togglePasteFolderBox(false);
-      if (addedCount > 0) {
-        showToast(`Added ${addedCount} folder${addedCount === 1 ? "" : "s"}.`, "success");
-      } else {
-        showToast("Folder(s) already in scan list.", "info");
-      }
-    } else {
-      el.inputPasteFolder.value = invalid.join("\n");
-      el.inputPasteFolder.focus();
-      if (addedCount > 0) {
-        showToast(
-          `Added ${addedCount} folder(s) · ${invalid.length} invalid path(s): ${invalid[0]}`,
-          "warning"
-        );
-      } else {
-        showToast(
-          `Invalid folder path: ${invalid[0]}${invalid.length > 1 ? ` (+${invalid.length - 1} more)` : ""}`,
-          "error"
-        );
-      }
-    }
-  } catch (err) {
-    showToast(`Folder validation failed: ${err.message}`, "error");
-  } finally {
-    if (el.btnSubmitPasteFolder && !state.scanning) {
-      el.btnSubmitPasteFolder.disabled = false;
-    }
-  }
-}
-
 function updateProgressUI(statusText, progress, etaSec = null) {
   if (typeof statusText === "string" && statusText.length) {
     el.scanStatusText.textContent = statusText;
@@ -5391,149 +5078,6 @@ function selectClonedFolderRedundant(entry) {
 
 // Dashboard Overview, Integrity, 3-2-1 Backup & Gear — Modularized in dashboard_controller.js
 
-function syncVaultPayload(data) {
-  const items = Array.isArray(data) ? data : (data?.items || []);
-  const count = typeof data?.count === "number" ? data.count : items.length;
-  const totalBytes = typeof data?.total_bytes === "number"
-    ? data.total_bytes
-    : items.reduce((sum, it) => sum + (Number(it?.size) || 0), 0);
-  return { items, count, totalBytes };
-}
-
-async function fetchVaultCount() {
-  try {
-    const data = await apiFetch("/api/vault");
-    const { count, totalBytes } = syncVaultPayload(data);
-    state.vaultTotalCount = count;
-    state.vaultTotalBytes = totalBytes;
-    el.badgeVault.textContent = String(count);
-  } catch {
-    // Ignore
-  }
-}
-
-async function fetchVault() {
-  try {
-    const data = await apiFetch("/api/vault");
-    const { items, count, totalBytes } = syncVaultPayload(data);
-    state.vaultItems = items;
-    state.vaultTotalCount = count;
-    state.vaultTotalBytes = totalBytes;
-    const validNames = new Set(items.map((i) => i.vaulted_name || i.name));
-    state.selectedVaultNames.forEach((n) => {
-      if (!validNames.has(n)) state.selectedVaultNames.delete(n);
-    });
-    el.badgeVault.textContent = String(count);
-    renderVault();
-  } catch (err) {
-    showToast(`Failed to load vault: ${err.message}`, "error");
-  }
-}
-
-function getFilteredVaultItems() {
-  const q = state.vaultQuery.trim().toLowerCase();
-  if (!q) return state.vaultItems;
-  return state.vaultItems.filter((item) => {
-    const orig = String(item.original_path || "").toLowerCase();
-    const vname = String(item.vaulted_name || item.name || "").toLowerCase();
-    return orig.includes(q) || vname.includes(q);
-  });
-}
-
-function renderVault() {
-  if (el.vaultSummaryPill) {
-    el.vaultSummaryPill.textContent = `${state.vaultTotalCount.toLocaleString()} file${state.vaultTotalCount === 1 ? "" : "s"} · ${formatBytes(state.vaultTotalBytes)}`;
-  }
-  const filtered = getFilteredVaultItems();
-  el.btnVaultRestore.disabled = state.selectedVaultNames.size === 0;
-  el.btnVaultDelete.disabled = state.selectedVaultNames.size === 0;
-  if (el.btnVaultEmpty) el.btnVaultEmpty.disabled = state.vaultItems.length === 0;
-  if (el.btnVaultSelectAll) el.btnVaultSelectAll.disabled = filtered.length === 0;
-  if (el.btnVaultDeselectAll) el.btnVaultDeselectAll.disabled = state.selectedVaultNames.size === 0;
-
-  if (!state.vaultItems.length) {
-    el.vaultList.innerHTML = `
-      <div class="empty-state">
-        <h3>Recovery Vault is Empty</h3>
-        <p>Files moved to the Vault can be restored safely at any time.</p>
-      </div>
-    `;
-    return;
-  }
-
-  if (!filtered.length) {
-    el.vaultList.innerHTML = `
-      <div class="empty-state">
-        <h3>No Matching Vault Files</h3>
-        <p>Try clearing or adjusting your vault filter.</p>
-      </div>
-    `;
-    return;
-  }
-
-  el.vaultList.innerHTML = filtered
-    .map((item) => {
-      const name = item.vaulted_name || item.name;
-      const checked = state.selectedVaultNames.has(name);
-      const hasThumb = Boolean(item.is_media && item.vault_path);
-      const thumbUrl = hasThumb ? `/api/thumbnail?path=${encodeURIComponent(item.vault_path)}&size=96` : "";
-      const sizeStr = formatBytes(Number(item.size) || 0);
-      return `
-        <label class="vault-row">
-          <input type="checkbox" class="file-checkbox vault-cb" data-vault-name="${escapeHtml(name)}" ${checked ? "checked" : ""} />
-          <div class="vault-thumb-wrap">
-            ${hasThumb ? `<img class="vault-thumb" src="${thumbUrl}" loading="lazy" alt="" data-img-fallback="next" />` : ""}
-            <span class="vault-thumb-icon ${hasThumb ? "hidden" : ""}" aria-hidden="true">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
-            </span>
-          </div>
-          <div class="file-info">
-            <div class="file-top-line">
-              <span class="file-name vault-file-path" title="${escapeHtml(item.original_path || name)}">${escapeHtml(item.original_path || name)}</span>
-              <span class="pill pill-meta">${escapeHtml(sizeStr)}</span>
-            </div>
-            <div class="file-dir">Vaulted: ${escapeHtml(item.timestamp || "—")}</div>
-          </div>
-        </label>
-      `;
-    })
-    .join("");
-
-  el.vaultList.querySelectorAll(".vault-cb").forEach((cb) => {
-    cb.addEventListener("change", () => {
-      const n = cb.dataset.vaultName;
-      if (cb.checked) state.selectedVaultNames.add(n);
-      else state.selectedVaultNames.delete(n);
-      el.btnVaultRestore.disabled = state.selectedVaultNames.size === 0;
-      el.btnVaultDelete.disabled = state.selectedVaultNames.size === 0;
-      if (el.btnVaultDeselectAll) el.btnVaultDeselectAll.disabled = state.selectedVaultNames.size === 0;
-    });
-  });
-}
-
-async function emptyVault() {
-  if (!state.vaultItems.length) return;
-  const confirmed = await showConfirmModal(
-    "Empty Recovery Vault",
-    `Permanently delete all ${state.vaultTotalCount.toLocaleString()} file(s) (${formatBytes(state.vaultTotalBytes)}) from the Recovery Vault? This cannot be undone.`,
-    "Empty Vault"
-  );
-  if (!confirmed) return;
-  try {
-    if (el.btnVaultEmpty) el.btnVaultEmpty.disabled = true;
-    const res = await apiFetch("/api/vault/empty", { method: "POST" });
-    const deleted = Number(res?.deleted ?? state.vaultTotalCount);
-    const freed = Number(res?.freed_bytes ?? state.vaultTotalBytes);
-    state.selectedVaultNames.clear();
-    await fetchVault();
-    showToast(`Emptied vault (${deleted.toLocaleString()} file${deleted === 1 ? "" : "s"} · ${formatBytes(freed)} freed).`, "success");
-  } catch (err) {
-    showToast(`Failed to empty vault: ${err.message}`, "error");
-    await fetchVault();
-  }
-}
-
-// ============================================================================
 // Rename Modal & Context Menu
 // ============================================================================
 function openRenameModal(path, prefillName = null) {
@@ -5682,6 +5226,28 @@ function showContextMenu(x, y, path, options = {}) {
   const editXmpBtn = el.contextMenu.querySelector('[data-ctx="edit-xmp"]');
   if (editXmpBtn) {
     editXmpBtn.disabled = isProtected || isOffline || isAudio;
+  }
+  const assignGpsBtn = el.contextMenu.querySelector("#ctx-assign-gps") || el.contextMenu.querySelector('[data-ctx="assign-gps"]');
+  if (assignGpsBtn) {
+    const gpsTargets =
+      source === "library" && libraryView.selectedPaths.size > 1 && libraryView.selectedPaths.has(path)
+        ? [...libraryView.selectedPaths]
+        : source !== "library" && state.selectedPaths.size > 1 && state.selectedPaths.has(path)
+          ? [...state.selectedPaths]
+          : [path];
+    const allProtected = gpsTargets.every((tp) => {
+      if (source === "library") {
+        if (tp === path && libItem) return Boolean(libItem.is_protected);
+        const match = libraryView.items?.find((it) => it.path === tp);
+        return Boolean(match?.is_protected);
+      }
+      return Boolean(findMetaAndSet(tp)?.meta?.is_protected);
+    });
+    assignGpsBtn.textContent =
+      gpsTargets.length > 1
+        ? `Assign GPS Location (${gpsTargets.length} photos)…`
+        : "Assign GPS Location on Map…";
+    assignGpsBtn.disabled = allProtected || isOffline || isAudio;
   }
   const vlmCaptionBtn = el.contextMenu.querySelector('[data-ctx="vlm-caption"]');
   if (vlmCaptionBtn) {
@@ -6132,359 +5698,6 @@ function openFaceAssignModal(path, faces, people, highlightIds = []) {
   modal.classList.remove("hidden");
 }
 
-function renderInspectorOcrBoxes() {
-  const overlay = document.getElementById("inspector-ocr-overlay");
-  if (!overlay) return;
-  const boxes = Array.isArray(state.inspectorOcrBoxes) ? state.inspectorOcrBoxes : [];
-  const show = Boolean(state.inspectorOcrBoxesVisible && boxes.length > 0);
-  overlay.classList.toggle("hidden", !show);
-  if (!show) {
-    overlay.innerHTML = "";
-    return;
-  }
-  // Align overlay to the rendered image stage
-  const stage = overlay.closest(".sbs-img-stage");
-  const img = stage?.querySelector("img.zoomable-img");
-  if (stage && img && img.naturalWidth > 0 && img.naturalHeight > 0) {
-    const stageRect = stage.getBoundingClientRect();
-    const scale = Math.min(stageRect.width / img.naturalWidth, stageRect.height / img.naturalHeight);
-    const drawW = img.naturalWidth * scale;
-    const drawH = img.naturalHeight * scale;
-    const offX = (stageRect.width - drawW) / 2;
-    const offY = (stageRect.height - drawH) / 2;
-    overlay.style.left = `${offX}px`;
-    overlay.style.top = `${offY}px`;
-    overlay.style.width = `${drawW}px`;
-    overlay.style.height = `${drawH}px`;
-  } else {
-    overlay.style.left = "0";
-    overlay.style.top = "0";
-    overlay.style.width = "100%";
-    overlay.style.height = "100%";
-  }
-  overlay.innerHTML = boxes
-    .map((b) => {
-      const bbox = Array.isArray(b?.bbox) ? b.bbox : null;
-      if (!bbox || bbox.length !== 4) return "";
-      const [x, y, w, h] = bbox.map(Number);
-      if (![x, y, w, h].every(Number.isFinite) || w <= 0 || h <= 0) return "";
-      const txt = String(b?.text || "").trim();
-      const conf = Number.isFinite(Number(b?.conf)) ? ` (${Math.round(Number(b.conf) * 100)}%)` : "";
-      return `<div class="ocr-bbox-rect" style="left:${(x * 100).toFixed(2)}%;top:${(y * 100).toFixed(2)}%;width:${(w * 100).toFixed(2)}%;height:${(h * 100).toFixed(2)}%" title="${escapeHtml(txt + conf)}"></div>`;
-    })
-    .join("");
-}
-
-function resetInspectorOcr(hidePanel = false) {
-  state.inspectorOcrPath = null;
-  state.inspectorOcrText = "";
-  state.inspectorOcrBoxes = [];
-  state.inspectorOcrBoxesVisible = false;
-  if (el.inspectorOcrText) el.inspectorOcrText.textContent = "";
-  if (el.inspectorOcrMeta) el.inspectorOcrMeta.textContent = "";
-  if (el.btnInspectorOcrCopy) el.btnInspectorOcrCopy.disabled = true;
-  if (el.btnInspectorOcrBoxes) {
-    el.btnInspectorOcrBoxes.disabled = true;
-    el.btnInspectorOcrBoxes.setAttribute("aria-pressed", "false");
-    el.btnInspectorOcrBoxes.classList.remove("active");
-  }
-  if (hidePanel) {
-    el.inspectorOcrPanel?.classList.add("hidden");
-  }
-  renderInspectorOcrBoxes();
-}
-
-async function runInspectorOcr(path, { force = false, openPanel = true, fromLibrary = false } = {}) {
-  const targetPath = path || state.focusedPath || state.compareBPath || state.compareAPath;
-  if (!targetPath || state.inspectorOcrBusy) {
-    if (!targetPath) showToast("Select a photo first to extract OCR text.", "info");
-    return;
-  }
-  const basename = getFileBasename(targetPath);
-  state.inspectorOcrBusy = true;
-  if (el.btnInspectorOcr) {
-    el.btnInspectorOcr.disabled = true;
-    el.btnInspectorOcr.textContent = "Extracting…";
-  }
-  if (openPanel && !fromLibrary && el.inspectorOcrPanel) {
-    el.inspectorOcrPanel.classList.remove("hidden");
-    if (el.inspectorOcrMeta) el.inspectorOcrMeta.textContent = "Running offline OCR…";
-    if (el.inspectorOcrText) el.inspectorOcrText.textContent = "";
-  }
-  try {
-    const res = await apiFetch("/api/ocr/extract", {
-      method: "POST",
-      body: { path: targetPath, force: Boolean(force) },
-    });
-    const text = String(res?.text || "").trim();
-    const boxes = Array.isArray(res?.boxes) ? res.boxes : [];
-    const wordCount = Number(res?.word_count ?? (text ? text.split(/\s+/).length : 0));
-    const engine = String(res?.engine || "ocr");
-
-    if (fromLibrary) {
-      if (text) {
-        await copyToClipboard(text);
-        const snippet = text.length > 90 ? `${text.slice(0, 90)}…` : text;
-        showToast(`OCR (${wordCount} words · ${engine}) copied: "${snippet}"`, "success");
-      } else {
-        showToast(`No text detected in "${basename}" (${engine}).`, "info");
-      }
-      if (state.workspace === "library") {
-        libraryView.queryItems();
-      }
-      return;
-    }
-
-    state.inspectorOcrPath = targetPath;
-    state.inspectorOcrText = text;
-    state.inspectorOcrBoxes = boxes;
-
-    if (el.inspectorOcrPanel && openPanel) {
-      el.inspectorOcrPanel.classList.remove("hidden");
-    }
-    if (el.inspectorOcrMeta) {
-      el.inspectorOcrMeta.textContent = `${wordCount} word${wordCount === 1 ? "" : "s"} · ${engine}`;
-    }
-    if (el.inspectorOcrText) {
-      el.inspectorOcrText.textContent = text || "No text detected in this photo.";
-    }
-    if (el.btnInspectorOcrCopy) {
-      el.btnInspectorOcrCopy.disabled = !text;
-    }
-    if (el.btnInspectorOcrBoxes) {
-      el.btnInspectorOcrBoxes.disabled = boxes.length === 0;
-    }
-    renderInspectorOcrBoxes();
-  } catch (err) {
-    if (el.inspectorOcrMeta && !fromLibrary) el.inspectorOcrMeta.textContent = "OCR failed";
-    showToast(`OCR extraction failed: ${err.message}`, "error");
-  } finally {
-    state.inspectorOcrBusy = false;
-    if (el.btnInspectorOcr) {
-      el.btnInspectorOcr.disabled = false;
-      el.btnInspectorOcr.textContent = "Extract OCR";
-    }
-  }
-}
-
-function closeDocumentDedupModal() {
-  el.ocrDocModal?.classList.add("hidden");
-}
-
-async function openDocumentDedupModal() {
-  if (!el.ocrDocModal || !el.ocrDocModalBody) return;
-  const paths = [];
-  const seen = new Set();
-  const pushImg = (p, meta) => {
-    if (!p || seen.has(p)) return;
-    const ext = (String(meta?.name || p).split(".").pop() || "").toUpperCase();
-    if (isAudioMeta(meta) || typeof meta?.duration === "number" || VIDEO_EXTS.has(ext)) return;
-    seen.add(p);
-    paths.push(p);
-  };
-
-  if (state.workspace === "library") {
-    const libPaths = libraryView.selectedPaths.size > 0
-      ? [...libraryView.selectedPaths]
-      : libraryView.items.filter((it) => it?.path && !it.is_offline).map((it) => it.path);
-    for (const p of libPaths) pushImg(p, null);
-  } else if (state.selectedPaths.size >= 2) {
-    for (const p of state.selectedPaths) pushImg(p, findMetaAndSet(p)?.meta);
-  } else {
-    for (const s of state.sets) {
-      for (const m of s.metas || []) pushImg(m.path, m);
-    }
-  }
-
-  if (paths.length < 2) {
-    showToast("Need at least 2 photos in the active scan or Library to detect duplicate documents.", "info");
-    return;
-  }
-
-  el.ocrDocModal.classList.remove("hidden");
-  if (el.ocrDocSummaryPill) el.ocrDocSummaryPill.textContent = "Scanning…";
-  el.ocrDocModalBody.innerHTML = `<div class="empty-state compact"><p>Comparing OCR text across ${paths.length.toLocaleString()} photo(s)&hellip;</p></div>`;
-
-  try {
-    const res = await apiFetch("/api/ocr/document-dups", {
-      method: "POST",
-      body: { paths, min_jaccard: 0.55 },
-    });
-    const sets = Array.isArray(res?.sets) ? res.sets : [];
-    const scanned = Number(res?.scanned ?? paths.length);
-    if (el.ocrDocSummaryPill) {
-      el.ocrDocSummaryPill.textContent = `${sets.length} group${sets.length === 1 ? "" : "s"} · ${scanned} scanned`;
-    }
-    if (!sets.length) {
-      el.ocrDocModalBody.innerHTML = `
-        <div class="empty-state compact">
-          <h3>No Duplicate Documents Found</h3>
-          <p>Scanned ${scanned.toLocaleString()} photo(s). Tip: run <strong>Scan OCR</strong> in Library or extract OCR on document photos first.</p>
-        </div>
-      `;
-      return;
-    }
-
-    el.ocrDocModalBody.innerHTML = sets
-      .map((grp, idx) => {
-        const gPaths = Array.isArray(grp.paths) ? grp.paths : [];
-        const scores = Array.isArray(grp.similarity_scores) ? grp.similarity_scores : [];
-        const terms = Array.isArray(grp.shared_terms) ? grp.shared_terms.slice(0, 8) : [];
-        const avgSim = scores.length
-          ? Math.round((scores.reduce((a, b) => a + Number(b || 0), 0) / scores.length) * 100)
-          : 0;
-        const thumbsHtml = gPaths
-          .map((p, ti) => {
-            const tileUrl = `/api/survey/tile?path=${encodeURIComponent(p)}&size=240`;
-            const name = getFileBasename(p);
-            const scoreBadge =
-              typeof scores[ti] === "number" ? `<span class="pill pill-sim">${Math.round(scores[ti] * 100)}%</span>` : "";
-            return `
-              <div class="ocr-doc-thumb-card" title="${escapeHtml(p)}">
-                <div class="ocr-doc-thumb-wrap">
-                  <img class="ocr-doc-thumb-img" src="${escapeHtml(tileUrl)}" loading="lazy" alt="${escapeHtml(name)}" data-img-fallback="hide" />
-                </div>
-                <div class="ocr-doc-thumb-foot">
-                  <span class="ocr-doc-thumb-name">${escapeHtml(name)}</span>
-                  ${scoreBadge}
-                </div>
-              </div>
-            `;
-          })
-          .join("");
-        const termsHtml = terms.length
-          ? `<div class="ocr-doc-terms">${terms.map((t) => `<span class="pill pill-meta">${escapeHtml(t)}</span>`).join("")}</div>`
-          : "";
-        return `
-          <div class="ocr-doc-group" data-doc-group-idx="${idx}">
-            <div class="ocr-doc-group-head">
-              <div class="ocr-doc-group-title">
-                <strong>Document Group ${idx + 1}</strong>
-                <span class="pill pill-meta">${gPaths.length} docs</span>
-                ${avgSim > 0 ? `<span class="pill pill-sim">${avgSim}% text match</span>` : ""}
-              </div>
-              <div class="ocr-doc-group-actions">
-                <button type="button" class="btn btn-primary btn-xs" data-ocr-doc-survey="${idx}">Open in Survey</button>
-                <button type="button" class="btn btn-secondary btn-xs" data-ocr-doc-select="${idx}" ${gPaths.length < 2 ? "disabled" : ""}>Select Dupes</button>
-              </div>
-            </div>
-            ${termsHtml}
-            <div class="ocr-doc-thumbs">${thumbsHtml}</div>
-          </div>
-        `;
-      })
-      .join("");
-
-    el.ocrDocModalBody.querySelectorAll("[data-ocr-doc-survey]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const g = sets[Number(btn.dataset.ocrDocSurvey)];
-        if (g?.paths?.length) {
-          closeDocumentDedupModal();
-          openSurveyMode(g.paths, `Document Group (${g.paths.length} docs)`);
-        }
-      });
-    });
-
-    el.ocrDocModalBody.querySelectorAll("[data-ocr-doc-select]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const g = sets[Number(btn.dataset.ocrDocSelect)];
-        if (!g?.paths || g.paths.length < 2) return;
-        let selected = 0;
-        for (const p of g.paths.slice(1)) {
-          const found = findMetaAndSet(p);
-          if (found?.meta?.is_protected) continue;
-          if (state.workspace === "library") {
-            libraryView.selectedPaths.add(p);
-          } else {
-            state.selectedPaths.add(p);
-          }
-          selected++;
-        }
-        if (state.workspace === "library") {
-          libraryView.renderGrid();
-          libraryView.renderStatusBar();
-        } else {
-          renderResults();
-          updateSelectionUI();
-        }
-        showToast(`Selected ${selected} duplicate document(s) (kept first copy).`, "success");
-      });
-    });
-  } catch (err) {
-    if (el.ocrDocSummaryPill) el.ocrDocSummaryPill.textContent = "Error";
-    el.ocrDocModalBody.innerHTML = `<div class="empty-state compact"><h3>Document Dedup Failed</h3><p>${escapeHtml(err.message)}</p></div>`;
-    showToast(`Document deduplication failed: ${err.message}`, "error");
-  }
-}
-
-function formatVideoTsLabel(sec) {
-  const s = Math.max(0, Math.round(Number(sec) || 0));
-  const m = Math.floor(s / 60);
-  const r = s % 60;
-  return `${m}:${String(r).padStart(2, "0")}`;
-}
-
-async function grabVideoFrame(path, timestampSec, btnEl = null) {
-  if (!path) return;
-  const ts = Math.max(0, Number(timestampSec) || 0);
-  const prevText = btnEl ? btnEl.textContent : "";
-  if (btnEl) {
-    btnEl.disabled = true;
-    btnEl.textContent = "Saving…";
-  }
-  try {
-    const res = await apiFetch("/api/video/grab-frame", {
-      method: "POST",
-      body: { path, timestamp_sec: ts },
-    });
-    const fname = res?.filename || getFileBasename(res?.saved_path || "frame.jpg");
-    const tsLbl = formatVideoTsLabel(res?.timestamp_sec ?? ts);
-    showToast(`Saved frame: ${fname} @ ${tsLbl}`, "success");
-  } catch (err) {
-    showToast(`Frame grab failed: ${err.message}`, "error");
-  } finally {
-    if (btnEl) {
-      btnEl.disabled = false;
-      btnEl.textContent = prevText || "Save Frame as JPG";
-    }
-  }
-}
-
-function closeLibraryVideoModal() {
-  if (el.libVideoPlayer) {
-    el.libVideoPlayer.pause();
-    el.libVideoPlayer.removeAttribute("src");
-    el.libVideoPlayer.load();
-  }
-  state.libVideoPath = null;
-  el.libVideoModal?.classList.add("hidden");
-}
-
-function openLibraryVideoModal(item) {
-  if (!el.libVideoModal || !el.libVideoPlayer || !item?.path) return;
-  const path = String(item.path);
-  const name = item.name || getFileBasename(path);
-  const startSec =
-    typeof item.matched_timestamp_sec === "number" && Number.isFinite(item.matched_timestamp_sec)
-      ? Math.max(0, item.matched_timestamp_sec)
-      : 0;
-  state.libVideoPath = path;
-  if (el.libVideoModalTitle) el.libVideoModalTitle.textContent = name;
-  if (el.libVideoTsPill) el.libVideoTsPill.textContent = formatVideoTsLabel(startSec);
-  el.libVideoModal.classList.remove("hidden");
-
-  const mediaUrl = `/api/media?path=${encodeURIComponent(path)}`;
-  el.libVideoPlayer.src = mediaUrl;
-  const onMeta = () => {
-    if (startSec > 0 && Number.isFinite(el.libVideoPlayer.duration)) {
-      el.libVideoPlayer.currentTime = Math.min(startSec, Math.max(0, el.libVideoPlayer.duration - 0.1));
-    }
-    el.libVideoPlayer.play().catch(() => {});
-  };
-  el.libVideoPlayer.addEventListener("loadedmetadata", onMeta, { once: true });
-}
-
-// ============================================================================
 // Unified Header Background-Job Pill (v9.5.0 Step 1)
 // ============================================================================
 let _headerJobTimer = null;
@@ -7395,6 +6608,89 @@ const galleryExportController = createGalleryExportController({
   showToast,
 });
 
+const importCheckController = createImportCheckController({
+  state,
+  el,
+  closeRecentFoldersPopover: () => closeRecentFoldersPopover(),
+  renderFolders: () => renderFolders(),
+  updateModeUI: (m) => updateModeUI(m),
+  startScan: () => startScan(),
+});
+const {
+  openImportCheckModal,
+  closeImportCheckModal,
+  getImportCheckMode,
+  browseImportCheckFolder,
+  startImportCheck,
+  togglePasteFolderBox,
+  submitPastedFolders,
+} = importCheckController;
+
+const vaultAndOcrController = createVaultAndOcrController({
+  state,
+  el,
+  videoExts: VIDEO_EXTS,
+  getLibraryView: () => (typeof libraryView !== "undefined" ? libraryView : null),
+  showConfirmModal: (title, msg, confirmLabel) => showConfirmModal(title, msg, confirmLabel),
+  findMetaAndSet: (p) => findMetaAndSet(p),
+  openSurveyMode: (paths, title) => openSurveyMode(paths, title),
+  renderResults: () => renderResults(),
+  updateSelectionUI: () => updateSelectionUI(),
+});
+const {
+  syncVaultPayload,
+  fetchVaultCount,
+  fetchVault,
+  getFilteredVaultItems,
+  renderVault,
+  emptyVault,
+  renderInspectorOcrBoxes,
+  resetInspectorOcr,
+  runInspectorOcr,
+  closeDocumentDedupModal,
+  openDocumentDedupModal,
+  formatVideoTsLabel,
+  grabVideoFrame,
+  closeLibraryVideoModal,
+  openLibraryVideoModal,
+} = vaultAndOcrController;
+
+const settingsController = createSettingsController({
+  state,
+  el,
+  defaultGithubReleasesUrl: DEFAULT_GITHUB_RELEASES_URL,
+  fallbackThirdPartyLicenses: FALLBACK_THIRD_PARTY_LICENSES,
+  getActiveAiModelLabel: () => getActiveAiModelLabel(),
+  hideContextMenu: () => hideContextMenu(),
+  closeSettingsPopover: () => closeSettingsPopover(),
+  closeCommandPalette: () => closeCommandPalette(),
+  closeShortcutsModal: () => closeShortcutsModal(),
+  updateEmptyStateActions: () => updateEmptyStateActions(),
+  renderFolders: () => renderFolders(),
+  updateModeUI: (m) => updateModeUI(m),
+  updateAiModelInlineUI: () => updateAiModelInlineUI(),
+  showConfirmModal: (title, msg, confirmLabel) => showConfirmModal(title, msg, confirmLabel),
+});
+const {
+  resolveBuildMode,
+  buildDiagnosticsFallbackText,
+  copyDiagnostics,
+  renderAboutLicenses,
+  renderAboutPills,
+  extractAboutPills,
+  renderAboutDiagnostics,
+  openAboutModal,
+  closeAboutModal,
+  syncUpdateCheckUI,
+  checkForAppUpdates,
+  openGitHubReleasePage,
+  fetchProfiles,
+  renderProfileSelect,
+  loadProfileByName,
+  saveCurrentProfile,
+  deleteSelectedProfile,
+} = settingsController;
+
 const cardIngestController = createCardIngestController({
   apiFetch,
   showToast,
@@ -7608,6 +6904,32 @@ const xmpEditorController = createXmpEditorController({
   onOpenAutoTag: (targetPaths) => openAutoTagModal(targetPaths),
 });
 const { openXmpEditorModal, closeXmpEditorModal } = xmpEditorController;
+
+const geoAssignController = createGeoAssignModalController({
+  apiFetch,
+  showToast,
+  onGpsSaved: async (_result, savedPaths) => {
+    const cleanSaved = Array.isArray(savedPaths) ? savedPaths.filter(Boolean) : [];
+    if (state.workspace === "library") {
+      libraryView.invalidateExifCache?.(cleanSaved.length ? cleanSaved : null);
+      await Promise.all([libraryView.queryItems(), libraryView.loadFacets()]);
+      libraryView.worldMap?.refresh?.();
+      if (libraryView.viewMode === "map" && libraryView.mapView) {
+        libraryView.mapView.fetchClusters(true);
+      }
+      if (cleanSaved.length > 0 && libraryView.items.some((it) => it.path === cleanSaved[0])) {
+        libraryView.setFocusedPath(cleanSaved[0]);
+      } else {
+        libraryView.renderInspector?.();
+      }
+    } else {
+      libraryView.markDirty?.(cleanSaved.length ? cleanSaved : null);
+      if (state.sets.length > 0) {
+        await fetchResults(false);
+      }
+    }
+  },
+});
 
 const albumsModalController = createAlbumsModalController({
   el,
@@ -8482,363 +7804,6 @@ function toggleShortcutsModal() {
 // ============================================================================
 // About & Third-Party Licenses Modal
 // ============================================================================
-let aboutRequestSeq = 0;
-
-function resolveBuildMode(data) {
-  if (typeof data?.build_mode === "string" && data.build_mode.trim()) {
-    return data.build_mode.trim();
-  }
-  if (typeof data?.frozen === "boolean") {
-    return data.frozen ? "Frozen .exe" : "Source";
-  }
-  if (typeof data?.is_frozen === "boolean") {
-    return data.is_frozen ? "Frozen .exe" : "Source";
-  }
-  return "Source";
-}
-
-function renderAboutLicenses(licenses) {
-  if (!el.aboutLicensesList) return;
-  const rows = Array.isArray(licenses) && licenses.length
-    ? licenses
-    : FALLBACK_THIRD_PARTY_LICENSES;
-  const frag = document.createDocumentFragment();
-  for (const item of rows) {
-    const tr = document.createElement("tr");
-    const tdName = document.createElement("td");
-    tdName.className = "about-license-name";
-    tdName.textContent = String(item?.name || item?.component || "Unknown");
-
-    const tdLic = document.createElement("td");
-    const badge = document.createElement("span");
-    badge.className = "about-license-spdx";
-    badge.textContent = String(item?.license || item?.spdx || "See NOTICE");
-    tdLic.appendChild(badge);
-
-    tr.appendChild(tdName);
-    tr.appendChild(tdLic);
-    frag.appendChild(tr);
-  }
-  el.aboutLicensesList.replaceChildren(frag);
-}
-
-function renderAboutPills(pills) {
-  if (!el.aboutEnginesPills) return;
-  const frag = document.createDocumentFragment();
-  for (const pill of pills) {
-    const span = document.createElement("span");
-    span.className = `about-pill${pill.tone ? ` is-${pill.tone}` : ""}`;
-    const lbl = document.createElement("span");
-    lbl.className = "about-pill-label";
-    lbl.textContent = `${pill.label}:`;
-    const val = document.createElement("span");
-    val.className = "about-pill-value";
-    val.textContent = String(pill.value);
-    span.appendChild(lbl);
-    span.appendChild(val);
-    frag.appendChild(span);
-  }
-  el.aboutEnginesPills.replaceChildren(frag);
-}
-
-function extractAboutPills(data) {
-  const engines = data?.engines && typeof data.engines === "object" ? data.engines : {};
-  const ai = data?.ai && typeof data.ai === "object" ? data.ai : {};
-  const storage = data?.storage && typeof data.storage === "object" ? data.storage : {};
-  const cache = data?.cache && typeof data.cache === "object" ? data.cache : {};
-  const vault = data?.vault && typeof data.vault === "object" ? data.vault : {};
-
-  // HEIC
-  const heicRaw = engines.heic ?? data?.heic_supported ?? data?.heic;
-  const heicOk = typeof heicRaw === "object" && heicRaw !== null
-    ? Boolean(heicRaw.available ?? heicRaw.supported ?? heicRaw.enabled)
-    : typeof heicRaw === "boolean"
-      ? heicRaw
-      : Boolean(heicRaw && String(heicRaw).toLowerCase() !== "unavailable");
-  const heicText = typeof heicRaw === "string" && heicRaw.trim()
-    ? heicRaw.trim()
-    : (heicOk ? "Ready" : "Unavailable");
-
-  // RAW
-  const rawObj = engines.raw ?? data?.raw;
-  const rawCount = Array.isArray(engines.raw_extensions)
-    ? engines.raw_extensions.length
-    : typeof rawObj === "object" && rawObj !== null
-      ? Number(rawObj.formats_count ?? rawObj.format_count ?? rawObj.count ?? (Array.isArray(rawObj.formats) ? rawObj.formats.length : 0))
-      : typeof data?.raw_formats_count === "number"
-        ? data.raw_formats_count
-        : Array.isArray(data?.raw_formats)
-          ? data.raw_formats.length
-          : typeof data?.raw_formats === "number"
-            ? data.raw_formats
-            : 0;
-  const rawOk = typeof rawObj === "object" && rawObj !== null
-    ? Boolean(rawObj.available ?? rawObj.supported ?? rawCount > 0)
-    : typeof data?.raw_supported === "boolean"
-      ? data.raw_supported
-      : rawCount > 0 || Boolean(rawObj);
-  const rawText = rawOk
-    ? (rawCount > 0 ? `${rawCount} formats` : "Ready")
-    : "Unavailable";
-
-  // Video
-  const vidRaw = engines.video ?? data?.video_backend ?? data?.video;
-  let videoOk = state.videoSupported;
-  let videoText = state.videoBackend ? (state.videoBackend.toLowerCase() === "pyav" ? "PyAV" : state.videoBackend) : (state.videoSupported ? "Ready" : "Unavailable");
-  if (typeof vidRaw === "object" && vidRaw !== null) {
-    videoOk = Boolean(vidRaw.available ?? vidRaw.supported ?? vidRaw.backend);
-    videoText = videoOk ? String(vidRaw.backend || "PyAV") : "Unavailable";
-  } else if (typeof vidRaw === "string" && vidRaw.trim()) {
-    videoOk = vidRaw.toLowerCase() !== "unavailable" && vidRaw.toLowerCase() !== "none";
-    videoText = vidRaw.toLowerCase() === "pyav" ? "PyAV" : vidRaw.trim();
-  } else if (typeof data?.video_supported === "boolean") {
-    videoOk = data.video_supported;
-    videoText = videoOk ? (data.video_backend || "PyAV") : "Unavailable";
-  }
-
-  // Audio
-  const audRaw = engines.audio ?? data?.audio_backend ?? data?.audio;
-  let audioOk = state.audioSupported;
-  let audioText = state.audioBackend ? (state.audioBackend.toLowerCase() === "pyav" ? "PyAV" : state.audioBackend) : (state.audioSupported ? "Ready" : "Unavailable");
-  if (typeof audRaw === "object" && audRaw !== null) {
-    audioOk = Boolean(audRaw.available ?? audRaw.supported ?? audRaw.backend);
-    audioText = audioOk ? String(audRaw.backend || "Ready") : "Unavailable";
-  } else if (typeof audRaw === "string" && audRaw.trim()) {
-    audioOk = audRaw.toLowerCase() !== "unavailable" && audRaw.toLowerCase() !== "none";
-    audioText = audRaw.toLowerCase() === "pyav" ? "PyAV" : audRaw.trim();
-  } else if (typeof data?.audio_supported === "boolean") {
-    audioOk = data.audio_supported;
-    audioText = audioOk ? (data.audio_backend || "Ready") : "Unavailable";
-  }
-
-  // AI Runtime
-  const providerRaw = String(
-    engines.active_provider ||
-    ai.active_provider ||
-    ai.runtime ||
-    engines.ai_runtime ||
-    data?.ai_runtime ||
-    data?.active_provider ||
-    state.activeProvider ||
-    "CPU"
-  );
-  const isDirectMl = /dml|directml/i.test(providerRaw);
-  const aiRuntimeText = isDirectMl
-    ? "DirectML"
-    : (/cpu/i.test(providerRaw) ? "CPU" : providerRaw.replace(/ExecutionProvider$/i, ""));
-
-  // Active Model
-  const activeModelText = String(
-    ai.active_model_label ||
-    ai.active_model ||
-    engines.active_model ||
-    data?.active_model ||
-    getActiveAiModelLabel() ||
-    "None"
-  );
-
-  // Cache
-  const cacheDbMb = typeof storage.cache_db_mb === "number" && Number.isFinite(storage.cache_db_mb)
-    ? storage.cache_db_mb
-    : null;
-  const cacheBytes = cacheDbMb !== null
-    ? Math.round(cacheDbMb * 1024 * 1024)
-    : Number(cache.size_bytes ?? data?.cache_size_bytes ?? 0);
-  const cacheEntries = storage.cache_entries ?? cache.entry_count ?? cache.entries ?? data?.cache_entries;
-  const cacheDisabled = cache.enabled === false;
-  const cacheSizeLabel = cacheDbMb !== null && cacheDbMb >= 0.01
-    ? `${cacheDbMb.toFixed(2)} MB`
-    : formatBytes(cacheBytes);
-  const cacheText = cacheDisabled
-    ? "Disabled"
-    : (typeof cacheEntries === "number" && Number.isFinite(cacheEntries)
-      ? `${cacheSizeLabel} (${cacheEntries.toLocaleString()})`
-      : cacheSizeLabel);
-
-  // Vault
-  const vaultCount = Number(
-    storage.vault_count ?? vault.count ?? vault.file_count ?? data?.vault_count ?? state.vaultTotalCount ?? 0
-  );
-  const vaultBytes = Number(
-    storage.vault_bytes ?? vault.size_bytes ?? vault.total_bytes ?? data?.vault_size_bytes ?? state.vaultTotalBytes ?? 0
-  );
-  const vaultText = `${vaultCount} file${vaultCount === 1 ? "" : "s"} · ${formatBytes(vaultBytes)}`;
-
-  return [
-    { label: "HEIC", value: heicText, tone: heicOk ? "ok" : "warn" },
-    { label: "RAW", value: rawText, tone: rawOk ? "ok" : "warn" },
-    { label: "Video", value: videoText, tone: videoOk ? "ok" : "warn" },
-    { label: "Audio", value: audioText, tone: audioOk ? "ok" : "warn" },
-    { label: "AI Runtime", value: aiRuntimeText, tone: isDirectMl ? "ok" : "accent" },
-    { label: "Model", value: activeModelText, tone: "accent" },
-    { label: "Cache", value: cacheText, tone: "" },
-    { label: "Vault", value: vaultText, tone: "" },
-  ];
-}
-
-function renderAboutDiagnostics(data) {
-  const versionText = formatVersionBadge(data?.app_version || data?.version || el.appVersion?.textContent || "8.9.1");
-  if (el.aboutVersionBadge) {
-    el.aboutVersionBadge.textContent = versionText;
-  }
-  if (el.aboutMetaLine) {
-    const parts = [resolveBuildMode(data)];
-    const pyVer = data?.python_version || data?.python;
-    if (pyVer) parts.push(`Python ${String(pyVer).replace(/^Python\s+/i, "")}`);
-    const osInfo = data?.os || data?.platform || data?.os_info;
-    if (osInfo) parts.push(String(osInfo));
-    el.aboutMetaLine.textContent = parts.join(" · ");
-  }
-  renderAboutPills(extractAboutPills(data));
-  renderAboutLicenses(data?.licenses);
-}
-
-async function openAboutModal() {
-  if (!el.aboutModal) return;
-  hideContextMenu();
-  closeSettingsPopover();
-  closeCommandPalette();
-  closeShortcutsModal();
-
-  const reqId = ++aboutRequestSeq;
-  if (el.aboutVersionBadge) {
-    el.aboutVersionBadge.textContent = formatVersionBadge(el.appVersion?.textContent || "8.9.1");
-  }
-  if (el.aboutMetaLine) {
-    el.aboutMetaLine.textContent = "Loading runtime diagnostics…";
-  }
-  renderAboutPills(extractAboutPills(null));
-  renderAboutLicenses(FALLBACK_THIRD_PARTY_LICENSES);
-  el.aboutModal.classList.remove("hidden");
-  el.btnAboutClose?.focus();
-
-  try {
-    const data = await apiFetch("/api/diagnostics");
-    if (reqId !== aboutRequestSeq || el.aboutModal.classList.contains("hidden")) return;
-    renderAboutDiagnostics(data);
-  } catch (err) {
-    if (reqId !== aboutRequestSeq || el.aboutModal.classList.contains("hidden")) return;
-    if (el.aboutMetaLine) {
-      el.aboutMetaLine.textContent = `Diagnostics unavailable (${err.message})`;
-    }
-  }
-}
-
-function closeAboutModal() {
-  if (!el.aboutModal) return;
-  el.aboutModal.classList.add("hidden");
-}
-
-function syncUpdateCheckUI({
-  checking = false,
-  tone = "",
-  message = "",
-  showReleaseBtn = false,
-  releaseBtnStyle = "btn-primary",
-  releaseLabel = "Download Update \u2197",
-} = {}) {
-  for (const checkBtn of [el.btnSettingsCheckUpdates, el.btnAboutCheckUpdates]) {
-    if (!checkBtn) continue;
-    checkBtn.disabled = Boolean(checking);
-    checkBtn.textContent = checking ? "Checking\u2026" : "Check for Updates";
-  }
-
-  for (const statusEl of [el.settingsUpdateStatus, el.aboutUpdateStatus]) {
-    if (!statusEl) continue;
-    statusEl.classList.remove("hidden", "is-up-to-date", "is-update-available", "is-error");
-    if (tone === "up-to-date") statusEl.classList.add("is-up-to-date");
-    else if (tone === "update-available") statusEl.classList.add("is-update-available");
-    else if (tone === "error") statusEl.classList.add("is-error");
-    statusEl.textContent = message;
-  }
-
-  el.aboutUpdateRow?.classList.remove("hidden");
-
-  for (const relBtn of [el.btnSettingsOpenRelease, el.btnAboutOpenRelease]) {
-    if (!relBtn) continue;
-    if (showReleaseBtn) {
-      relBtn.classList.remove("hidden", "btn-primary", "btn-secondary", "btn-ghost");
-      relBtn.classList.add(releaseBtnStyle || "btn-primary");
-      relBtn.textContent = releaseLabel;
-    } else {
-      relBtn.classList.add("hidden");
-    }
-  }
-}
-
-async function checkForAppUpdates() {
-  if (state.updateCheckBusy) return;
-  state.updateCheckBusy = true;
-  syncUpdateCheckUI({
-    checking: true,
-    tone: "",
-    message: "Checking GitHub Releases\u2026",
-    showReleaseBtn: false,
-  });
-
-  try {
-    const res = await apiFetch("/api/system/update-check");
-    if (res?.release_url) {
-      state.latestReleaseUrl = String(res.release_url).trim() || DEFAULT_GITHUB_RELEASES_URL;
-    }
-    if (res?.ok && res?.update_available) {
-      const latestTag = formatVersionBadge(res.tag_name || res.latest_version || "");
-      const currentVer = formatVersionBadge(res.current_version || el.appVersion?.textContent || "");
-      syncUpdateCheckUI({
-        checking: false,
-        tone: "update-available",
-        message: `Update available: ${latestTag} (installed: ${currentVer})`,
-        showReleaseBtn: true,
-        releaseBtnStyle: "btn-primary",
-        releaseLabel: `Download ${latestTag} \u2197`,
-      });
-    } else if (res?.ok) {
-      const currentClean = String(res.current_version || el.appVersion?.textContent || "")
-        .trim()
-        .replace(/^v+/i, "");
-      syncUpdateCheckUI({
-        checking: false,
-        tone: "up-to-date",
-        message: `You are up to date (v${currentClean}).`,
-        showReleaseBtn: true,
-        releaseBtnStyle: "btn-ghost",
-        releaseLabel: "GitHub Releases \u2197",
-      });
-    } else {
-      syncUpdateCheckUI({
-        checking: false,
-        tone: "error",
-        message: String(res?.error || "Could not check GitHub Releases."),
-        showReleaseBtn: Boolean(res?.release_url),
-        releaseBtnStyle: "btn-ghost",
-        releaseLabel: "GitHub Releases \u2197",
-      });
-    }
-  } catch (err) {
-    syncUpdateCheckUI({
-      checking: false,
-      tone: "error",
-      message: String(err?.message || "Could not check GitHub Releases."),
-      showReleaseBtn: false,
-    });
-  } finally {
-    state.updateCheckBusy = false;
-  }
-}
-
-async function openGitHubReleasePage(url = "") {
-  const targetUrl = String(url || state.latestReleaseUrl || DEFAULT_GITHUB_RELEASES_URL).trim() || DEFAULT_GITHUB_RELEASES_URL;
-  try {
-    await apiFetch("/api/system/open-release-url", {
-      method: "POST",
-      body: { url: targetUrl },
-    });
-    showToast("Opened GitHub Releases in your browser.", "info");
-  } catch (err) {
-    showToast(`Could not open release page: ${err?.message || "Unknown error"}`, "warning");
-  }
-}
-
 function handleKeyboard(e) {
   if (commandPaletteController.handleKeydown(e)) {
     return;
@@ -8870,6 +7835,7 @@ function handleKeyboard(e) {
     closeReverseFaceModal();
     closeAlbumModal();
     closeXmpEditorModal();
+    geoAssignController.close();
     photobookModal.close();
     vlmController.closeModal();
     closeLibraryHighlightsModal();
@@ -10009,6 +8975,30 @@ function wireEvents() {
       } else {
         openXmpEditorModal([p]);
       }
+    }
+    else if (action === "assign-gps") {
+      const gpsPaths =
+        source === "library" && libraryView.selectedPaths.size > 1 && libraryView.selectedPaths.has(p)
+          ? [...libraryView.selectedPaths]
+          : source !== "library" && state.selectedPaths.size > 1 && state.selectedPaths.has(p)
+            ? [...state.selectedPaths]
+            : [p];
+      const itemRef =
+        source === "library"
+          ? (state.contextLibraryItem || libraryView.items?.find((it) => it.path === p) || null)
+          : (findMetaAndSet(p)?.meta || null);
+      const rawLat = itemRef?.gps_lat ?? itemRef?.lat;
+      const rawLon = itemRef?.gps_lon ?? itemRef?.lon;
+      const initialCoords =
+        rawLat !== null &&
+        rawLat !== undefined &&
+        rawLon !== null &&
+        rawLon !== undefined &&
+        Number.isFinite(Number(rawLat)) &&
+        Number.isFinite(Number(rawLon))
+          ? { lat: Number(rawLat), lon: Number(rawLon), label: itemRef?.place_tag || "" }
+          : null;
+      geoAssignController.open(gpsPaths, initialCoords);
     }
     else if (action === "vlm-caption") {
       const capPaths =

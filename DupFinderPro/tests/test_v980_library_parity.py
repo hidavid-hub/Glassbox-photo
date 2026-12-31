@@ -519,7 +519,12 @@ def test_library_inspector_live_xmp_metadata_and_ai_buttons(tmp_path: Path, monk
     from PIL import Image
     import web_api.server as srv
 
-    lib_js = (Path(__file__).resolve().parent.parent / "web_ui" / "library.js").read_text(encoding="utf-8")
+    lib_ui_dir = Path(__file__).resolve().parent.parent / "web_ui"
+    lib_js = (
+        (lib_ui_dir / "library.js").read_text(encoding="utf-8")
+        + "\n"
+        + (lib_ui_dir / "library_inspector.js").read_text(encoding="utf-8")
+    )
     assert 'id="btn-lib-insp-autotag"' in lib_js
     assert 'id="btn-lib-insp-caption"' in lib_js
     assert 'id="lib-insp-xmp-title-row"' in lib_js

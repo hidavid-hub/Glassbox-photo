@@ -2858,3 +2858,227 @@ body.light-theme .grid-card-pill.lib-pill-pair {
 [data-theme="light"] .lib-insp-pair-row td {
   background: rgba(2, 132, 199, 0.06);
 }
+
+/* ============================================================================
+   v9.15.0: Culling Progress Bar, Unreviewed Filter & XMP Conflict Diff Modal
+   ============================================================================ */
+.lib-culling-progress-bar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 14px;
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.lib-culling-progress-info {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.lib-culling-progress-text {
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lib-culling-progress-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.lib-culling-progress-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #10b981, #34d399);
+  transition: width 0.2s ease;
+}
+
+.lib-unreviewed-btn {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.lib-unreviewed-btn.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+[data-theme="light"] .lib-culling-progress-track {
+  background: rgba(15, 23, 42, 0.08);
+  border-color: rgba(15, 23, 42, 0.14);
+}
+
+/* XMP Conflict Diff Modal */
+.xmp-conflict-modal-card {
+  width: min(92vw, 780px);
+  max-width: 780px;
+  max-height: 86vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.xmp-conflict-title-wrap {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.xmp-conflict-list {
+  flex: 1 1 auto;
+  min-height: 120px;
+  max-height: 54vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 10px 0 14px;
+  padding-right: 4px;
+}
+
+.xmp-conflict-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 28px 16px;
+  text-align: center;
+  border-radius: var(--radius-md);
+  border: 1px dashed var(--border);
+  background: var(--bg-input);
+  color: var(--text-secondary);
+  font-size: 12.5px;
+}
+
+.xmp-conflict-empty strong {
+  color: var(--text-primary);
+}
+
+.xmp-conflict-item {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  overflow: hidden;
+}
+
+.xmp-conflict-item-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--bg-elevated, var(--bg-input));
+  border-bottom: 1px solid var(--border);
+}
+
+.xmp-conflict-file-meta {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.xmp-conflict-filename {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+  word-break: break-all;
+}
+
+.xmp-conflict-sidecar {
+  font-size: 11px;
+  color: var(--text-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.xmp-conflict-item-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.xmp-conflict-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  table-layout: fixed;
+}
+
+.xmp-conflict-table th,
+.xmp-conflict-table td {
+  padding: 7px 10px;
+  text-align: left;
+  border-bottom: 1px solid var(--border-subtle, var(--border));
+  vertical-align: top;
+  word-break: break-word;
+}
+
+.xmp-conflict-table tr:last-child td {
+  border-bottom: none;
+}
+
+.xmp-conflict-table th {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-secondary);
+  background: var(--bg-input);
+}
+
+.xmp-conflict-table th:first-child,
+.xmp-diff-field {
+  width: 22%;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.xmp-diff-gb {
+  width: 39%;
+  background: rgba(59, 130, 246, 0.14);
+  color: #dbeafe;
+  font-weight: 600;
+}
+
+.xmp-diff-dt {
+  width: 39%;
+  background: rgba(245, 158, 11, 0.14);
+  color: #fef3c7;
+  font-weight: 600;
+}
+
+[data-theme="light"] .xmp-diff-gb {
+  background: rgba(37, 99, 235, 0.1);
+  color: #1e3a8a;
+}
+
+[data-theme="light"] .xmp-diff-dt {
+  background: rgba(217, 119, 6, 0.12);
+  color: #78350f;
+}
+
+.xmp-conflict-modal-actions {
+  justify-content: flex-end;
+  gap: 8px;
+}

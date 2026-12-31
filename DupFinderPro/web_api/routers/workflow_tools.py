@@ -311,8 +311,9 @@ def build_workflow_tools_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
     if ingest_cancel is None:
         ingest_cancel = threading.Event()
         ctx._ingest_cancel = ingest_cancel
-    ingest_state = getattr(ctx, "_ingest_state", None)
-    if ingest_state is None:
+    ingest_state: dict[str, Any]
+    existing_ingest_state = getattr(ctx, "_ingest_state", None)
+    if existing_ingest_state is None:
         ingest_state = {
             "running": False,
             "done": 0,
@@ -322,6 +323,8 @@ def build_workflow_tools_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
             "error": None,
         }
         ctx._ingest_state = ingest_state
+    else:
+        ingest_state = existing_ingest_state
 
     @router.get("/api/ingest/drives")
     def ingest_drives() -> dict[str, Any]:

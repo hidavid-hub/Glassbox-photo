@@ -115,7 +115,11 @@ def test_survey_session_enriches_library_analysis_metrics_and_badges(tmp_path: P
 
 def test_ux_polish_components_present():
     web_ui = Path(__file__).resolve().parent.parent / "web_ui"
-    lib_js = (web_ui / "library.js").read_text(encoding="utf-8")
+    lib_js = (
+        (web_ui / "library.js").read_text(encoding="utf-8")
+        + "\n"
+        + (web_ui / "library_inspector.js").read_text(encoding="utf-8")
+    )
     cmp_js = (web_ui / "compare.js").read_text(encoding="utf-8")
     dash_js = (web_ui / "dashboard.js").read_text(encoding="utf-8")
     idx_html = (web_ui / "index.html").read_text(encoding="utf-8")

@@ -1618,6 +1618,55 @@ class LibraryStore:
             finally:
                 conn.close()
 
+    def upsert_gps_by_path(
+        self,
+        path: str,
+        gps_lat: Optional[float],
+        gps_lon: Optional[float],
+        location_city: Optional[str] = None,
+        location_country: Optional[str] = None,
+    ) -> bool:
+        """Updates `lat`, `lon`, and `place_tag` on an indexed `media_items` row."""
+        if not isinstance(path, str) or not path.strip():
+            return False
+        cpath = _canonical_path(path)
+        if gps_lat is None or gps_lon is None:
+            lat_val: Optional[float] = None
+            lon_val: Optional[float] = None
+            place_val = ""
+        else:
+            lat_val = round(float(gps_lat), 6)
+            lon_val = round(float(gps_lon), 6)
+            city_s = str(location_city or "").strip()
+            country_s = str(location_country or "").strip()
+            if city_s and country_s:
+                place_val = f"{city_s}, {country_s}"
+            else:
+                place_val = city_s or country_s
+
+        now = time.time()
+        params = (lat_val, lon_val, place_val[:200], now, cpath)
+        with self._lock:
+            conn = self._connect()
+            try:
+                with conn:
+                    cur = conn.execute(
+                        "UPDATE media_items SET lat = ?, lon = ?, place_tag = ?, updated_at = ? "
+                        "WHERE canonical_path = ?",
+                        params,
+                    )
+                    if cur.rowcount == 0 and os.name == "nt":
+                        cur = conn.execute(
+                            "UPDATE media_items SET lat = ?, lon = ?, place_tag = ?, updated_at = ? "
+                            "WHERE canonical_path = ? COLLATE NOCASE",
+                            params,
+                        )
+                if cur.rowcount > 0:
+                    self.invalidate_facets_cache()
+                return cur.rowcount > 0
+            finally:
+                conn.close()
+
     def update_xmp_rating(
         self,
         canonical_path: str,

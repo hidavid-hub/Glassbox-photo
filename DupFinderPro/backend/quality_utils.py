@@ -9,6 +9,7 @@ from typing import Any, Optional
 import numpy as np
 from PIL import Image, ImageFilter, ImageOps
 
+from backend.af_points import extract_af_points
 from backend.geo_tagger import reverse_geocode
 from utils.helpers import win_long_path
 from utils.image_io import get_native_image_size, is_raw_path, open_image_header_safe, open_image_safe
@@ -582,6 +583,9 @@ def extract_exif_summary(path: str) -> dict[str, Any]:
         "gps_lon": None,
         "gps_text": None,
         "gps_place": None,
+        "af_points": [],
+        "af_camera_brand": None,
+        "af_mode": None,
     }
     if not path or not os.path.isfile(win_long_path(path)):
         return summary
@@ -591,6 +595,19 @@ def extract_exif_summary(path: str) -> dict[str, Any]:
             summary["dimensions"] = [int(img.width), int(img.height)]
             base_exif, sub_exif = _collect_exif_dicts(img)
             gps_lat, gps_lon, gps_text = _extract_gps_from_img(img)
+            if gps_lat is None or gps_lon is None:
+                try:
+                    from backend.xmp_writer import read_xmp_metadata
+
+                    xmp_m = read_xmp_metadata(path, use_cache=True)
+                    x_lat = xmp_m.get("gps_lat")
+                    x_lon = xmp_m.get("gps_lon")
+                    if x_lat is not None and x_lon is not None:
+                        gps_lat = round(float(x_lat), 6)
+                        gps_lon = round(float(x_lon), 6)
+                        gps_text = f"{gps_lat:.6f}, {gps_lon:.6f}"
+                except Exception:
+                    pass
             summary["gps_lat"] = gps_lat
             summary["gps_lon"] = gps_lon
             summary["gps_text"] = gps_text
@@ -598,60 +615,67 @@ def extract_exif_summary(path: str) -> dict[str, Any]:
                 place = reverse_geocode(gps_lat, gps_lon)
                 summary["gps_place"] = place["display"] if place else None
 
-            if not base_exif and not sub_exif and gps_lat is None:
-                return summary
+            if base_exif or sub_exif or gps_lat is not None:
+                summary["has_exif"] = True
 
-            summary["has_exif"] = True
+                make = _to_clean_str(base_exif.get(_TAG_MAKE))
+                model = _to_clean_str(base_exif.get(_TAG_MODEL))
+                if make and model:
+                    summary["camera"] = model if model.lower().startswith(make.lower()) else f"{make} {model}"
+                else:
+                    summary["camera"] = model or make
 
-            make = _to_clean_str(base_exif.get(_TAG_MAKE))
-            model = _to_clean_str(base_exif.get(_TAG_MODEL))
-            if make and model:
-                summary["camera"] = model if model.lower().startswith(make.lower()) else f"{make} {model}"
-            else:
-                summary["camera"] = model or make
-
-            date_taken = (
-                _to_clean_str(sub_exif.get(_TAG_DATETIME_ORIGINAL))
-                or _to_clean_str(base_exif.get(_TAG_DATETIME_ORIGINAL))
-                or _to_clean_str(sub_exif.get(_TAG_DATETIME_DIGITIZED))
-                or _to_clean_str(base_exif.get(_TAG_DATETIME_DIGITIZED))
-            )
-            dt = date_taken or _to_clean_str(base_exif.get(_TAG_DATETIME))
-            summary["datetime"] = dt
-            summary["date_taken"] = date_taken
-            summary["exposure"] = _format_exposure(
-                sub_exif.get(_TAG_EXPOSURE_TIME, base_exif.get(_TAG_EXPOSURE_TIME))
-            )
-            summary["fnumber"] = _format_fnumber(
-                sub_exif.get(_TAG_FNUMBER, base_exif.get(_TAG_FNUMBER))
-            )
-            summary["iso"] = _format_iso(
-                sub_exif.get(_TAG_ISO, base_exif.get(_TAG_ISO))
-            )
-            summary["focal_length"] = _format_focal_length(
-                sub_exif.get(_TAG_FOCAL_LENGTH, base_exif.get(_TAG_FOCAL_LENGTH))
-            )
-            fl35 = _to_float(
-                sub_exif.get(_TAG_FOCAL_LENGTH_35MM, base_exif.get(_TAG_FOCAL_LENGTH_35MM))
-            )
-            if fl35 is not None and fl35 > 0:
-                summary["focal_length_35mm"] = _format_focal_length(fl35)
-            lens_make = _to_clean_str(
-                sub_exif.get(_TAG_LENS_MAKE, base_exif.get(_TAG_LENS_MAKE))
-            )
-            lens_model = _to_clean_str(
-                sub_exif.get(_TAG_LENS_MODEL, base_exif.get(_TAG_LENS_MODEL))
-            )
-            if lens_make and lens_model:
-                summary["lens_model"] = (
-                    lens_model
-                    if lens_model.lower().startswith(lens_make.lower())
-                    else f"{lens_make} {lens_model}"
+                date_taken = (
+                    _to_clean_str(sub_exif.get(_TAG_DATETIME_ORIGINAL))
+                    or _to_clean_str(base_exif.get(_TAG_DATETIME_ORIGINAL))
+                    or _to_clean_str(sub_exif.get(_TAG_DATETIME_DIGITIZED))
+                    or _to_clean_str(base_exif.get(_TAG_DATETIME_DIGITIZED))
                 )
-            else:
-                summary["lens_model"] = lens_model or lens_make
+                dt = date_taken or _to_clean_str(base_exif.get(_TAG_DATETIME))
+                summary["datetime"] = dt
+                summary["date_taken"] = date_taken
+                summary["exposure"] = _format_exposure(
+                    sub_exif.get(_TAG_EXPOSURE_TIME, base_exif.get(_TAG_EXPOSURE_TIME))
+                )
+                summary["fnumber"] = _format_fnumber(
+                    sub_exif.get(_TAG_FNUMBER, base_exif.get(_TAG_FNUMBER))
+                )
+                summary["iso"] = _format_iso(
+                    sub_exif.get(_TAG_ISO, base_exif.get(_TAG_ISO))
+                )
+                summary["focal_length"] = _format_focal_length(
+                    sub_exif.get(_TAG_FOCAL_LENGTH, base_exif.get(_TAG_FOCAL_LENGTH))
+                )
+                fl35 = _to_float(
+                    sub_exif.get(_TAG_FOCAL_LENGTH_35MM, base_exif.get(_TAG_FOCAL_LENGTH_35MM))
+                )
+                if fl35 is not None and fl35 > 0:
+                    summary["focal_length_35mm"] = _format_focal_length(fl35)
+                lens_make = _to_clean_str(
+                    sub_exif.get(_TAG_LENS_MAKE, base_exif.get(_TAG_LENS_MAKE))
+                )
+                lens_model = _to_clean_str(
+                    sub_exif.get(_TAG_LENS_MODEL, base_exif.get(_TAG_LENS_MODEL))
+                )
+                if lens_make and lens_model:
+                    summary["lens_model"] = (
+                        lens_model
+                        if lens_model.lower().startswith(lens_make.lower())
+                        else f"{lens_make} {lens_model}"
+                    )
+                else:
+                    summary["lens_model"] = lens_model or lens_make
     except Exception as e:
         logger.debug("EXIF extraction failed for %s: %s", path, e)
+
+    try:
+        af_info = extract_af_points(path)
+        if isinstance(af_info, dict):
+            summary["af_points"] = list(af_info.get("af_points") or af_info.get("points") or [])
+            summary["af_camera_brand"] = af_info.get("af_camera_brand") or af_info.get("brand")
+            summary["af_mode"] = af_info.get("af_mode")
+    except Exception as e:
+        logger.debug("AF point extraction failed for %s: %s", path, e)
 
     return summary
 

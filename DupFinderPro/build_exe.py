@@ -51,6 +51,7 @@ DIST_DOC_FILES = (
 TOKENIZER_ASSET_EXTENSIONS = (".json", ".txt", ".npz", ".geojson")
 
 BACKEND_HIDDEN_IMPORTS = (
+    "backend.af_points",
     "backend.ai_embeddings",
     "backend.audio_utils",
     "backend.auto_tagger",
@@ -106,6 +107,12 @@ BACKEND_HIDDEN_IMPORTS = (
     "web_api.routers.workflow_tools",
     "web_api.routers.catalog",
     "web_api.routers.library",
+    "web_api.routers.people",
+    "web_api.routers.survey",
+    "web_api.routers.xmp",
+    "web_api.routers.vault",
+    "web_api.routers.autotag",
+    "web_api.routers.maintenance",
     "web_api.schemas",
     "web_api.server",
 )
@@ -124,6 +131,8 @@ EXPECTED_WEB_UI_FILES = (
     "survey.js",
     "survey_page.js",
     "library.js",
+    "library_inspector.js",
+    "library_stacks_ui.js",
     "map.js",
     "compare.js",
     "review.js",
@@ -133,6 +142,7 @@ EXPECTED_WEB_UI_FILES = (
     "photobook.js",
     "vlm.js",
     "xmp_editor.js",
+    "geo_assign_modal.js",
     "albums_modal.js",
     "reverse_face.js",
     "command_palette.js",
@@ -140,6 +150,9 @@ EXPECTED_WEB_UI_FILES = (
     "utils.js",
     "catalog_bridge_ui.js",
     "dashboard_controller.js",
+    "settings_controller.js",
+    "import_check_ui.js",
+    "vault_and_ocr_ui.js",
     "batch_rename.js",
     "ingest_modal.js",
     "gallery_export_ui.js",

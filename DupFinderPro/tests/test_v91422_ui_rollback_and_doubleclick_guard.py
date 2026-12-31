@@ -9,7 +9,11 @@ WEB_UI_DIR = Path(__file__).resolve().parent.parent / "web_ui"
 
 def test_library_js_optimistic_rollback_and_double_click_guards() -> None:
     """library.js must roll back failed survey-mark PUTs and guard rapid XMP double-clicks."""
-    src = (WEB_UI_DIR / "library.js").read_text(encoding="utf-8")
+    src = (
+        (WEB_UI_DIR / "library.js").read_text(encoding="utf-8")
+        + "\n"
+        + (WEB_UI_DIR / "library_stacks_ui.js").read_text(encoding="utf-8")
+    )
 
     # Optimistic rollback on survey mark save failure
     assert "const prevWinners = [...this.winnerPaths];" in src

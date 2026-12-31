@@ -26,7 +26,7 @@ logger = logging.getLogger(__name__)
 _EARTH_RADIUS_KM = 6371.0
 
 _GEO_LOCK = threading.Lock()
-_GEO_CACHE: dict[str, tuple[np.ndarray, list[tuple[str, str, str]]]] = {}
+_GEO_CACHE: dict[str, tuple[np.ndarray, list[tuple[str, str, str, float, float]]]] = {}
 
 
 def _resolve_db_path(db_path: str) -> Optional[str]:
@@ -47,7 +47,7 @@ def _resolve_db_path(db_path: str) -> Optional[str]:
     return None
 
 
-def _load_geo_index(db_path: str) -> Optional[tuple[np.ndarray, list[tuple[str, str, str]]]]:
+def _load_geo_index(db_path: str) -> Optional[tuple[np.ndarray, list[tuple[str, str, str, float, float]]]]:
     """Lazily loads and caches the `(N, 3)` float32 unit-vector matrix and city metadata."""
     resolved = _resolve_db_path(db_path)
     if resolved is None:
@@ -79,7 +79,7 @@ def _load_geo_index(db_path: str) -> Optional[tuple[np.ndarray, list[tuple[str, 
 
         lats: list[float] = []
         lons: list[float] = []
-        meta: list[tuple[str, str, str]] = []
+        meta: list[tuple[str, str, str, float, float]] = []
         for row in cities_raw:
             if not isinstance(row, (list, tuple)) or len(row) < 4:
                 continue
@@ -97,7 +97,7 @@ def _load_geo_index(db_path: str) -> Optional[tuple[np.ndarray, list[tuple[str, 
             country_name = countries.get(cc, cc or "Unknown").strip()
             lats.append(lat)
             lons.append(lon)
-            meta.append((city_name, country_name, cc))
+            meta.append((city_name, country_name, cc, lat, lon))
 
         if not lats:
             return None
@@ -161,15 +161,70 @@ def reverse_geocode(
     if dist_km > float(max_distance_km):
         return None
 
-    city_name, country_name, cc = meta[idx]
+    city_name, country_name, cc, _clat, _clon = meta[idx]
+    label = f"{city_name}, {country_name}"
     return {
         "city": city_name,
         "country": country_name,
         "country_code": cc,
         "distance_km": round(dist_km, 1),
-        "display": f"{city_name}, {country_name}",
+        "display": label,
+        "label": label,
         "tag": f"dupfinder|place|{country_name}|{city_name}",
     }
+
+
+def search_cities_offline(
+    query: str,
+    limit: int = 8,
+    db_path: str = GEO_CITIES_DB,
+) -> list[dict[str, Any]]:
+    """Offline city search over cached GeoNames index (prefix matches first, then substring)."""
+    if not isinstance(query, str):
+        return []
+    q_low = query.strip().lower()
+    if not q_low:
+        return []
+
+    eff_limit = max(1, min(50, int(limit)))
+    index = _load_geo_index(db_path)
+    if index is None:
+        return []
+    _cities_xyz, meta = index
+
+    prefix_hits: list[dict[str, Any]] = []
+    substr_hits: list[dict[str, Any]] = []
+    seen: set[tuple[str, str, float, float]] = set()
+
+    for city_name, country_name, _cc, lat, lon in meta:
+        city_low = city_name.lower()
+        label = f"{city_name}, {country_name}"
+        label_low = label.lower()
+
+        is_prefix = city_low.startswith(q_low)
+        is_substr = (not is_prefix) and (q_low in city_low or q_low in label_low)
+        if not is_prefix and not is_substr:
+            continue
+
+        dedup_key = (city_low, country_name.lower(), round(lat, 3), round(lon, 3))
+        if dedup_key in seen:
+            continue
+        seen.add(dedup_key)
+
+        item = {
+            "city": city_name,
+            "country": country_name,
+            "lat": round(lat, 6),
+            "lon": round(lon, 6),
+            "label": label,
+        }
+        if is_prefix:
+            prefix_hits.append(item)
+        else:
+            substr_hits.append(item)
+
+    combined = prefix_hits + substr_hits
+    return combined[:eff_limit]
 
 
 def release_geo_index() -> None:
@@ -182,4 +237,5 @@ def release_geo_index() -> None:
 __all__ = [
     "release_geo_index",
     "reverse_geocode",
+    "search_cities_offline",
 ]

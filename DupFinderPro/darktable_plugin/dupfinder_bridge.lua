@@ -1,6 +1,6 @@
 --[[
   GlassBox Photo — darktable Bridge (Lua Script)
-  Version: 9.14.25
+  Version: 9.15.7
 
   Reads primarily unified catalog actions (schema v2, provider == "darktable") from:
     Windows:     %USERPROFILE%\.GlassBoxPhoto\catalog_actions.json
@@ -421,12 +421,38 @@ local function import_actions_from_dupfinder()
     end
   end
 
+  local imported_count = 0
+  local function ensure_imported(raw_path)
+    if type(raw_path) ~= "string" or raw_path == "" then
+      return nil
+    end
+    local norm_p = normalize_path(raw_path)
+    if norm_p == "" then
+      return nil
+    end
+    local bucket = db_by_path[norm_p]
+    if bucket and #bucket > 0 then
+      return bucket
+    end
+    if file_exists(raw_path) and dt.database and dt.database.import then
+      local ok, imported_img = pcall(dt.database.import, raw_path)
+      if ok and imported_img then
+        bucket = { imported_img }
+        db_by_path[norm_p] = bucket
+        imported_count = imported_count + 1
+        return bucket
+      end
+    end
+    return nil
+  end
+
   local pick_count = 0
   local reject_count = 0
   local rating_count = 0
   local label_count = 0
   local group_count = 0
   local tag_count = 0
+  local collection_count = 0
 
   local all_pick_norm_set = {}
   if type(payload.picks) == "table" then
@@ -634,11 +660,56 @@ local function import_actions_from_dupfinder()
     end
   end
 
+  -- 7. Collections -> import missing files via dt.database.import(path) before tagging/collecting
+  if type(payload.collections) == "table" then
+    for _, col in ipairs(payload.collections) do
+      if type(col) == "table" and type(col.paths) == "table" and #col.paths > 0 then
+        local col_name = (type(col.name) == "string" and col.name:match("^%s*(.-)%s*$")) or "GlassBox Selection"
+        if col_name == "" then
+          col_name = "GlassBox Selection"
+        end
+        local full_col_tag = col_name
+        if not full_col_tag:find("|", 1, true) then
+          full_col_tag = "GlassBox|" .. full_col_tag
+        end
+        local col_tag_obj = dt.tags.create(full_col_tag)
+        local collected_any = false
+        for _, p in ipairs(col.paths) do
+          local bucket = ensure_imported(p)
+          if bucket then
+            for _, img in ipairs(bucket) do
+              if col_tag_obj then
+                dt.tags.attach(col_tag_obj, img)
+              end
+              record_matched(img)
+              collected_any = true
+            end
+          end
+        end
+        if collected_any then
+          collection_count = collection_count + 1
+        end
+      end
+    end
+  end
+
+  -- 8. Direct import_paths -> ensure files are imported into darktable's DB
+  if type(payload.import_paths) == "table" then
+    for _, p in ipairs(payload.import_paths) do
+      local bucket = ensure_imported(p)
+      if bucket then
+        for _, img in ipairs(bucket) do
+          record_matched(img)
+        end
+      end
+    end
+  end
+
   if do_auto_select and #matched_images > 0 then
     dt.gui.selection(matched_images)
   end
 
-  if pick_count == 0 and reject_count == 0 and rating_count == 0 and label_count == 0 and group_count == 0 and tag_count == 0 then
+  if pick_count == 0 and reject_count == 0 and rating_count == 0 and label_count == 0 and group_count == 0 and tag_count == 0 and collection_count == 0 and imported_count == 0 then
     dt.print("GlassBox Photo: No exported paths matched images in this darktable library.")
   else
     local summary_parts = {
@@ -653,6 +724,12 @@ local function import_actions_from_dupfinder()
     end
     summary_parts[#summary_parts + 1] = string.format("%d group(s)", group_count)
     summary_parts[#summary_parts + 1] = string.format("%d tag(s)", tag_count)
+    if collection_count > 0 then
+      summary_parts[#summary_parts + 1] = string.format("%d collection(s)", collection_count)
+    end
+    if imported_count > 0 then
+      summary_parts[#summary_parts + 1] = string.format("%d imported", imported_count)
+    end
     dt.print(
       string.format(
         "GlassBox Photo: Applied %s (%d matched).",

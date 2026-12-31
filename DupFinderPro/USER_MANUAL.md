@@ -1,6 +1,6 @@
-# GlassBox Photo v9.14.25 — Complete Illustrated User Manual
+# GlassBox Photo v9.15.7 — Complete Illustrated User Manual
 
-Welcome to **GlassBox Photo v9.14.25** — your **100% Local, Privacy-First Photo Archive, Glass-Box AI Culling & Integrity Suite** for Windows 10/11 (Standalone & Source) and Linux (Source & Ubuntu CI).
+Welcome to **GlassBox Photo v9.15.7** — your **100% Local, Privacy-First Photo Archive, Glass-Box AI Culling & Integrity Suite** for Windows 10/11 (Standalone & Source) and Linux (Source & Ubuntu CI).
 
 Whether you just returned from vacation with 2,000 burst shots on an SD card or you manage a 250,000-photo multi-drive family and client archive alongside **darktable** or **Adobe Lightroom Classic**, this guide walks you through every button, badge, and workflow step by step — in plain English, with zero intimidating jargon.
 
@@ -537,6 +537,18 @@ Built for photographers who want **zero-latency, Photo-Mechanic-style speed**, F
 
 ---
 
+### Multi-Camera AF-Point Overlay (`A` / `Shift+A`), Culling Progress & Unreviewed Filter (`U`) *(New in v9.15)*
+
+![Multi-Camera AF-Point Overlay in Fast-Cull Loupe](manual_images/34_af_point_overlay_loupe_crop.png)
+
+- **Instant Camera AF-Point Overlay (8 Camera Ecosystems — Zero Pixel Decoding):**
+  Press **`A`** (or click **`AF Points`**) in **Fast-Cull Loupe**, **Compare A/B**, or **Library Inspector** to draw your camera's exact autofocus frame(s) directly over the photo (automatically rotated for all 8 EXIF portrait/landscape orientations). Press **`Shift+A`** in Loupe to jump straight into **`1:1` zoom centered on the active AF point!**
+  - Supported natively via header-only (`≤ 512 KB`, `< 1 ms` LRU-cached) MakerNote parsing: **Sony** (`.ARW`, `.JPG` — incl. APS-C crop mode), **Canon** (`.CR3` ISOBMFF, `.CR2`, `.JPG`), **Nikon** (`.NEF`, `.JPG` — Z-Mount & DSLR), **Fujifilm** (`.RAF`, `.JPG`), **OM System / Olympus** (`.ORF`, `.JPG`), **Panasonic Lumix** (`.RW2`, `.JPG`), **Pentax / Ricoh** (`.PEF`, `.DNG`, `.JPG`), and **Leica** (`.DNG`, `.JPG`).
+- **Live Culling Progress Bar & 1-Click `Unreviewed (U)` Filter:**
+  The Library toolbar displays a real-time progress bar (`Reviewed X / Y (Z%) · ★ Keep · ✕ Reject · ○ Unreviewed`) computed in memory with zero extra API calls. Click **`Unreviewed (U)`** (or press **`U`** in Library Grid) to isolate only unreviewed shots immediately.
+
+---
+
 ## 5. Installing & Using Optional Local AI & Add-On Tools (100% Offline)
 
 Every AI feature in GlassBox Photo is **100% local, optional, and free**. Nothing ever phones home, and your photos never leave your computer.
@@ -718,6 +730,21 @@ You can connect GlassBox Photo and darktable in under 60 seconds using the built
    - Done! All your Rejects (`-1` + Red), Green Picks, grouped burst stacks, and hierarchical AI tags apply instantaneously inside darktable.
 
 > **Alternative Pure-`.xmp` Tip for darktable:** If you rate/reject photos directly with `.xmp` sidecars in Fast-Cull Loupe (`1–5`, `6–9`, `X`) or Knockout Survey (`Save to .xmp`), simply enable **"look for updated xmp files on startup"** in *darktable Preferences → storage → xmp* — darktable will detect and offer to reload your updated `.xmp` ratings automatically!
+
+#### 1-Click "Import to darktable" & XMP Conflict Diff View *(New in v9.15)*
+
+![Library Culling Progress Bar and 2-Column XMP Conflicts Diff Modal](manual_images/35_culling_progress_and_xmp_conflicts_crop.png)
+
+- **1-Click `darktable` Button (Library Toolbar):** Select photos (or leave nothing selected to send your current **`★ Winners`**) and click **`darktable`**. GlassBox syncs their `.xmp` sidecars non-destructively (preserving `darktable:history`), queues `import_paths` in `catalog_actions.json` for `dupfinder_bridge.lua` (`dt.database.import`), and optionally launches darktable directly.
+- **2-Column `XMP Conflicts` Diff Modal:** If you edited ratings, color labels, or tags in darktable while GlassBox was closed, click **`XMP Conflicts`** in the Library toolbar to inspect a clear side-by-side diff (**GlassBox DB vs. Disk `.xmp`**) and resolve per file or in bulk (**`Keep GlassBox → Write .xmp`** or **`Reload from .xmp → Update DB`**).
+
+#### Interactive Map GPS Assignment (`Right-Click → Assign GPS Location on Map…`) *(New in v9.15.7)*
+
+![Interactive Map GPS Assignment Modal with Offline City Search](manual_images/36_assign_gps_map_modal_crop.png)
+
+- Ideal for mirrorless cameras without built-in GPS (e.g. Sony A6600 / A7 IV / A6700): select 1 or hundreds of photos, **right-click → `Assign GPS Location on Map…`**, type any city in the **100% offline city search** (powered by `cities_offline.json.gz`) or click/drag directly on the Web-Mercator map to drop a pin, and click **`Save GPS to XMP`**.
+- Writes standard Adobe/darktable/Lightroom EXIF-in-XMP GPS tags (`exif:GPSLatitude`, `exif:GPSLongitude`, `exif:GPSVersionID="2.2.0.0"`) atomically without touching `darktable:history`, and updates `library.db` + the **World Map** live (preserved across all future Library Syncs!).
+- **Automatic Embedded EXIF GPS Protection:** If a mixed selection includes smartphone `.JPG`/`.HEIC` or GPS-equipped camera RAWs that *already* contain embedded EXIF GPS, GlassBox **refuses to overwrite or clear** their original geotag — instead it preserves the original coordinates, syncs them safely into the `.xmp` sidecar, and notifies you clearly.
 
 ---
 
@@ -1077,9 +1104,11 @@ Press **`?`** on your keyboard anywhere in GlassBox Photo (outside text inputs) 
 | **`A`** | Toggle **`Auto-Advance: On / Off`** *(persisted in `settings.json`)* |
 | **`T`** | Open **Edit XMP Metadata** (Rating, Color Label, Title, Location, Caption & AI `#tags`) |
 | **`E`** / **`Z`** | Jump to **`1:1` Eye Focus** / Toggle **`1:1` Pixel Zoom** *(auto-upgrades RAWs to sensor demosaic)* |
+| **`A`** / **`Shift + A`** *(Loupe / Compare)* | Toggle **Camera AF-Point Overlay** (8 camera brands) / **`Shift+A`** jumps to **`1:1` zoom on active AF point** |
+| **`U`** *(Library Grid)* | Toggle **1-Click `Unreviewed Only`** culling filter |
 | **`H`** | Toggle live **RGB & Luminance Histogram + EXIF** overlay |
 | **`\` *(Hold)*** | **Before / After Original RAW Preview** (`ORIGINAL / RAW` pill badge vs. Lightroom/darktable edited preview) |
-| **Right-Click** *(Photo / Pane A/B / Filmstrip)* | Open full **Context Menu** directly in Photo Review (**Identify Faces**, Edit XMP, Auto-Tag, OCR, VLM, Rename, Albums) |
+| **Right-Click** *(Photo / Pane A/B / Filmstrip)* | Open full **Context Menu** directly in Photo Review (**Assign GPS Location on Map…**, **Identify Faces**, Edit XMP, Auto-Tag, OCR, VLM, Rename, Albums) |
 | **`←` / `→`** *(or Mouse Wheel)* | Step backward / forward along the **Fixed Center-Playhead (`▼`) Filmstrip** |
 | **`Esc`** | Close open Context Menu first, then close Fast-Cull Loupe |
 

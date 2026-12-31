@@ -1,7 +1,120 @@
 ================================================================================
 GLASSBOX PHOTO — RELEASE NOTES
-Version: 9.14.25
+Version: 9.15.7
 Date:    2026-12-31
+================================================================================
+
+v9.15.7 — INTERACTIVE MAP GPS ASSIGNMENT TO XMP & PHOTO REVIEW XMP TAG POLISH
+--------------------------------------------------------------------------------
+1. Right-Click "Assign GPS Location on Map…" -> XMP (`backend/xmp_writer.py`,
+   `backend/geo_tagger.py`, `backend/library_store.py`, `web_api/routers/xmp.py`,
+   `web_ui/geo_assign_modal.js`, `web_ui/index.html`, `web_ui/app.js`):
+   - Select 1 or multiple photos (e.g. from cameras without built-in GPS),
+     right-click -> **Assign GPS Location on Map…**, search any city offline
+     (`/api/geo/search` via `cities_offline.json.gz`) or click/drag on the
+     interactive Web-Mercator map to drop a pin, and save standard Adobe/darktable
+     EXIF-in-XMP GPS tags (`exif:GPSLatitude`, `exif:GPSLongitude`,
+     `exif:GPSLatitudeRef`, `exif:GPSLongitudeRef`, `exif:GPSVersionID="2.2.0.0"`)
+     atomically into `.xmp` sidecars without touching `darktable:history` or
+     existing develop edits.
+   - Immediately mirrors `(lat, lon, place_tag)` into `library.db` so World Map
+     and Location facets update live, plus 1-click **Clear GPS**.
+
+2. Photo Review XMP Tag Polish (`web_ui/review.js`, `web_ui/styles.css`):
+   - Filtered internal darktable noise tags (`darktable|format|arw`, `darktable`,
+     `format`, etc.) from Photo Review sidebar and styled `.xmp-tag-pill` cleanly
+     for Dark & Light themes.
+
+================================================================================
+
+v9.15.6 — MULTI-CAMERA AF-POINT SUITE & STABILITY AUDIT (v9.15.1 -> v9.15.6)
+--------------------------------------------------------------------------------
+Expanded `backend/af_points.py` (header-only <= 512 KB, zero external deps,
+EXIF Orientation 1..8, zero-I/O non-image fast-skip, 2,048-entry LRU cache)
+to 8 major camera ecosystems:
+- `v9.15.1`: Sony MF `(0, 0)` sentinel guard, Tag `0x202A` (`FocusFrameSize` v2),
+  Tag `0x201C` (`AFAreaMode`), APS-C crop mode, MakerNote-relative offset fallback,
+  non-image zero-I/O fast-skip & LRU hit/miss telemetry.
+- `v9.15.2`: **Canon** (`.CR3` ISOBMFF `moov->uuid->CMT1/CMT3`, `.CR2`, `.JPG` —
+  `AFInfo2` `0x0026` & `AFInfo3` `0x003C`).
+- `v9.15.3`: **Nikon** (`.NEF`, `.JPG` — Type-3 `Nikon\x00` embedded TIFF
+  MakerNote + `AFInfo2` `0x00B7` v0100–v0400 for Z-Mount & DSLR).
+- `v9.15.4`: **Fujifilm** (`.RAF` embedded JPEG-EXIF direct seek & `.JPG` —
+  `FocusPixel` `0x1023`, `AFMode` `0x1022`).
+- `v9.15.5`: **OM System / Olympus** (`.ORF` `0x4F52`/`0x5352` & `.JPG` —
+  `FocusInfo` `0x2050` -> `AFPointSelected` `0x0305`) & **Panasonic Lumix**
+  (`.RW2` `0x0055` & `.JPG` — `AFPointPosition` `0x004D` & `AFAreaMode` `0x000F`).
+- `v9.15.6`: **Pentax / Ricoh** (`.PEF`, `.DNG`, `.JPG` — `AOC\x00` / `PENTAX` /
+  `RICOH` SAFOX & normalized AF positions) & **Leica** (`.DNG`, `.JPG` —
+  Q/SL/D-Lux `AFPointPosition` `0x004D`), plus 8-brand audit & doc sync.
+
+================================================================================
+
+v9.15.0 — SONY AF-POINT OVERLAY, CULLING PROGRESS & DARKTABLE PRO-BRIDGE
+--------------------------------------------------------------------------------
+Major workflow release focused on Sony shooters & darktable interoperability:
+
+1. Sony AF-Point Overlay (`backend/af_points.py`, `backend/quality_utils.py`,
+   `web_ui/review.js`, `web_ui/compare.js`, `web_ui/library_inspector.js`):
+   - Pure-Python, bounded-header (<=512 KB, zero pixel decode) Sony MakerNote
+     parser for `.ARW` & `.JPG` (`FocusLocation` 0x2027, `FocusFrameSize`
+     0x2028, `AFPointsUsed` 0x201E), with EXIF orientation 1..8 transform,
+     thread-safe LRU cache, and extensible multi-brand parser registry.
+   - Crisp AF-Point viewfinder overlay toggle (`A`) across Single-Photo Loupe,
+     Compare A/B, and Library Inspector, plus `Shift+A` 1:1 focus-point jump.
+
+2. Culling Progress Bar & 1-Click Unreviewed Filter (`web_ui/library.js`,
+   `web_ui/index.html`, `web_ui/styles_library.css`):
+   - O(N) live progress bar (`Reviewed X / Y (Z%) · ★ Keep · ✕ Reject · ○ Unreviewed`)
+     with zero extra API calls.
+   - 1-Click "Unreviewed Only" filter toggle + keyboard shortcut `U`.
+
+3. 1-Click Import Selected / Winners to darktable (`web_api/routers/catalog.py`,
+   `backend/catalog_bridge.py`, `darktable_plugin/dupfinder_bridge.lua`,
+   `web_ui/library.js`):
+   - Syncs non-destructive `.xmp` sidecars, queues `import_paths` / collections
+     in `catalog_actions.json` for `dupfinder_bridge.lua`, and optionally
+     launches darktable safely without shell invocation.
+
+4. darktable XMP Conflict Diff View (`backend/xmp_writer.py`,
+   `web_api/routers/xmp.py`, `web_ui/library.js`, `web_ui/index.html`):
+   - Compares `library.db` ratings, color labels, and tags against on-disk
+     `.xmp` sidecars (`POST /api/xmp/conflicts`) and offers a 2-column diff
+     modal with per-file and bulk resolution (`Keep GlassBox` vs. `Reload from
+     .xmp`) via `POST /api/xmp/conflicts/resolve`.
+
+================================================================================
+
+v9.14.30 — ARCHITECTURE MODULARIZATION & FULL AUDIT MILESTONE (v9.14.26 -> v9.14.30)
+--------------------------------------------------------------------------------
+Behavior-preserving modularization of the 3 largest monoliths (`server.py`,
+`library.js`, `app.js`) ahead of the `v9.15.0` feature series:
+
+1. Backend Router Modularization (`v9.14.26` – `v9.14.27` — `web_api/server.py`,
+   `web_api/routers/*.py`, `build_exe.py`):
+   - Extracted 6 cohesive FastAPI router modules from `web_api/server.py`
+     (`people.py`, `survey.py`, `xmp.py`, `vault.py`, `autotag.py`,
+     `maintenance.py`), reducing `server.py` from 8,587 -> 5,949 lines
+     (-2,638 lines) while keeping 100% monkeypatch & route compatibility.
+   - Registered all 6 new router modules in `build_exe.BACKEND_HIDDEN_IMPORTS`.
+
+2. Frontend ES-Module Modularization (`v9.14.28` – `v9.14.29` —
+   `web_ui/library.js`, `web_ui/app.js`, `build_exe.py`):
+   - Extracted `web_ui/library_inspector.js` (1,009 lines) and
+     `web_ui/library_stacks_ui.js` (643 lines) from `web_ui/library.js` and
+     removed 6 shadowed duplicate methods (121 dead lines), reducing
+     `library.js` from 6,141 -> 4,403 lines (-1,738 lines).
+   - Extracted `web_ui/import_check_ui.js`, `web_ui/vault_and_ocr_ui.js`, and
+     `web_ui/settings_controller.js` from `web_ui/app.js`, reducing `app.js`
+     from 10,343 -> 9,175 lines (-1,168 lines).
+   - Registered all 5 new ES modules in `build_exe.EXPECTED_WEB_UI_FILES` (44
+     verified assets).
+
+3. Full Audit & Packaging Parity (`v9.14.30`):
+   - Verified `tools/audit_contracts.py` (including `node --check` across all
+     JS modules), full Bandit security scan (`0` medium/high findings),
+     PyInstaller manifest parity guard, and the complete pytest suite.
+
 ================================================================================
 
 v9.14.25 — XMP, BACKEND, UI/UX & COUCH-CULLING STABILITY MILESTONE (v9.14.11 -> v9.14.25)

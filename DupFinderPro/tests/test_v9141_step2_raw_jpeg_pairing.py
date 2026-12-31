@@ -159,7 +159,11 @@ def test_v9141_raw_jpeg_pairing_ui_contracts():
     index_html = (ui_dir / "index.html").read_text(encoding="utf-8")
     assert 'id="btn-lib-pair-raw-jpeg"' in index_html
 
-    library_js = (ui_dir / "library.js").read_text(encoding="utf-8")
+    library_js = (
+        (ui_dir / "library.js").read_text(encoding="utf-8")
+        + "\n"
+        + (ui_dir / "library_inspector.js").read_text(encoding="utf-8")
+    )
     assert "setPairRawJpeg" in library_js
     assert "lib-pill-pair" in library_js
     assert "lib-insp-pair-row" in library_js

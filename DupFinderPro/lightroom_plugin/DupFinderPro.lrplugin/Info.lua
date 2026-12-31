@@ -1,6 +1,6 @@
 --[[----------------------------------------------------------------------------
 GlassBox Photo Bridge — Adobe Lightroom Classic Plugin
-Version: 9.14.25
+Version: 9.15.7
 
 Safe one-way import of picks, rejects, labels, collections, and tags exported by GlassBox Photo.
 Reads ~/.GlassBoxPhoto/catalog_actions.json (with automatic fallback to ~/.DupFinderPro).
@@ -26,5 +26,5 @@ return {
         },
     },
 
-    VERSION = { major = 9, minor = 14, revision = 25, build = 0 },
+    VERSION = { major = 9, minor = 15, revision = 7, build = 0 },
 }

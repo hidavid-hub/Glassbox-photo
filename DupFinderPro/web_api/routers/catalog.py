@@ -19,12 +19,14 @@ from __future__ import annotations
 import inspect
 import logging
 import os
+import shutil
 import sqlite3
-import subprocess
+import subprocess  # nosec B404
 import sys
 from typing import Any, Optional
 
 from fastapi import APIRouter, HTTPException, Query
+from pydantic import BaseModel, Field
 
 from backend.catalog_bridge import (
     BaseCatalogAdapter,
@@ -36,6 +38,7 @@ from backend.catalog_previews import (
     get_catalog_preview_cache_status as _default_get_catalog_preview_cache_status,
     invalidate_catalog_preview_caches as _default_invalidate_catalog_preview_caches,
 )
+from backend.xmp_writer import normalize_xmp_naming, write_xmp_metadata
 from config import (
     CATALOG_ACTIONS_FILE,
     DARKTABLE_PLUGIN_DIR,
@@ -52,6 +55,43 @@ from web_api.schemas import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+class DarktableImportSelectionRequest(BaseModel):
+    paths: list[str] = Field(default_factory=list, max_length=2000)
+    collection_name: str = Field(default="GlassBox Selection", max_length=120)
+    write_xmp: bool = True
+    launch_darktable: bool = False
+
+
+def _find_darktable_executable() -> Optional[str]:
+    """Safely locates the darktable executable without shell expansion."""
+    found = shutil.which("darktable")
+    if found and os.path.isfile(found):
+        return found
+    if os.name == "nt":
+        candidates = [
+            r"C:\Program Files\darktable\bin\darktable.exe",
+            os.path.join(
+                os.environ.get("ProgramFiles", r"C:\Program Files"),
+                "darktable",
+                "bin",
+                "darktable.exe",
+            ),
+        ]
+    else:
+        candidates = [
+            "/usr/bin/darktable",
+            "/usr/local/bin/darktable",
+            "/snap/bin/darktable",
+            "/var/lib/flatpak/exports/bin/org.darktable.Darktable",
+            os.path.expanduser("~/.local/share/flatpak/exports/bin/org.darktable.Darktable"),
+            "/Applications/darktable.app/Contents/MacOS/darktable",
+        ]
+    for cand in candidates:
+        if cand and os.path.isfile(cand):
+            return cand
+    return None
 
 
 def build_catalog_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
@@ -469,6 +509,117 @@ def build_catalog_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
             raise HTTPException(
                 status_code=500, detail=f"Could not install Lightroom Classic plugin: {e}"
             )
+
+    @router.post("/api/catalog/darktable/import-selection")
+    def catalog_darktable_import_selection(
+        payload: DarktableImportSelectionRequest,
+    ) -> dict[str, Any]:
+        valid_paths: list[str] = []
+        seen_norm: set[str] = set()
+        for raw_p in payload.paths:
+            p_str = str(raw_p or "").strip()
+            if not p_str:
+                continue
+            require_allowed_path(p_str, allow_vault=False)
+            nk = os.path.normcase(os.path.normpath(p_str))
+            if nk not in seen_norm:
+                seen_norm.add(nk)
+                valid_paths.append(p_str)
+
+        if not valid_paths:
+            raise HTTPException(status_code=400, detail="No valid paths provided")
+
+        clean_collection = (
+            str(payload.collection_name or "").strip() or "GlassBox Selection"
+        )
+
+        with ctx.lock:
+            naming = normalize_xmp_naming(
+                ctx.settings.get("xmp_sidecar_naming", "filename")
+            )
+
+        xmp_written = 0
+        if payload.write_xmp:
+            lib_store = (
+                ctx.get_library_store() if hasattr(ctx, "get_library_store") else None
+            )
+            items_map: dict[str, dict[str, Any]] = {}
+            if lib_store is not None and hasattr(lib_store, "get_items_by_paths"):
+                try:
+                    items_map = lib_store.get_items_by_paths(valid_paths)
+                except Exception as exc:
+                    logger.debug("Library lookup for darktable XMP write skipped: %s", exc)
+
+            for p_str in valid_paths:
+                if ctx.is_path_protected(p_str):
+                    continue
+                abs_key = os.path.normcase(os.path.normpath(os.path.abspath(p_str)))
+                raw_key = os.path.normcase(os.path.normpath(p_str))
+                item = items_map.get(abs_key) or items_map.get(raw_key)
+                if item is None and lib_store is not None and hasattr(lib_store, "get_item_by_path"):
+                    item = lib_store.get_item_by_path(p_str)
+                db_rating = 0
+                db_label = ""
+                db_tags: list[str] = []
+                if isinstance(item, dict):
+                    raw_r = item.get("xmp_rating")
+                    db_rating = 0 if raw_r is None else int(raw_r)
+                    db_label = str(item.get("xmp_label") or "")
+                    db_tags = list(item.get("xmp_tags") or [])
+                try:
+                    write_xmp_metadata(
+                        p_str,
+                        rating=db_rating,
+                        label=db_label,
+                        tags=db_tags,
+                        naming=naming,
+                    )
+                    xmp_written += 1
+                except Exception as exc:
+                    logger.debug("Darktable selection XMP write failed for %s: %s", p_str, exc)
+
+        export_kwargs: dict[str, Any] = {
+            "provider": "darktable",
+            "collections": [{"name": clean_collection, "paths": valid_paths}],
+            "output_file": get_catalog_actions_file(),
+        }
+        try:
+            sig = inspect.signature(export_catalog_actions_fn)
+            if "collections" not in sig.parameters and not any(
+                param.kind == inspect.Parameter.VAR_KEYWORD
+                for param in sig.parameters.values()
+            ):
+                export_kwargs.pop("collections", None)
+                export_kwargs["tags"] = [{"tag": clean_collection, "paths": valid_paths}]
+        except (TypeError, ValueError):
+            pass
+
+        try:
+            res = export_catalog_actions_fn(**export_kwargs)
+        except OSError as e:
+            logger.error("Failed to export darktable selection actions: %s", e)
+            raise HTTPException(
+                status_code=500, detail=f"Failed to write catalog actions file: {e}"
+            )
+
+        dt_exe = _find_darktable_executable()
+        darktable_found = bool(dt_exe)
+        launched = False
+        if payload.launch_darktable and dt_exe:
+            try:
+                subprocess.Popen([dt_exe, *valid_paths[:200]])  # nosec B603
+                launched = True
+            except OSError as exc:
+                logger.warning("Failed to launch darktable executable %s: %s", dt_exe, exc)
+
+        return {
+            "ok": True,
+            "count": len(valid_paths),
+            "xmp_written": xmp_written,
+            "actions_file": res["actions_file"],
+            "launched": launched,
+            "darktable_found": darktable_found,
+        }
 
     return router
 

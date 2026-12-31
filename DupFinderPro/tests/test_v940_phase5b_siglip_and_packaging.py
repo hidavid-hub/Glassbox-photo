@@ -249,7 +249,7 @@ class TestPhase5bApiPackagingAndUiHygiene:
             assert client.post("/api/models/semantic-encoder", json={"encoder": "auto"}).status_code == 200
 
     def test_build_exe_packaging_manifest_and_verify_bundle(self, tmp_path):
-        assert len(build_exe.EXPECTED_WEB_UI_FILES) == 39
+        assert len(build_exe.EXPECTED_WEB_UI_FILES) == 45
         for required_ui in (
             "boot_guard.js",
             "glassbox_icon.png",

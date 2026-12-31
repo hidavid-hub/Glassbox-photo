@@ -4,6 +4,8 @@
  */
 import { WorldMapView } from "./map.js";
 import { renderProHistogram, formatBytes, formatDate, resolveDevelopInfo } from "./compare.js";
+import { applyLibraryStacksMethods } from "./library_stacks_ui.js";
+import { applyLibraryInspectorMethods } from "./library_inspector.js";
 
 const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const VIRTUAL_GRID_THRESHOLD = 500;
@@ -186,6 +188,18 @@ export class LibraryView {
       btnGalleryExport: document.getElementById("btn-lib-gallery-export"),
       btnSendSession: document.getElementById("btn-lib-send-session"),
       btnSendCatalog: document.getElementById("btn-lib-send-catalog"),
+      btnImportDarktable: document.getElementById("btn-lib-import-darktable"),
+      btnXmpConflicts: document.getElementById("btn-lib-check-xmp-conflicts"),
+      cullingProgressBar: document.getElementById("lib-culling-progress-bar"),
+      cullingProgressFill: document.getElementById("lib-culling-progress-fill"),
+      cullingProgressText: document.getElementById("lib-culling-progress-text"),
+      btnFilterUnreviewed: document.getElementById("btn-lib-filter-unreviewed"),
+      xmpConflictModal: document.getElementById("xmp-conflict-modal"),
+      xmpConflictSummary: document.getElementById("xmp-conflict-summary"),
+      xmpConflictList: document.getElementById("xmp-conflict-list"),
+      btnXmpConflictClose: document.getElementById("btn-xmp-conflict-close"),
+      btnXmpConflictKeepGb: document.getElementById("btn-xmp-conflict-keep-gb"),
+      btnXmpConflictReloadDt: document.getElementById("btn-xmp-conflict-reload-dt"),
       btnEditedPreview: document.getElementById("btn-lib-edited-preview"),
       btnPairRawJpeg: document.getElementById("btn-lib-pair-raw-jpeg"),
       btnInspectorToggle: document.getElementById("btn-lib-inspector-toggle"),
@@ -251,6 +265,11 @@ export class LibraryView {
     this._rawPreviewHeld = false;
     this.winnerPaths = new Set();
     this.loserPaths = new Set();
+    this.filterUnreviewedOnly = false;
+    this._xmpConflicts = [];
+    this._xmpConflictBusy = false;
+    this._xmpConflictPrevFocus = null;
+    this._importDarktableBusy = false;
 
     this.pageLimit = 60;
     this.showAllBatchSize = 200;
@@ -491,6 +510,26 @@ export class LibraryView {
     this.el.btnGalleryExport?.addEventListener("click", () => this.openGalleryExportFromSelection());
     this.el.btnSendSession?.addEventListener("click", () => this.sendSelectionToSession());
     this.el.btnSendCatalog?.addEventListener("click", () => this.onSendToCatalog?.());
+    this.el.btnImportDarktable?.addEventListener("click", () => this.importSelectionToDarktable());
+    this.el.btnXmpConflicts?.addEventListener("click", () => this.openXmpConflictsModal());
+    this.el.btnFilterUnreviewed?.addEventListener("click", () => this.toggleUnreviewedFilter());
+    this.el.btnXmpConflictClose?.addEventListener("click", () => this.closeXmpConflictsModal());
+    this.el.xmpConflictModal?.addEventListener("click", (e) => {
+      if (e.target === this.el.xmpConflictModal) {
+        this.closeXmpConflictsModal();
+      }
+    });
+    this.el.btnXmpConflictKeepGb?.addEventListener("click", () => this.resolveXmpConflicts("keep_glassbox"));
+    this.el.btnXmpConflictReloadDt?.addEventListener("click", () => this.resolveXmpConflicts("reload_xmp"));
+    this.el.xmpConflictList?.addEventListener("click", (e) => {
+      const btn = e.target?.closest?.("[data-xmp-resolve-path]");
+      if (!btn) return;
+      const targetPath = String(btn.dataset.xmpResolvePath || "");
+      const direction = String(btn.dataset.xmpResolveDir || "");
+      if (targetPath && (direction === "keep_glassbox" || direction === "reload_xmp")) {
+        this.resolveXmpConflicts(direction, [targetPath]);
+      }
+    });
     this.el.btnEditedPreview?.addEventListener("click", () => {
       this.onToggleEditedPreview?.(!this.editedPreviewEnabled);
     });
@@ -656,6 +695,17 @@ export class LibraryView {
   }
 
   _onKeyDown(e) {
+    if (
+      e.key === "Escape" &&
+      this.el.xmpConflictModal &&
+      !this.el.xmpConflictModal.classList.contains("hidden")
+    ) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      this.closeXmpConflictsModal();
+      return;
+    }
+
     const libWs = document.getElementById("library-workspace");
     if (!libWs || libWs.classList.contains("hidden")) return;
     if (this.viewMode !== "grid" || !this.el.grid || this.el.grid.classList.contains("hidden")) return;
@@ -686,6 +736,13 @@ export class LibraryView {
     }
 
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+    if (e.key === "u" || e.key === "U") {
+      if (tag === "BUTTON" || tag === "A") return;
+      e.preventDefault();
+      this.toggleUnreviewedFilter();
+      return;
+    }
 
     if (e.key === "Escape" && this.selectedPaths.size > 0) {
       e.preventDefault();
@@ -1565,131 +1622,16 @@ export class LibraryView {
     if (this.el.btnSendSession) {
       this.el.btnSendSession.disabled = this.selectedPaths.size === 0 && this.roots.length === 0;
     }
+    if (this.el.btnImportDarktable) {
+      this.el.btnImportDarktable.disabled = Boolean(this._importDarktableBusy);
+    }
+    if (this.el.btnXmpConflicts) {
+      this.el.btnXmpConflicts.disabled =
+        Boolean(this._xmpConflictBusy) || (this.selectedPaths.size === 0 && this.items.length === 0);
+    }
     this._updateCatalogButton();
     this._updateClearFiltersButton();
     this._updateFloatingActionBar();
-  }
-
-  _updateFloatingActionBar() {
-    const bar = this.el.floatingActionBar;
-    if (!bar) return;
-    const count = this.selectedPaths.size;
-    bar.classList.toggle("hidden", count === 0);
-    if (this.el.fabCount) {
-      this.el.fabCount.textContent = `${count} selected`;
-    }
-    if (this.el.btnFabCatalog) {
-      const connected = Boolean(this.catalogState?.connected);
-      this.el.btnFabCatalog.textContent = connected ? (this.catalogState.label || "LR / DT") : "LR / DT";
-    }
-  }
-
-  clearSelection() {
-    if (this.selectedPaths.size === 0) return;
-    const prev = [...this.selectedPaths];
-    this.selectedPaths.clear();
-    this._lastSelectedPath = null;
-    if (!this.patchCardsInPlace(prev) && !this._hasPendingGridChunks()) {
-      this.renderGrid();
-    }
-    this.renderStatusBar();
-    this._updateToolbarButtons();
-  }
-
-  batchMarkSelectedSurvey(kind) {
-    const selected = [...this.selectedPaths];
-    if (!selected.length) return;
-    const paths = this._expandPathsWithPairs(selected);
-    const isWinner = kind === "winner";
-    const prevWinners = [...this.winnerPaths];
-    const prevLosers = [...this.loserPaths];
-    for (const p of paths) {
-      if (isWinner) {
-        this.winnerPaths.add(p);
-        this.loserPaths.delete(p);
-      } else {
-        this.loserPaths.add(p);
-        this.winnerPaths.delete(p);
-      }
-    }
-    this.onBatchSurveyOutcome?.({
-      winnerPaths: isWinner ? paths : [],
-      knockedOutPaths: isWinner ? [] : paths,
-    });
-    this.apiFetch("/api/survey/marks", {
-      method: "PUT",
-      body: { winners: [...this.winnerPaths], losers: [...this.loserPaths] },
-    }).catch((err) => {
-      this.setSurveyMarks(prevWinners, prevLosers);
-      this.renderStatusBar();
-      this._updateToolbarButtons();
-      this.showToast(`Failed to save culling marks: ${err?.message || "request failed"}`, "error");
-    });
-    if (!this.patchCardsInPlace(selected) && !this._hasPendingGridChunks()) {
-      this.renderGrid();
-    }
-    this.renderStatusBar();
-    this._updateToolbarButtons();
-    this.loadFacets();
-    this.showToast(
-      isWinner
-        ? `★ Marked ${selected.length} photo${selected.length === 1 ? "" : "s"} as Winner`
-        : `✕ Marked ${selected.length} photo${selected.length === 1 ? "" : "s"} as Rejected`,
-      "success"
-    );
-  }
-
-  async batchRateSelected(rating) {
-    if (this._batchRatingBusy) return;
-    const paths = [...this.selectedPaths];
-    if (!paths.length) return;
-    const val = Math.max(0, Math.min(5, Math.round(Number(rating) || 0)));
-    this._batchRatingBusy = true;
-    try {
-      await this.apiFetch("/api/xmp/metadata", {
-        method: "POST",
-        body: { paths, rating: val },
-      });
-      this.applyXmpPatch(paths, { rating: val });
-      for (const p of paths) {
-        this.onQuickXmpSynced?.(p, { rating: val });
-      }
-      this.loadFacets();
-      this.showToast(
-        val > 0
-          ? `Saved ${val}★ to ${paths.length} photo${paths.length === 1 ? "" : "s"} (.xmp)`
-          : `Cleared star rating on ${paths.length} photo${paths.length === 1 ? "" : "s"}`,
-        "success"
-      );
-    } catch (err) {
-      this.showToast(`Batch XMP rating failed: ${err.message}`, "error");
-    } finally {
-      this._batchRatingBusy = false;
-    }
-  }
-
-  autoTagSelection() {
-    const paths = [...this.selectedPaths];
-    if (!paths.length) return;
-    if (typeof this.onOpenAutoTag === "function") {
-      this.onOpenAutoTag(paths);
-    } else {
-      this.onAutoTag?.(paths[0]);
-    }
-  }
-
-  _getVisibleOrderedPaths() {
-    if (this._virtualGrid?.active) {
-      return this.items.map((it) => String(it?.path || "")).filter(Boolean);
-    }
-    const grid = this.el.grid;
-    if (grid) {
-      const domPaths = Array.from(grid.querySelectorAll(".lib-card[data-lib-path]"))
-        .map((c) => String(c.getAttribute("data-lib-path") || ""))
-        .filter(Boolean);
-      if (domPaths.length > 0) return domPaths;
-    }
-    return this.items.map((it) => String(it?.path || "")).filter(Boolean);
   }
 
   syncCatalogButton({ connected = false, label = "Send to LR", title = "" } = {}) {
@@ -1754,11 +1696,12 @@ export class LibraryView {
       this._updateToolbarButtons();
       this.showToast(`Failed to save culling marks: ${err?.message || "request failed"}`, "error");
     });
-    if (!this.patchCardsInPlace(selected) && !this._hasPendingGridChunks()) {
+    if (this.unreviewedOnly || (!this.patchCardsInPlace(selected) && !this._hasPendingGridChunks())) {
       this.renderGrid();
     }
     this.renderStatusBar();
     this._updateToolbarButtons();
+    this.updateCullingProgressBar();
     this.loadFacets();
     this.showToast(
       isWinner
@@ -1856,6 +1799,7 @@ export class LibraryView {
     if (f.xmp_label) count++;
     if (f.survey_mark) count++;
     if (f.catalog_status) count++;
+    if (this.unreviewedOnly) count++;
     return count;
   }
 
@@ -1894,6 +1838,11 @@ export class LibraryView {
     this.filters.xmp_label = null;
     this.filters.survey_mark = null;
     this.filters.catalog_status = null;
+    this.unreviewedOnly = false;
+    if (this.el.btnFilterUnreviewed) {
+      this.el.btnFilterUnreviewed.classList.remove("active");
+      this.el.btnFilterUnreviewed.setAttribute("aria-pressed", "false");
+    }
     this.filters.offset = 0;
     this.nextCursor = null;
     this.cursorStack = new Map([[0, null]]);
@@ -2803,6 +2752,8 @@ export class LibraryView {
         }
       }
     });
+
+    this.updateCullingProgressBar();
   }
 
   _renderSingleCardHtml(item, idx, stackMeta = null) {
@@ -3033,7 +2984,10 @@ export class LibraryView {
 
     this.invalidateExifCache([...pathSet]);
     let patchedDom = false;
-    if (matchedItem) {
+    if (this.unreviewedOnly && matchedItem) {
+      this.renderGrid();
+      patchedDom = true;
+    } else if (matchedItem) {
       patchedDom = this.patchCardsInPlace(pathSet);
       if (!patchedDom && !this._hasPendingGridChunks()) {
         this.renderGrid();
@@ -3041,6 +2995,8 @@ export class LibraryView {
     } else {
       patchedDom = this.patchCardsInPlace(pathSet);
     }
+
+    this.updateCullingProgressBar();
 
     if (this.inspectorOpen && this.focusedPath && pathSet.has(this.focusedPath)) {
       this.renderInspector();
@@ -3619,14 +3575,15 @@ export class LibraryView {
         return;
       }
       const start = this._pendingChunkCursor;
-      const target = Math.min(this._pendingChunkTargetLen, this.items.length);
+      const displayItems = this._getDisplayItems();
+      const target = Math.min(this._pendingChunkTargetLen, displayItems.length);
       if (start >= target) {
         this._pendingChunkCursor = 0;
         this._pendingChunkTargetLen = 0;
         return;
       }
       const end = Math.min(start + CHUNK_SIZE, target);
-      const slice = this.items.slice(start, end);
+      const slice = displayItems.slice(start, end);
       if (slice.length > 0) {
         gridContainer.insertAdjacentHTML("beforeend", this._renderCardsHtml(slice, start));
       }
@@ -3644,11 +3601,12 @@ export class LibraryView {
 
   _shouldVirtualizeGrid() {
     const stackOff = !this.stackMode || this.stackMode === "off";
+    const displayItems = this._getDisplayItems();
     return Boolean(
       this.showAllMode &&
         stackOff &&
-        Array.isArray(this.items) &&
-        this.items.length > VIRTUAL_GRID_THRESHOLD
+        Array.isArray(displayItems) &&
+        displayItems.length > VIRTUAL_GRID_THRESHOLD
     );
   }
 
@@ -3791,7 +3749,8 @@ export class LibraryView {
     const prevCols = vg.cols;
     const { cols, rowHeight, rowGap } = this._measureVirtualGridMetrics(gridInner, scrollEl);
 
-    const totalItems = this.items.length;
+    const displayItems = this._getDisplayItems();
+    const totalItems = displayItems.length;
     const totalRows = Math.max(1, Math.ceil(totalItems / cols));
     const gridOffsetTop = gridInner.offsetParent === scrollEl ? gridInner.offsetTop : 0;
     const relScrollTop = Math.max(0, (scrollEl.scrollTop || 0) - gridOffsetTop);
@@ -3813,7 +3772,7 @@ export class LibraryView {
     const bottomPad = Math.max(0, (totalRows - lastRow - 1) * rowHeight);
     gridInner.style.paddingTop = `${topPad}px`;
     gridInner.style.paddingBottom = `${bottomPad}px`;
-    const slice = this.items.slice(startIdx, endIdx);
+    const slice = displayItems.slice(startIdx, endIdx);
     gridInner.innerHTML = this._renderCardsHtml(slice, startIdx);
 
     vg.active = true;
@@ -3834,6 +3793,7 @@ export class LibraryView {
 
   renderGrid() {
     this._cancelPendingGridChunks();
+    this.updateCullingProgressBar();
     if (!this.el.grid) return;
     this._ensureGridDelegatedEvents();
     if (this.stackMode && this.stackData) {
@@ -3841,11 +3801,14 @@ export class LibraryView {
       this._renderStackedGrid();
       return;
     }
-    if (!this.items.length) {
+    const displayItems = this._getDisplayItems();
+    if (!displayItems.length) {
       this._teardownVirtualGrid();
       const emptyMsg = !this.roots.length
         ? `<h3>Persistent Photo Library</h3><p>Add your archive folders to index &amp; browse 100,000+ photos instantly with Visual Timeline, People, Places, and Hybrid CLIP search.</p>`
-        : `<h3>No Matching Library Photos</h3><p>Try clearing a facet filter or adjusting your search query.</p>`;
+        : this.unreviewedOnly && this.items.length > 0
+          ? `<h3>All Loaded Photos Reviewed!</h3><p>Press <kbd>U</kbd> or click <strong>Unreviewed Only</strong> to show all ${this.items.length.toLocaleString()} photos again.</p>`
+          : `<h3>No Matching Library Photos</h3><p>Try clearing a facet filter or adjusting your search query.</p>`;
       this.el.grid.innerHTML = `<div class="empty-state">${emptyMsg}</div>`;
       return;
     }
@@ -3857,642 +3820,14 @@ export class LibraryView {
     this._teardownVirtualGrid();
     const INITIAL_SYNC_CARDS = 180;
     const CHUNK_THRESHOLD = 240;
-    if (this.items.length <= CHUNK_THRESHOLD) {
-      this.el.grid.innerHTML = `<div class="library-grid">${this._renderCardsHtml(this.items, 0)}</div>`;
+    if (displayItems.length <= CHUNK_THRESHOLD) {
+      this.el.grid.innerHTML = `<div class="library-grid">${this._renderCardsHtml(displayItems, 0)}</div>`;
       return;
     }
     const seq = this._renderSeq;
-    const firstSlice = this.items.slice(0, INITIAL_SYNC_CARDS);
+    const firstSlice = displayItems.slice(0, INITIAL_SYNC_CARDS);
     this.el.grid.innerHTML = `<div class="library-grid">${this._renderCardsHtml(firstSlice, 0)}</div>`;
-    this._scheduleRemainingGridChunks(firstSlice.length, this.items.length, seq);
-  }
-
-  _getOrderedStackItems(entry) {
-    const rawItems = Array.isArray(entry?.items) ? entry.items : [];
-    const overridePath = this._stackCoverOverride.get(String(entry?.stack_id || ""));
-    if (!overridePath) return rawItems;
-    const idx = rawItems.findIndex((it) => String(it?.path || "") === overridePath);
-    if (idx <= 0) return rawItems;
-    return [rawItems[idx], ...rawItems.slice(0, idx), ...rawItems.slice(idx + 1)];
-  }
-
-  _renderStackedGrid() {
-    if (!this.el.grid) return;
-    const entries = Array.isArray(this.stackData?.entries) ? this.stackData.entries : [];
-    if (!entries.length) {
-      const msg = this.stackConfig.only_stacks
-        ? `<h3>No Similar Photo Stacks Found</h3><p>Try switching similarity to <strong>Loose</strong>, unchecking <strong>Stacks Only</strong>, or syncing AI vectors first.</p>`
-        : `<h3>No Matching Library Photos</h3><p>Try clearing a facet filter or adjusting your search query.</p>`;
-      this.el.grid.innerHTML = `<div class="empty-state">${msg}</div>`;
-      return;
-    }
-
-    const idxByPath = new Map();
-    this.items.forEach((it, i) => {
-      const p = String(it?.path || "");
-      if (p && !idxByPath.has(p)) idxByPath.set(p, i);
-    });
-
-    let stackOrdinal = 0;
-    const chunks = [];
-    for (const entry of entries) {
-      if (entry.kind === "stack") {
-        stackOrdinal += 1;
-        const stackId = String(entry.stack_id || `stk_${stackOrdinal}`);
-        const ordered = this._getOrderedStackItems(entry);
-        if (!ordered.length) continue;
-        const avgPct = Math.round(Number(entry.avg_sim || 0) * 100);
-        const isExpanded = this.expandedStackIds.has(stackId);
-        const selectedInStack = ordered.filter((it) => this.selectedPaths.has(String(it.path || ""))).length;
-        const allSelected = selectedInStack === ordered.length && ordered.length > 0;
-
-        if (!isExpanded) {
-          const cover = ordered[0];
-          const flatIdx = idxByPath.get(String(cover.path || "")) ?? 0;
-          chunks.push(
-            this._renderSingleCardHtml(cover, flatIdx, {
-              kind: "collapsed",
-              stackId,
-              count: ordered.length,
-              avgSim: Number(entry.avg_sim || 0),
-              selectedInStack,
-            })
-          );
-        } else {
-          const memberHtml = ordered
-            .map((it, mIdx) => {
-              const flatIdx = idxByPath.get(String(it.path || "")) ?? 0;
-              return this._renderSingleCardHtml(it, flatIdx, {
-                kind: "expanded_member",
-                stackId,
-                isCover: mIdx === 0,
-              });
-            })
-            .join("");
-          chunks.push(`
-            <section class="lib-stack-group" data-stack-group="${escHtml(stackId)}">
-              <header class="lib-stack-group-head">
-                <div class="lib-stack-group-info">
-                  <span class="lib-stack-group-badge">&#128218; Stack #${stackOrdinal}</span>
-                  <span class="lib-stack-group-meta">${ordered.length} similar photos &middot; avg ${avgPct}%${selectedInStack > 0 ? ` &middot; ${selectedInStack} selected` : ""}</span>
-                </div>
-                <div class="lib-stack-group-actions">
-                  <button type="button" class="btn btn-accent-soft btn-xs" data-stack-pick-best="${escHtml(stackId)}" title="Mark the cover photo as ★ Winner and all other photos in this stack as Rejected">&#9733; Pick Best (Reject Rest)</button>
-                  <button type="button" class="btn btn-secondary btn-xs" data-stack-survey="${escHtml(stackId)}" title="Open all photos in this stack in Knockout Survey">Survey</button>
-                  <button type="button" class="btn btn-secondary btn-xs" data-stack-compare="${escHtml(stackId)}" title="Compare this stack side-by-side in A/B Compare with knockout &amp; auto-next">A/B Compare</button>
-                  <button type="button" class="btn btn-secondary btn-xs" data-stack-select-all="${escHtml(stackId)}" title="Select all photos in this stack for batch actions (Stars, Labels, Tags, Album, Trash)">${allSelected ? "Deselect Set" : "Select Set"}</button>
-                  <button type="button" class="btn btn-ghost btn-xs" data-stack-toggle="${escHtml(stackId)}" title="Collapse stack back into a single card">&#9650; Collapse</button>
-                </div>
-              </header>
-              <div class="library-grid lib-stack-group-grid">${memberHtml}</div>
-            </section>
-          `);
-        }
-      } else if (entry.item) {
-        const flatIdx = idxByPath.get(String(entry.item.path || "")) ?? 0;
-        chunks.push(this._renderSingleCardHtml(entry.item, flatIdx, null));
-      }
-    }
-
-    this._ensureGridDelegatedEvents();
-    const CHUNK_THRESHOLD = 240;
-    const INITIAL_SYNC_CHUNKS = 180;
-    if (chunks.length <= CHUNK_THRESHOLD) {
-      this.el.grid.innerHTML = `<div class="library-grid">${chunks.join("")}</div>`;
-      return;
-    }
-    const seq = this._renderSeq;
-    this.el.grid.innerHTML = `<div class="library-grid">${chunks.slice(0, INITIAL_SYNC_CHUNKS).join("")}</div>`;
-    let cursor = INITIAL_SYNC_CHUNKS;
-    const scheduleFrame =
-      typeof requestAnimationFrame === "function" ? requestAnimationFrame : (cb) => setTimeout(cb, 0);
-    const pumpStackChunks = () => {
-      if (seq !== this._renderSeq) return;
-      this._renderRafId = null;
-      const gridContainer = this.el.grid?.querySelector(".library-grid");
-      if (!gridContainer || cursor >= chunks.length) return;
-      const end = Math.min(cursor + CHUNK_THRESHOLD, chunks.length);
-      gridContainer.insertAdjacentHTML("beforeend", chunks.slice(cursor, end).join(""));
-      cursor = end;
-      if (cursor < chunks.length) {
-        this._renderRafId = scheduleFrame(pumpStackChunks);
-      }
-    };
-    this._renderRafId = scheduleFrame(pumpStackChunks);
-  }
-
-  _bindStackGroupEvents() {
-    this._ensureGridDelegatedEvents();
-  }
-
-  _findStackEntry(stackId) {
-    const entries = Array.isArray(this.stackData?.entries) ? this.stackData.entries : [];
-    return entries.find((e) => e.kind === "stack" && String(e.stack_id) === String(stackId)) || null;
-  }
-
-  _syncStackBarUi() {
-    if (this.el.btnStackSimilar) {
-      this.el.btnStackSimilar.classList.toggle("active", this.stackMode);
-      this.el.btnStackSimilar.setAttribute("aria-pressed", this.stackMode ? "true" : "false");
-      this.el.btnStackSimilar.textContent = this.stackMode ? "Stack Similar: On" : "Stack Similar";
-    }
-    if (this.el.stackBar) {
-      this.el.stackBar.classList.toggle("hidden", !this.stackMode);
-    }
-    const isBurst = this.stackConfig.mode === "burst";
-    if (this.el.btnStackModeVisual) {
-      this.el.btnStackModeVisual.classList.toggle("active", !isBurst);
-      this.el.btnStackModeVisual.setAttribute("aria-pressed", !isBurst ? "true" : "false");
-    }
-    if (this.el.btnStackModeBurst) {
-      this.el.btnStackModeBurst.classList.toggle("active", isBurst);
-      this.el.btnStackModeBurst.setAttribute("aria-pressed", isBurst ? "true" : "false");
-    }
-    if (this.el.stackWindowWrap) {
-      this.el.stackWindowWrap.classList.toggle("hidden", !isBurst);
-    }
-    if (this.el.stackSensitivity) {
-      this.el.stackSensitivity.value = this.stackConfig.stack_sensitivity || "balanced";
-    }
-    if (this.el.stackWindow) {
-      this.el.stackWindow.value = String(this.stackConfig.time_window_sec || 300);
-    }
-    if (this.el.chkStackOnly) {
-      this.el.chkStackOnly.checked = Boolean(this.stackConfig.only_stacks);
-    }
-    if (this.el.stackSummary) {
-      if (this.stackMode && this.stackData) {
-        const sc = Number(this.stackData.stack_count || 0);
-        const si = Number(this.stackData.stacked_items || 0);
-        const tot = Number(this.stackData.total_items || 0);
-        const usedEmb = Number(this.stackData.used_embeddings || 0);
-        const ms = Math.round(Number(this.stackData.took_ms || 0));
-        if (sc === 0 && tot > 0 && usedEmb === 0) {
-          this.el.stackSummary.textContent = "0 stacks · No AI vectors indexed yet — click Sync Library";
-        } else {
-          this.el.stackSummary.textContent = `${sc} stack${sc === 1 ? "" : "s"} · ${si} similar photos · ${ms} ms`;
-        }
-      } else {
-        this.el.stackSummary.textContent = "";
-      }
-    }
-    const hasCullableStacks = Boolean(
-      this.stackMode &&
-        Array.isArray(this.stackData?.entries) &&
-        this.stackData.entries.some((e) => e.kind === "stack" && Array.isArray(e.items) && e.items.length >= 2)
-    );
-    if (this.el.btnAutoCullStacks) {
-      this.el.btnAutoCullStacks.classList.toggle("hidden", !hasCullableStacks);
-    }
-    if (this.el.btnUndoAutoCull) {
-      this.el.btnUndoAutoCull.classList.toggle("hidden", !this._lastStackCullSnapshot);
-    }
-    if (this.el.btnResetUnstacked) {
-      const showResetUnstacked =
-        Boolean(this.stackMode) && this.stackMode !== "off" && this._excludedStackCount > 0;
-      this.el.btnResetUnstacked.classList.toggle("hidden", !showResetUnstacked);
-      if (showResetUnstacked) {
-        this.el.btnResetUnstacked.textContent = `Reset Unstacked (${this._excludedStackCount})`;
-      }
-    }
-  }
-
-  async toggleStackMode(force = null) {
-    const next = force === null ? !this.stackMode : Boolean(force);
-    this.stackMode = next;
-    this._persistSetting({ library_stack_similar: next });
-    if (!next) {
-      this.stackData = null;
-      this.expandedStackIds.clear();
-      this._syncStackBarUi();
-      await this.queryItems();
-      return;
-    }
-    this.highlightsMode = null;
-    this._syncStackBarUi();
-    await this.queryStacks();
-  }
-
-  async setStackModeKind(kind) {
-    const norm = kind === "burst" ? "burst" : "visual";
-    if (this.stackConfig.mode === norm && this.stackMode) return;
-    this.stackConfig.mode = norm;
-    this._persistSetting({ library_stack_mode: norm });
-    this._syncStackBarUi();
-    if (this.stackMode) {
-      await this.queryStacks();
-    }
-  }
-
-  async queryStacks() {
-    this._cancelPendingGridChunks();
-    this.timeTravel = null;
-    this.highlightsMode = null;
-    this.loadingQuery = true;
-    const epoch = ++this._queryEpoch;
-    const f = this.filters;
-    const payload = {
-      mode: this.stackConfig.mode || "visual",
-      stack_sensitivity: this.stackConfig.stack_sensitivity || "balanced",
-      time_window_sec: Number(this.stackConfig.time_window_sec || 300),
-      min_stack_size: 2,
-      only_stacks: Boolean(this.stackConfig.only_stacks),
-      sort: f.sort || "date_desc",
-      include_offline: Boolean(f.include_offline),
-      semantic: Boolean(f.semantic),
-      sensitivity: f.sensitivity || "balanced",
-      pair_raw_jpeg: Boolean(this.pairRawJpeg),
-    };
-    if (f.q.trim()) payload.q = f.q.trim();
-    const selRoots = this._getSelectedRootIds();
-    if (selRoots.length === 1) payload.root_id = Number(selRoots[0]);
-    else if (selRoots.length > 1) payload.root_ids = selRoots;
-    if (f.year !== null) payload.year = f.year;
-    if (f.month !== null) payload.month = f.month;
-    if (f.date_from) payload.date_from = f.date_from;
-    if (f.date_to) payload.date_to = f.date_to;
-    if (f.camera) payload.camera = f.camera;
-    if (f.lens) payload.lens = f.lens;
-    if (f.place) payload.place = f.place;
-    if (f.person) payload.person = f.person;
-    if (f.tag) payload.tag = f.tag;
-    if (f.is_blink !== null) payload.is_blink = f.is_blink;
-    if (f.any_smile !== null) payload.any_smile = f.any_smile;
-    if (f.any_eye_contact !== null) payload.any_eye_contact = f.any_eye_contact;
-    if (f.clutter_type) payload.clutter_type = f.clutter_type;
-    if (f.exposure_status) payload.exposure_status = f.exposure_status;
-    if (f.edited_only !== null) payload.edited_only = f.edited_only;
-    if (f.collection_id !== null) payload.collection_id = f.collection_id;
-    if (f.min_rating !== null) payload.min_rating = f.min_rating;
-    if (f.xmp_label) payload.xmp_label = f.xmp_label;
-    if (f.survey_mark) payload.survey_mark = f.survey_mark;
-    if (f.catalog_status) payload.catalog_status = f.catalog_status;
-    if (f.lat_min !== null) payload.lat_min = f.lat_min;
-    if (f.lat_max !== null) payload.lat_max = f.lat_max;
-    if (f.lon_min !== null) payload.lon_min = f.lon_min;
-    if (f.lon_max !== null) payload.lon_max = f.lon_max;
-
-    try {
-      const data = await this.apiFetch("/api/library/stacks", {
-        method: "POST",
-        body: payload,
-      });
-      if (epoch !== this._queryEpoch) return;
-      this._excludedStackCount = Number(data?.excluded_count || 0);
-      this._pairedCount = Number(data?.paired_count || 0);
-      this.stackData = this._applyUnstackedPathsToStackData(
-        data || { entries: [], stack_count: 0, stacked_items: 0, total_items: 0, took_ms: 0 }
-      );
-      const flat = [];
-      for (const entry of Array.isArray(this.stackData.entries) ? this.stackData.entries : []) {
-        if (entry.kind === "stack" && Array.isArray(entry.items)) {
-          for (const it of entry.items) flat.push(it);
-        } else if (entry.item) {
-          flat.push(entry.item);
-        }
-      }
-      this.items = flat;
-      this.total = flat.length;
-      this.tookMs = Number(this.stackData.took_ms || 0);
-      if (this.items.length > 0) {
-        if (!this.focusedPath || !this.items.some((it) => it.path === this.focusedPath)) {
-          this.focusedPath = this.items[0].path || null;
-        }
-      } else {
-        this.focusedPath = null;
-      }
-      this._syncStackBarUi();
-      this.renderGrid();
-      this.renderStatusBar();
-      this.renderPagination();
-      this._updateToolbarButtons();
-      this._updateClearFiltersButton();
-      if (this.inspectorOpen) {
-        this.renderInspector();
-      }
-    } catch (err) {
-      if (epoch !== this._queryEpoch) return;
-      this.showToast(`Similar stacking failed: ${err.message}`, "error");
-    } finally {
-      if (epoch === this._queryEpoch) {
-        this.loadingQuery = false;
-      }
-    }
-  }
-
-  toggleStackExpanded(stackId) {
-    if (!stackId) return;
-    if (this.expandedStackIds.has(stackId)) this.expandedStackIds.delete(stackId);
-    else this.expandedStackIds.add(stackId);
-    this.renderGrid();
-  }
-
-  expandAllStacks() {
-    const entries = Array.isArray(this.stackData?.entries) ? this.stackData.entries : [];
-    for (const e of entries) {
-      if (e.kind === "stack" && e.stack_id) this.expandedStackIds.add(String(e.stack_id));
-    }
-    this.renderGrid();
-  }
-
-  collapseAllStacks() {
-    this.expandedStackIds.clear();
-    this.renderGrid();
-  }
-
-  pinStackCover(stackId, path) {
-    if (!stackId || !path) return;
-    this._stackCoverOverride.set(String(stackId), String(path));
-    this.renderGrid();
-    this.showToast("Updated stack cover photo", "success");
-  }
-
-  _persistUnstackedPaths() {
-    try {
-      const arr = [...this._unstackedPaths].slice(-5000);
-      localStorage.setItem("glassbox_unstacked_paths", JSON.stringify(arr));
-    } catch {
-      // Ignore storage errors
-    }
-  }
-
-  _applyUnstackedPathsToStackData(rawData) {
-    const base = rawData || { entries: [], stack_count: 0, stacked_items: 0, total_items: 0, took_ms: 0 };
-    if (!this._unstackedPaths || this._unstackedPaths.size === 0 || !Array.isArray(base.entries)) {
-      return base;
-    }
-    const onlyStacks = Boolean(this.stackOnly);
-    const nextEntries = [];
-    let stackCount = 0;
-    let stackedItems = 0;
-
-    for (const entry of base.entries) {
-      if (entry.kind !== "stack" || !Array.isArray(entry.items)) {
-        nextEntries.push(entry);
-        continue;
-      }
-      const remaining = [];
-      const detached = [];
-      for (const it of entry.items) {
-        const p = String(it?.path || it?.canonical_path || "");
-        if (p && this._unstackedPaths.has(p)) {
-          detached.push(it);
-        } else {
-          remaining.push(it);
-        }
-      }
-      if (detached.length === 0) {
-        nextEntries.push(entry);
-        stackCount++;
-        stackedItems += entry.items.length;
-        continue;
-      }
-      if (remaining.length >= 2) {
-        const sid = String(entry.stack_id || "");
-        if (sid && this._unstackedPaths.has(this._stackCoverOverride.get(sid) || "")) {
-          this._stackCoverOverride.delete(sid);
-        }
-        nextEntries.push({
-          ...entry,
-          count: remaining.length,
-          cover_path: remaining[0]?.path || entry.cover_path,
-          items: remaining,
-        });
-        stackCount++;
-        stackedItems += remaining.length;
-      } else {
-        if (entry.stack_id) {
-          this.expandedStackIds.delete(String(entry.stack_id));
-          this._stackCoverOverride.delete(String(entry.stack_id));
-        }
-        if (!onlyStacks) {
-          for (const rem of remaining) {
-            nextEntries.push({ kind: "single", item: rem });
-          }
-        }
-      }
-      if (!onlyStacks) {
-        for (const det of detached) {
-          nextEntries.push({ kind: "single", item: det });
-        }
-      }
-    }
-
-    return {
-      ...base,
-      entries: nextEntries,
-      stack_count: stackCount,
-      stacked_items: stackedItems,
-    };
-  }
-
-  unstackPhotoFromStack(stackId, path) {
-    if (!path || !this.stackData) return;
-    const targetPath = String(path);
-    this._unstackedPaths.add(targetPath);
-    this._persistUnstackedPaths();
-    this._excludedStackCount = Math.max(this._excludedStackCount + 1, this._unstackedPaths.size);
-    if (stackId && this._stackCoverOverride.get(String(stackId)) === targetPath) {
-      this._stackCoverOverride.delete(String(stackId));
-    }
-    this.stackData = this._applyUnstackedPathsToStackData(this.stackData);
-    const flat = [];
-    for (const entry of Array.isArray(this.stackData.entries) ? this.stackData.entries : []) {
-      if (entry.kind === "stack" && Array.isArray(entry.items)) {
-        for (const it of entry.items) flat.push(it);
-      } else if (entry.item) {
-        flat.push(entry.item);
-      }
-    }
-    this.items = flat;
-    this.total = flat.length;
-    this._syncStackBarUi();
-    this.renderGrid();
-    this.renderStatusBar();
-    this.showToast(`Detached ${getBasename(targetPath)} from stack`, "info");
-    this.apiFetch("/api/library/stacks/unstack", {
-      method: "POST",
-      body: { path: targetPath },
-    })
-      .then((res) => {
-        if (typeof res?.excluded_count === "number") {
-          this._excludedStackCount = Number(res.excluded_count);
-          this._syncStackBarUi();
-        }
-      })
-      .catch((err) => {
-        this.showToast(`Failed to persist unstack: ${err.message}`, "warning");
-      });
-  }
-
-  async resetUnstackedPhotos() {
-    const prevCount = this._excludedStackCount;
-    try {
-      const res = await this.apiFetch("/api/library/stacks/unstack", {
-        method: "DELETE",
-      });
-      this._unstackedPaths.clear();
-      try {
-        localStorage.removeItem("glassbox_unstacked_paths");
-      } catch {
-        // Ignore storage errors
-      }
-      this._excludedStackCount = 0;
-      this._syncStackBarUi();
-      await this.queryStacks();
-      const restored = Number(res?.cleared ?? prevCount);
-      this.showToast(
-        `Restored ${restored} unstacked ${restored === 1 ? "photo" : "photos"} to stacks`,
-        "success"
-      );
-    } catch (err) {
-      this.showToast(`Failed to restore unstacked photos: ${err.message}`, "error");
-    }
-  }
-
-  pickBestInStack(stackId) {
-    const entry = this._findStackEntry(stackId);
-    if (!entry) return;
-    const ordered = this._getOrderedStackItems(entry);
-    if (ordered.length < 2) return;
-    const paths = ordered.map((it) => String(it.path || "")).filter(Boolean);
-    const coverPath = paths[0];
-    const restPaths = paths.slice(1);
-    const outcome = {
-      winnerPaths: this._expandPathsWithPairs([coverPath]),
-      sessionPaths: this._expandPathsWithPairs(paths),
-      knockedOutPaths: this._expandPathsWithPairs(restPaths),
-    };
-    this.applySurveyOutcome(outcome);
-    this.onBatchSurveyOutcome?.(outcome);
-    this.showToast(
-      `★ Marked ${getBasename(coverPath)} as Winner and ${restPaths.length} other${restPaths.length === 1 ? "" : "s"} as Rejected`,
-      "success"
-    );
-  }
-
-  autoCullVisibleStacks() {
-    const entries = Array.isArray(this.stackData?.entries) ? this.stackData.entries : [];
-    const stackEntries = entries.filter((e) => e.kind === "stack");
-    const newWinners = [];
-    const newLosers = [];
-    const affected = new Set();
-    let stackCount = 0;
-
-    const planned = [];
-    for (const entry of stackEntries) {
-      const ordered = this._getOrderedStackItems(entry);
-      const paths = ordered.map((it) => String(it?.path || it?.canonical_path || "")).filter(Boolean);
-      if (paths.length < 2) continue;
-      planned.push(paths);
-    }
-    if (planned.length === 0) {
-      this.showToast("No visible multi-photo stacks to auto-cull", "info");
-      return;
-    }
-
-    this._lastStackCullSnapshot = {
-      winners: [...this.winnerPaths],
-      losers: [...this.loserPaths],
-    };
-
-    for (const paths of planned) {
-      stackCount++;
-      const coverExpanded = this._expandPathsWithPairs([paths[0]]);
-      const restExpanded = this._expandPathsWithPairs(paths.slice(1));
-      for (const cp of coverExpanded) {
-        this.winnerPaths.add(cp);
-        this.loserPaths.delete(cp);
-        newWinners.push(cp);
-        affected.add(cp);
-      }
-      for (const rp of restExpanded) {
-        this.loserPaths.add(rp);
-        this.winnerPaths.delete(rp);
-        newLosers.push(rp);
-        affected.add(rp);
-      }
-    }
-
-    this.onBatchSurveyOutcome?.({
-      winnerPaths: newWinners,
-      knockedOutPaths: newLosers,
-    });
-    const prevSnap = this._lastStackCullSnapshot;
-    this.apiFetch("/api/survey/marks", {
-      method: "PUT",
-      body: { winners: [...this.winnerPaths], losers: [...this.loserPaths] },
-    }).catch((err) => {
-      if (prevSnap) {
-        this.setSurveyMarks(prevSnap.winners, prevSnap.losers);
-      }
-      this.renderStatusBar();
-      this._syncStackBarUi();
-      this.showToast(`Auto-cull save failed: ${err?.message || "request failed"}`, "error");
-    });
-
-    if (!this.patchCardsInPlace(affected) && !this._hasPendingGridChunks()) {
-      this.renderGrid();
-    }
-    this.renderStatusBar();
-    this._syncStackBarUi();
-    this.loadFacets();
-    this.showToast(
-      `Auto-culled ${stackCount} stack${stackCount === 1 ? "" : "s"}: ${newWinners.length} ★ Winner${newWinners.length === 1 ? "" : "s"}, ${newLosers.length} Reject${newLosers.length === 1 ? "" : "s"} (Ctrl+Z to undo)`,
-      "success"
-    );
-  }
-
-  undoAutoCullStacks() {
-    if (!this._lastStackCullSnapshot) return false;
-    const snap = this._lastStackCullSnapshot;
-    this._lastStackCullSnapshot = null;
-    this.setSurveyMarks(snap.winners, snap.losers);
-    this.apiFetch("/api/survey/marks", {
-      method: "PUT",
-      body: { winners: snap.winners, losers: snap.losers },
-    }).catch(() => {});
-    this._syncStackBarUi();
-    this.loadFacets();
-    this.showToast("Undid Auto-Cull Stacks — restored previous Winner/Reject marks", "info");
-    return true;
-  }
-
-  openStackInSurvey(stackId) {
-    const entry = this._findStackEntry(stackId);
-    if (!entry) return;
-    const ordered = this._getOrderedStackItems(entry);
-    const paths = ordered.map((it) => String(it.path || "")).filter(Boolean);
-    if (paths.length < 2) return;
-    this.onOpenSurvey?.(paths, `Similar Stack (${paths.length} photos)`);
-  }
-
-  compareStackTop2(stackId) {
-    const entry = this._findStackEntry(stackId);
-    if (!entry) return;
-    const ordered = this._getOrderedStackItems(entry);
-    const paths = ordered.map((it) => String(it.path || "")).filter(Boolean);
-    if (paths.length < 2) return;
-    this.onComparePair?.(paths);
-  }
-
-  toggleSelectStack(stackId) {
-    const entry = this._findStackEntry(stackId);
-    if (!entry) return;
-    const ordered = this._getOrderedStackItems(entry);
-    const paths = ordered.map((it) => String(it.path || "")).filter(Boolean);
-    if (!paths.length) return;
-    const allSelected = paths.every((p) => this.selectedPaths.has(p));
-    if (allSelected) {
-      for (const p of paths) this.selectedPaths.delete(p);
-    } else {
-      for (const p of paths) this.selectedPaths.add(p);
-    }
-    if (!this.patchCardsInPlace(paths) && !this._hasPendingGridChunks()) {
-      this.renderGrid();
-    }
-    this.renderStatusBar();
-    this._updateToolbarButtons();
+    this._scheduleRemainingGridChunks(firstSlice.length, displayItems.length, seq);
   }
 
   _appendGridItems(newItems, startIdx) {
@@ -4552,7 +3887,9 @@ export class LibraryView {
     for (const p of this.winnerPaths) affected.add(p);
     for (const p of this.loserPaths) affected.add(p);
     if (this.items.length > 0 && affected.size > 0) {
-      if (!this.patchCardsInPlace(affected) && !this._hasPendingGridChunks()) {
+      if (this.unreviewedOnly) {
+        this.renderGrid();
+      } else if (!this.patchCardsInPlace(affected) && !this._hasPendingGridChunks()) {
         const hasRelevantItem = [...affected].some((p) => this.items.some((it) => it && it.path === p));
         if (hasRelevantItem) {
           this.renderGrid();
@@ -4561,6 +3898,7 @@ export class LibraryView {
       this.renderStatusBar();
       this._updateToolbarButtons();
     }
+    this.updateCullingProgressBar();
     this.renderFacets();
   }
 
@@ -5148,994 +4486,325 @@ export class LibraryView {
     }
   }
 
-  // ============================================================================
-  // Collapsible Library Inspector (Preview, RGB Histogram, Peaking & Metadata)
-  // ============================================================================
-
-  _withPreviewRev(url) {
-    if (!url || !this.previewRev) return url;
-    const sep = url.includes("?") ? "&" : "?";
-    return `${url}${sep}_pv=${this.previewRev}`;
+  _classifyItemReviewState(item) {
+    const p = String(item?.path || "");
+    const rawRating = item?.xmp_rating;
+    const rating = rawRating === null || rawRating === undefined || rawRating === "" ? 0 : Number(rawRating);
+    const isWinner = Boolean(p && this.winnerPaths.has(p));
+    const isLoser = Boolean(p && this.loserPaths.has(p));
+    if (isWinner) return { isKeeper: true, isRejected: false, isReviewed: true };
+    if (isLoser || rating === -1) return { isKeeper: false, isRejected: true, isReviewed: true };
+    if (Number.isFinite(rating) && rating >= 1) return { isKeeper: true, isRejected: false, isReviewed: true };
+    return { isKeeper: false, isRejected: false, isReviewed: false };
   }
 
-  _clampInspectorWidth(widthPx) {
-    const num = Number(widthPx);
-    const maxViewport = Math.max(300, Math.min(1200, Math.floor(window.innerWidth * 0.75)));
-    if (!Number.isFinite(num)) return Math.min(420, maxViewport);
-    return Math.max(300, Math.min(maxViewport, Math.round(num)));
+  get unreviewedOnly() {
+    return Boolean(this.filterUnreviewedOnly);
   }
 
-  applyInspectorWidth(widthPx, persist = false) {
-    const clamped = this._clampInspectorWidth(widthPx);
-    this.inspectorWidth = clamped;
-    if (this.el.inspectorPanel) {
-      this.el.inspectorPanel.style.width = `${clamped}px`;
-    }
-    if (persist) {
-      try {
-        localStorage.setItem("dupfinder_lib_inspector_width", String(clamped));
-      } catch {
-        // ignore storage quota errors
-      }
-    }
+  set unreviewedOnly(val) {
+    this.filterUnreviewedOnly = Boolean(val);
   }
 
-  _initInspectorResizer() {
-    const resizer = this.el.inspectorResizer;
-    const panel = this.el.inspectorPanel;
-    if (!resizer || !panel || resizer.dataset.bound === "1") return;
-    resizer.dataset.bound = "1";
-    let dragging = false;
-    resizer.addEventListener("pointerdown", (e) => {
-      if (!this.inspectorOpen) return;
-      dragging = true;
-      resizer.classList.add("dragging");
-      resizer.setPointerCapture(e.pointerId);
-    });
-    resizer.addEventListener("pointermove", (e) => {
-      if (!dragging) return;
-      const newWidth = this._clampInspectorWidth(window.innerWidth - e.clientX);
-      panel.style.width = `${newWidth}px`;
-    });
-    const finishResize = () => {
-      if (!dragging) return;
-      dragging = false;
-      resizer.classList.remove("dragging");
-      const currentPx = parseInt(panel.style.width, 10) || panel.getBoundingClientRect().width;
-      this.applyInspectorWidth(currentPx, true);
-    };
-    resizer.addEventListener("pointerup", finishResize);
-    resizer.addEventListener("pointercancel", finishResize);
+  _getDisplayItems() {
+    if (!Array.isArray(this.items)) return [];
+    if (!this.filterUnreviewedOnly) return this.items;
+    return this.items.filter((it) => !this._classifyItemReviewState(it).isReviewed);
   }
 
-  setEditedPreviewEnabled(enabled, { bumpRev = false, rerender = false, persist = false } = {}) {
-    this.editedPreviewEnabled = Boolean(enabled);
-    if (bumpRev) {
-      this.previewRev += 1;
+  updateCullingProgressBar() {
+    const fill = this.el.cullingProgressFill;
+    const textEl = this.el.cullingProgressText;
+    const list = Array.isArray(this.items) ? this.items : [];
+    const total = list.length;
+    let keepers = 0;
+    let rejected = 0;
+    for (let i = 0; i < total; i++) {
+      const st = this._classifyItemReviewState(list[i]);
+      if (st.isKeeper) keepers++;
+      else if (st.isRejected) rejected++;
     }
-    if (persist) {
-      this._persistSetting({ library_show_edited: this.editedPreviewEnabled });
+    const reviewed = keepers + rejected;
+    const unreviewed = Math.max(0, total - reviewed);
+    const pct = total > 0 ? Math.round((reviewed / total) * 100) : 0;
+
+    if (fill) {
+      fill.style.width = `${pct}%`;
     }
-    const btn = this.el.btnEditedPreview;
-    if (btn) {
-      btn.classList.toggle("active", this.editedPreviewEnabled);
-      btn.setAttribute("aria-pressed", String(this.editedPreviewEnabled));
-      btn.textContent = this.editedPreviewEnabled ? "Edited View" : "Original View";
+    if (textEl) {
+      textEl.textContent = `Reviewed ${reviewed.toLocaleString()} / ${total.toLocaleString()} (${pct}%) · ★ ${keepers.toLocaleString()} Keep · ✕ ${rejected.toLocaleString()} Reject · ○ ${unreviewed.toLocaleString()} Unreviewed`;
     }
-    const inspBtn = this.el.inspectorPanel?.querySelector("#btn-lib-insp-edited");
-    if (inspBtn) {
-      inspBtn.classList.toggle("active", this.editedPreviewEnabled);
-      inspBtn.setAttribute("aria-pressed", String(this.editedPreviewEnabled));
-    }
-    if (rerender) {
-      this.renderGrid();
-      if (this.inspectorOpen) {
-        this.renderInspector();
-      }
+    if (this.el.btnFilterUnreviewed) {
+      this.el.btnFilterUnreviewed.classList.toggle("active", Boolean(this.unreviewedOnly));
+      this.el.btnFilterUnreviewed.setAttribute("aria-pressed", String(Boolean(this.unreviewedOnly)));
     }
   }
 
-  setPairRawJpeg(enabled, { reload = false } = {}) {
-    this.pairRawJpeg = Boolean(enabled);
-    const btn = this.el.btnPairRawJpeg;
-    if (btn) {
-      btn.classList.toggle("active", this.pairRawJpeg);
-      btn.setAttribute("aria-pressed", String(this.pairRawJpeg));
+  toggleUnreviewedFilter(forceState = null) {
+    const next = typeof forceState === "boolean" ? forceState : !this.filterUnreviewedOnly;
+    this.filterUnreviewedOnly = next;
+    const scrollEl = this._virtualGrid?.scrollEl || this._resolveVirtualScrollContainer();
+    if (scrollEl) scrollEl.scrollTop = 0;
+    if (this.el.grid) this.el.grid.scrollTop = 0;
+    if (this.el.btnFilterUnreviewed) {
+      this.el.btnFilterUnreviewed.classList.toggle("active", next);
+      this.el.btnFilterUnreviewed.setAttribute("aria-pressed", String(next));
     }
-    if (reload) {
-      this.filters.offset = 0;
-      if (this.stackMode && this.stackMode !== "off") {
-        this.queryStacks();
-      } else {
-        this.queryItems();
-      }
-    }
+    this.renderGrid();
+    this.renderStatusBar();
+    this._updateClearFiltersButton();
+    this.updateCullingProgressBar();
   }
 
-  _expandPathsWithPairs(paths) {
-    const out = [];
-    const seen = new Set();
-    const list = Array.isArray(paths) ? paths : [];
-    const byPath = new Map();
-    if (this.pairRawJpeg && Array.isArray(this.items)) {
-      for (const it of this.items) {
-        if (it?.path) byPath.set(String(it.path), it);
-      }
+  async importSelectionToDarktable() {
+    if (this._importDarktableBusy) return;
+    let paths = [...this.selectedPaths];
+    let sourceLabel = "selected";
+    if (!paths.length && this.winnerPaths.size > 0) {
+      const viewWinners = this.items
+        .filter((it) => it?.path && this.winnerPaths.has(String(it.path)))
+        .map((it) => String(it.path));
+      paths = viewWinners.length > 0 ? viewWinners : [...this.winnerPaths];
+      sourceLabel = "★ Winner";
     }
-    for (const raw of list) {
-      const p = String(raw || "");
-      if (!p || seen.has(p)) continue;
-      seen.add(p);
-      out.push(p);
-      if (this.pairRawJpeg) {
-        const item = byPath.get(p);
-        const paired = item?.is_raw_jpeg_pair && item?.paired_path ? String(item.paired_path) : "";
-        if (paired && !seen.has(paired)) {
-          seen.add(paired);
-          out.push(paired);
-        }
-      }
+    if (!paths.length) {
+      this.showToast("Select photos or mark ★ Winners first to import to darktable.", "info");
+      return;
     }
-    return out;
-  }
-
-  bumpPreviewRev({ rerender = true } = {}) {
-    this.previewRev += 1;
-    if (rerender) {
-      this.renderGrid();
-      if (this.inspectorOpen) {
-        this.renderInspector();
-      }
-    }
-  }
-
-  toggleInspector(forceState = null, { persist = true } = {}) {
-    const next = typeof forceState === "boolean" ? forceState : !this.inspectorOpen;
-    this.inspectorOpen = next;
-    if (this.el.inspectorPanel) {
-      this.el.inspectorPanel.classList.toggle("hidden", !next);
-      if (next) {
-        this.applyInspectorWidth(this.inspectorWidth, false);
-      }
-    }
-    this.el.inspectorResizer?.classList.toggle("hidden", !next);
-    if (this.el.btnInspectorToggle) {
-      this.el.btnInspectorToggle.classList.toggle("active", next);
-      this.el.btnInspectorToggle.setAttribute("aria-pressed", String(next));
-    }
-    if (persist) {
-      try {
-        localStorage.setItem("dupfinder_lib_inspector", next ? "1" : "0");
-      } catch {
-        // ignore storage quota errors
-      }
-      this._persistSetting({ library_inspector_collapsed: !next });
-    }
-    if (next) {
-      if (!this.focusedPath && this.items.length > 0) {
-        this.focusedPath = this.items[0].path || null;
-      }
-      this.renderInspector();
-    }
-  }
-
-  _serializeInspectorItem(item) {
-    if (!item?.path) return null;
-    return {
-      path: item.path,
-      filename: item.filename || getBasename(item.path),
-      width: item.width || 0,
-      height: item.height || 0,
-      camera: item.camera || "",
-      lens: item.lens || "",
-      sharpness: item.sharpness ?? null,
-      quality_score: item.quality_score ?? null,
-      aesthetic_score: item.aesthetic_score ?? null,
-      taste_score: item.taste_score ?? null,
-      xmp_rating: item.xmp_rating ?? 0,
-      xmp_label: item.xmp_label || "",
-      xmp_title: item.xmp_title || "",
-      previewRev: this.previewRev || 0,
-    };
-  }
-
-  _buildInspectorPayload(item) {
-    const payload = this._serializeInspectorItem(item);
-    if (!payload) return null;
-    const list = (Array.isArray(this.items) ? this.items : [])
-      .filter((it) => it?.path && String(it.media_type || "image").toLowerCase() !== "video")
-      .slice(0, 500)
-      .map((it) => this._serializeInspectorItem(it))
-      .filter(Boolean);
-    const idx = list.findIndex((it) => it.path === payload.path);
-    return {
-      ...payload,
-      items: list,
-      index: idx >= 0 ? idx : 0,
-    };
-  }
-
-  _broadcastInspectorFocus(item) {
-    const payload = this._buildInspectorPayload(item);
-    if (!payload) return;
+    this._importDarktableBusy = true;
+    this._updateToolbarButtons();
     try {
-      localStorage.setItem("dupfinder.inspectorFocus", JSON.stringify(payload));
-    } catch {
-      // ignore storage quota errors
-    }
-    this._inspectorChannel?.postMessage({ type: "focus", item: payload });
-    // Mirror focus server-side so a popped-out browser window stays live-synced with PyWebView
-    this.apiFetch("/api/inspector/focus", {
-      method: "POST",
-      body: { item: payload },
-    }).catch(() => {});
-  }
-
-  async openInspectorPopout() {
-    const item = this.items.find((it) => it.path === this.focusedPath) || this.items[0] || null;
-    const payload = item ? this._buildInspectorPayload(item) : null;
-    if (item) this._broadcastInspectorFocus(item);
-    try {
-      const res = await this.apiFetch("/api/window/inspector", {
+      const res = await this.apiFetch("/api/catalog/darktable/import-selection", {
         method: "POST",
-        body: { item: payload },
+        body: {
+          paths,
+          collection_name: "GlassBox Selection",
+          write_xmp: true,
+          launch_darktable: true,
+        },
       });
-      this.toggleInspector(false);
-      if (res?.opened) {
-        this.showToast("Opened Library Inspector in browser window (dual-monitor live sync).", "success");
-      } else {
-        this.showToast(`Inspector pop-out ready at ${res?.url || "/inspector.html"}`, "info");
-      }
+      const count = Number(res?.count ?? paths.length);
+      const xmpWritten = Number(res?.xmp_written ?? 0);
+      const dtStatus = res?.launched
+        ? "darktable launched"
+        : res?.darktable_found
+          ? "darktable bridge queued"
+          : "XMP & bridge file ready (open darktable to import)";
+      this.showToast(
+        `Queued ${count.toLocaleString()} ${sourceLabel} photo${count === 1 ? "" : "s"} for darktable · ${xmpWritten.toLocaleString()} XMP written · ${dtStatus}.`,
+        "success"
+      );
     } catch (err) {
-      this.showToast(`Pop-out failed: ${err.message}`, "error");
+      this.showToast(`Import to darktable failed: ${err.message}`, "error");
+    } finally {
+      this._importDarktableBusy = false;
+      this._updateToolbarButtons();
     }
   }
 
-  setFocusedPath(path) {
-    if (!path) return;
-    this.focusedPath = path;
-    const focusedItem = this.items.find((it) => it.path === path) || null;
-    if (focusedItem) this._broadcastInspectorFocus(focusedItem);
-    if (this._virtualGrid?.active && this.el.grid) {
-      const idx = this.items.findIndex((it) => it?.path === path);
-      if (idx >= 0 && (idx < this._virtualGrid.startIdx || idx >= this._virtualGrid.endIdx)) {
-        const scrollEl = this._virtualGrid.scrollEl || this._resolveVirtualScrollContainer();
-        const cols = Math.max(1, this._virtualGrid.cols || 1);
-        const rowHeight = Math.max(40, this._virtualGrid.rowHeight || 256);
-        const row = Math.floor(idx / cols);
-        const gridInner = this.el.grid.querySelector(".library-grid");
-        const gridTop = gridInner && gridInner.offsetParent === scrollEl ? gridInner.offsetTop : 0;
-        const targetTop = Math.max(
-          0,
-          gridTop + row * rowHeight - Math.floor((scrollEl?.clientHeight || 0) / 3)
-        );
-        if (scrollEl) {
-          scrollEl.scrollTop = targetTop;
-        }
-        this._renderVirtualWindow(true);
-      }
+  _formatXmpDiffVal(val) {
+    if (val === null || val === undefined || val === "") return "—";
+    if (Array.isArray(val)) {
+      const cleaned = val.map((v) => String(v ?? "").trim()).filter(Boolean);
+      return cleaned.length ? cleaned.join(", ") : "—";
     }
-    if (this.el.grid) {
-      this.el.grid.querySelectorAll(".lib-card.is-focused").forEach((card) => {
-        if ((card.getAttribute("data-lib-path") ?? card.dataset?.libPath) !== path) {
-          card.classList.remove("is-focused");
-        }
-      });
-      this.el.grid.querySelectorAll(".lib-card").forEach((card) => {
-        if ((card.getAttribute("data-lib-path") ?? card.dataset?.libPath) === path) {
-          card.classList.add("is-focused");
-        }
-      });
-    }
-    if (this.inspectorOpen) {
-      this.renderInspector();
+    return String(val);
+  }
+
+  closeXmpConflictsModal() {
+    this.el.xmpConflictModal?.classList.add("hidden");
+    const prev = this._xmpConflictPrevFocus;
+    this._xmpConflictPrevFocus = null;
+    if (prev && typeof prev.focus === "function" && prev.isConnected) {
+      prev.focus();
     }
   }
 
-  renderInspector() {
-    const panel = this.el.inspectorPanel;
-    if (!panel || !this.inspectorOpen) return;
-    const token = ++this._inspectorRenderToken;
+  _renderXmpConflicts(checkedCount = 0) {
+    const listEl = this.el.xmpConflictList;
+    const summaryEl = this.el.xmpConflictSummary;
+    const conflicts = Array.isArray(this._xmpConflicts) ? this._xmpConflicts : [];
+    const hasConflicts = conflicts.length > 0;
 
-    const item =
-      (this.focusedPath ? this.items.find((it) => it.path === this.focusedPath) : null) ||
-      this.items[0] ||
-      null;
+    if (summaryEl) {
+      const checkedSuffix = checkedCount > 0 ? ` (${checkedCount.toLocaleString()} checked)` : "";
+      summaryEl.textContent = `${conflicts.length.toLocaleString()} conflict${conflicts.length === 1 ? "" : "s"}${checkedSuffix}`;
+    }
+    if (this.el.btnXmpConflictKeepGb) {
+      this.el.btnXmpConflictKeepGb.disabled = !hasConflicts || Boolean(this._xmpConflictBusy);
+    }
+    if (this.el.btnXmpConflictReloadDt) {
+      this.el.btnXmpConflictReloadDt.disabled = !hasConflicts || Boolean(this._xmpConflictBusy);
+    }
+    if (!listEl) return;
 
-    if (!item) {
-      panel.innerHTML = `
-        <div class="lib-insp-head">
-          <span class="lib-insp-title">INSPECTOR</span>
-          <div class="lib-insp-head-actions">
-            <button type="button" class="btn btn-ghost btn-xs" id="btn-lib-insp-popout" title="Open Inspector in a separate Pop-Out window (dual-monitor live sync)">Pop Out &#8599;</button>
-            <button type="button" class="btn btn-ghost btn-xs" id="btn-lib-insp-close" title="Collapse Inspector">&times;</button>
-          </div>
-        </div>
-        <div class="empty-state compact">
-          <h3>Library Inspector</h3>
-          <p>Click any photo in the Library to inspect its RGB histogram, focus peaking, EXIF, and AI metadata.</p>
+    if (!hasConflicts) {
+      listEl.innerHTML = `
+        <div class="xmp-conflict-empty">
+          <strong>No XMP conflicts found.</strong>
+          <span>All ${Number(checkedCount || 0).toLocaleString()} checked photo(s) match their external <code>.xmp</code> sidecars.</span>
         </div>
       `;
-      panel.querySelector("#btn-lib-insp-popout")?.addEventListener("click", () => this.openInspectorPopout());
-      panel.querySelector("#btn-lib-insp-close")?.addEventListener("click", () => this.toggleInspector(false));
       return;
     }
-    this._broadcastInspectorFocus(item);
 
-    const path = String(item.path || "");
-    const name = item.filename || item.name || getBasename(path);
-    const isVideo = String(item.media_type || "").toLowerCase() === "video";
-    const previewUrl = this._buildInspectorPreviewUrl(path, this._rawPreviewHeld);
+    listEl.innerHTML = conflicts
+      .map((c) => {
+        const filePath = String(c?.path || "");
+        const fileName = getBasename(filePath) || filePath;
+        const sidecarName = c?.sidecar_path ? getBasename(String(c.sidecar_path)) : `${fileName}.xmp`;
+        const diffs = Array.isArray(c?.diffs) ? c.diffs : [];
+        const rowsHtml = diffs
+          .map((d) => {
+            const field = escHtml(String(d?.field || ""));
+            const gbVal = escHtml(this._formatXmpDiffVal(d?.db_value));
+            const xmpVal = escHtml(this._formatXmpDiffVal(d?.xmp_value));
+            return `
+              <tr>
+                <td class="xmp-diff-field">${field}</td>
+                <td class="xmp-diff-gb">${gbVal}</td>
+                <td class="xmp-diff-dt">${xmpVal}</td>
+              </tr>
+            `;
+          })
+          .join("");
 
-    // Format metadata fields matching Session Inspector
-    const w = Number(item.width || 0);
-    const h = Number(item.height || 0);
-    const mp = w > 0 && h > 0 ? ((w * h) / 1e6).toFixed(1) : "";
-    const resStr = w > 0 && h > 0 ? `${w}×${h} (${mp} MP)` : "—";
-    const sizeStr = typeof item.size === "number" && item.size > 0 ? formatBytes(item.size) : "—";
-    const dateTakenTs = Number(item.exif_ts || 0);
-    const takenStr = dateTakenTs > 0 ? formatDate(dateTakenTs) : "—";
-    const modifiedStr = Number(item.mtime || 0) > 0 ? formatDate(item.mtime) : "—";
-
-    const hasQual = typeof item.quality_score === "number" && Number.isFinite(item.quality_score);
-    const hasSharp = typeof item.sharpness === "number" && Number.isFinite(item.sharpness);
-    const qualStr = hasQual
-      ? `${Math.round(item.quality_score)}/100${hasSharp ? ` (S:${Math.round(item.sharpness)})` : ""}`
-      : hasSharp
-        ? `S:${Math.round(item.sharpness)}`
-        : "—";
-
-    const hasAes = typeof item.aesthetic_score === "number" && Number.isFinite(item.aesthetic_score) && item.aesthetic_score > 0;
-    const aesStr = hasAes ? `${Math.round(item.aesthetic_score)}/100` : "—";
-    const hasTaste = typeof item.taste_score === "number" && Number.isFinite(item.taste_score) && item.taste_score > 0;
-    const tasteStr = hasTaste ? `${Math.round(item.taste_score)}/100` : "—";
-
-    const expMap = {
-      balanced: "Balanced",
-      overexposed: "Overexposed",
-      underexposed: "Underexposed",
-      backlit: "Backlit",
-    };
-    const expStr = expMap[String(item.exposure_status || "").toLowerCase()] || "—";
-
-    const tiltVal = Number(item.horizon_tilt);
-    const tiltStr = Number.isFinite(tiltVal) && Math.abs(tiltVal) >= 1.5 ? `Tilted ${Math.abs(tiltVal).toFixed(1)}°` : "";
-
-    const faceFlags = [];
-    if (item.any_smile) faceFlags.push("Smile");
-    if (item.any_eye_contact) faceFlags.push("Eye Contact");
-    if (item.is_blink) faceFlags.push("Blink");
-    if (item.any_talking) faceFlags.push("Mouth Open");
-
-    const clutterRaw = String(item.clutter_type || "").trim().toLowerCase();
-    const clutterMap = {
-      screenshot: "Screenshot",
-      document: "Document",
-      meme: "Meme",
-      pocket_shot: "Pocket Shot",
-      motion_blur: "Motion Blur",
-    };
-    const clutterStr = clutterRaw ? clutterMap[clutterRaw] || clutterRaw : "";
-
-    const people = Array.isArray(item.people_names) ? item.people_names.filter(Boolean) : [];
-    const peopleHtml = people.length
-      ? `<div class="inspector-people-chips">${people
-          .map(
-            (p) =>
-              `<button type="button" class="inspector-person-chip" data-lib-insp-person="${escHtml(p)}" title="Filter Library by ${escHtml(p)}">${escHtml(p)}</button>`
-          )
-          .join("")}</div>`
-      : "";
-
-    const rawTags = Array.isArray(item.xmp_tags) ? item.xmp_tags : [];
-    const cleanTags = rawTags.filter((t) => !isNoiseTag(t));
-    const seenTagLeaves = new Set();
-    const uniqueTags = [];
-    for (const raw of cleanTags) {
-      const leaf = formatLeafTag(raw);
-      const lk = leaf.toLowerCase();
-      if (!leaf || seenTagLeaves.has(lk)) continue;
-      seenTagLeaves.add(lk);
-      uniqueTags.push({ raw, leaf });
-    }
-    const tagsHtml = uniqueTags.length
-      ? `<div class="inspector-people-chips">${uniqueTags
-          .map(
-            (t) =>
-              `<button type="button" class="inspector-xmp-tag-chip" data-lib-insp-tag="${escHtml(t.raw)}" title="${escHtml(t.raw)}">#${escHtml(t.leaf)}</button>`
-          )
-          .join("")}</div>`
-      : "";
-
-    const ratingVal = Number(item.xmp_rating);
-    let ratingHtml = "—";
-    if (Number.isFinite(ratingVal) && ratingVal !== 0) {
-      ratingHtml = ratingVal < 0 ? `<span class="lib-insp-reject">Rejected</span>` : `<span class="lib-insp-stars">${"★".repeat(Math.min(5, Math.round(ratingVal)))}</span>`;
-    }
-    const lblVal = String(item.xmp_label || "").trim();
-    const lblLower = lblVal.toLowerCase();
-    const labelDotHtml = ["red", "yellow", "green", "blue", "purple"].includes(lblLower)
-      ? `<span class="lib-insp-label-pill"><span class="lib-color-dot is-${lblLower}"></span>${escHtml(lblVal)}</span>`
-      : "";
-
-    const xmpTitle = String(item.xmp_title || "").trim();
-    const xmpDesc = String(item.xmp_description || "").trim();
-    const ocrText = String(item.ocr_text || "").trim();
-    const cachedExif = this._exifCache.get(path) || null;
-    const devMeta = formatInspectorDevelop(item, cachedExif);
-
-    // Shot summary from library.db (will be enriched live with /api/exif)
-    const shotParts = [];
-    if (typeof item.focal_35mm === "number" && item.focal_35mm > 0) shotParts.push(`${Math.round(item.focal_35mm)}mm`);
-    if (typeof item.aperture === "number" && item.aperture > 0) shotParts.push(`f/${Number(item.aperture).toFixed(1).replace(/\.0$/, "")}`);
-    if (typeof item.iso === "number" && item.iso > 0) shotParts.push(`ISO ${Math.round(item.iso)}`);
-    const initialShotStr = shotParts.length ? shotParts.join(" · ") : "—";
-
-    let gpsHtml = "—";
-    if (typeof item.lat === "number" && typeof item.lon === "number" && Number.isFinite(item.lat) && Number.isFinite(item.lon)) {
-      const coords = `${item.lat.toFixed(4)}, ${item.lon.toFixed(4)}`;
-      const latEnc = encodeURIComponent(item.lat.toFixed(6));
-      const lonEnc = encodeURIComponent(item.lon.toFixed(6));
-      const osmUrl = `https://www.openstreetmap.org/?mlat=${latEnc}&mlon=${lonEnc}#map=15/${latEnc}/${lonEnc}`;
-      const locLbl = item.place_tag ? `<span class="exif-gps-place" title="${escHtml(coords)}">${escHtml(item.place_tag)}</span>` : `<span class="exif-gps-coords">${escHtml(coords)}</span>`;
-      gpsHtml = `<span class="exif-gps-cell">${locLbl} <a class="exif-map-link" href="${osmUrl}" target="_blank" rel="noopener noreferrer">Map &#8599;</a></span>`;
-    } else if (item.place_tag) {
-      gpsHtml = escHtml(item.place_tag);
-    }
-
-    const inspTab = ["info", "tags", "ai"].includes(this.inspectorTab) ? this.inspectorTab : "info";
-    const tagsBadge = uniqueTags.length ? ` (${uniqueTags.length})` : "";
-    const aiHasContent = Boolean(ocrText || people.length || faceFlags.length || clutterStr);
-    const pairedFilename =
-      item.is_raw_jpeg_pair && item.paired_path
-        ? String(item.paired_filename || getBasename(item.paired_path))
-        : "";
-    const pairedSizeStr =
-      pairedFilename && typeof item.paired_size === "number" && item.paired_size > 0
-        ? ` (${formatBytes(item.paired_size)})`
-        : "";
-
-    panel.innerHTML = `
-      <div class="lib-insp-head">
-        <div class="lib-insp-head-left">
-          <span class="lib-insp-title">INSPECTOR</span>
-          <span class="lib-insp-filename" title="${escHtml(path)}">${escHtml(name)}</span>
-        </div>
-        <div class="lib-insp-head-actions">
-          <button type="button" class="btn btn-ghost btn-xs" id="btn-lib-insp-popout" title="Open Inspector in a separate Pop-Out window (dual-monitor live sync)">Pop Out &#8599;</button>
-          <button type="button" class="btn btn-ghost btn-xs" id="btn-lib-insp-close" title="Collapse Inspector">&times;</button>
-        </div>
-      </div>
-
-      <div class="lib-insp-toolbar">
-        <button type="button" class="btn btn-ghost btn-xs" id="btn-lib-insp-enlarge" title="Open Large Fullscreen View (Enter)">Enlarge</button>
-        <button type="button" class="btn btn-ghost btn-xs ${this.editedPreviewEnabled ? "active" : ""}" id="btn-lib-insp-edited" aria-pressed="${this.editedPreviewEnabled}" title="Toggle DT/LR Edited vs. Original Preview">Edited</button>
-        <button type="button" class="btn btn-ghost btn-xs btn-raw-hold ${this._rawPreviewHeld ? "active" : ""}" id="btn-lib-insp-raw-hold" aria-pressed="${this._rawPreviewHeld}" title="Hold \ (or press &amp; hold) to preview Original / RAW vs. Edited">&#92; Raw</button>
-        <button type="button" class="btn btn-ghost btn-xs ${this.inspectorShowHistogram ? "active" : ""}" id="btn-lib-insp-hist" aria-pressed="${this.inspectorShowHistogram}" title="Toggle RGB &amp; Luminance Histogram">Histogram</button>
-        <button type="button" class="btn btn-ghost btn-xs ${this.inspectorShowPeaking ? "active" : ""}" id="btn-lib-insp-peaking" aria-pressed="${this.inspectorShowPeaking}" title="Toggle Neon-Green Focus Peaking overlay">Peaking</button>
-        <button type="button" class="btn btn-ghost btn-xs" id="btn-lib-insp-ocr" title="Extract OCR text from this photo">OCR</button>
-        <button type="button" class="btn btn-ghost btn-xs" id="btn-lib-insp-xmp" title="Edit XMP Rating, Color Label, Title &amp; Description">XMP</button>
-        <button type="button" class="btn btn-ghost btn-xs" id="btn-lib-insp-autotag" title="AI Auto-Tag this photo">AI Tag</button>
-        <button type="button" class="btn btn-ghost btn-xs" id="btn-lib-insp-caption" title="Generate Local VLM AI Title &amp; Description (.xmp)">AI Caption</button>
-        <button type="button" class="btn btn-ghost btn-xs" id="btn-lib-insp-faces" title="Assign / Train Faces in this photo">Faces</button>
-      </div>
-
-      <div class="lib-insp-scroll">
-        <div class="lib-insp-stage" id="lib-insp-stage" title="Click to open large fullscreen view">
-          <img class="lib-insp-img" id="lib-insp-img" src="${escHtml(previewUrl)}" alt="${escHtml(name)}" />
-          <span class="raw-preview-pill ${this._rawPreviewHeld ? "" : "hidden"}" id="lib-insp-raw-pill" aria-live="polite">ORIGINAL / RAW</span>
-          <canvas class="lib-insp-peaking-canvas ${this.inspectorShowPeaking ? "" : "hidden"}" id="lib-insp-peaking-canvas"></canvas>
-          <span class="lib-insp-enlarge-chip" aria-hidden="true">&#x26F6; Enlarge</span>
-          <span class="lib-insp-img-fallback hidden" id="lib-insp-fallback">NO PREVIEW</span>
-          ${isVideo ? `<button type="button" class="btn btn-primary btn-xs lib-insp-play-video" id="btn-lib-insp-play-video">Play Video / Grab Frame</button>` : ""}
-        </div>
-
-        <div class="lib-insp-hist-card ${this.inspectorShowHistogram ? "" : "hidden"}" id="lib-insp-hist-card">
-          <div class="lib-insp-hist-head">
-            <span class="lib-insp-hist-label">RGB HISTOGRAM</span>
-            <span class="hist-badge" id="lib-insp-hist-badge">Analyzing…</span>
-          </div>
-          <canvas class="lib-insp-hist-canvas" id="lib-insp-hist-canvas"></canvas>
-        </div>
-
-        <div class="lib-insp-tabs" role="tablist" aria-label="Inspector Sections">
-          <button type="button" class="lib-insp-tab ${inspTab === "info" ? "active" : ""}" data-lib-insp-tab="info" role="tab" aria-selected="${inspTab === "info"}">Info</button>
-          <button type="button" class="lib-insp-tab ${inspTab === "tags" ? "active" : ""}" data-lib-insp-tab="tags" role="tab" aria-selected="${inspTab === "tags"}">Tags &amp; XMP${tagsBadge}</button>
-          <button type="button" class="lib-insp-tab ${inspTab === "ai" ? "active" : ""}" data-lib-insp-tab="ai" role="tab" aria-selected="${inspTab === "ai"}">AI / OCR${aiHasContent ? " &#9679;" : ""}</button>
-        </div>
-
-        <div class="lib-insp-meta-wrap">
-          <div class="lib-insp-pane ${inspTab === "info" ? "" : "hidden"}" data-lib-insp-pane="info" role="tabpanel">
-            <table class="meta-table lib-insp-meta-table">
-              <thead>
-                <tr>
-                  <th>METRIC</th>
-                  <th>VALUE</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr><td>Resolution</td><td>${escHtml(resStr)}</td></tr>
-                <tr><td>File Size</td><td>${escHtml(sizeStr)}</td></tr>
-                ${
-                  pairedFilename
-                    ? `<tr class="lib-insp-pair-row"><td>Paired JPEG</td><td title="${escHtml(item.paired_path)}"><span class="lib-pill lib-pill-pair">RAW+JPG</span> <span class="lib-insp-pair-name">${escHtml(pairedFilename)}${escHtml(pairedSizeStr)}</span></td></tr>`
-                    : ""
-                }
-                <tr><td>Modified</td><td>${escHtml(modifiedStr)}</td></tr>
-                <tr><td>Quality</td><td>${escHtml(qualStr)}</td></tr>
-                ${hasAes ? `<tr><td>Aesthetic</td><td>${escHtml(aesStr)}</td></tr>` : ""}
-                ${hasTaste ? `<tr><td>Taste Match</td><td>${escHtml(tasteStr)}</td></tr>` : ""}
-                <tr><td>Exposure</td><td>${escHtml(expStr)}</td></tr>
-                ${tiltStr ? `<tr><td>Horizon</td><td>${escHtml(tiltStr)}</td></tr>` : ""}
-                <tr>
-                  <td>Develop / Edits</td>
-                  <td id="lib-insp-develop" title="${escHtml(devMeta.title)}">${escHtml(devMeta.text)}</td>
-                </tr>
-                <tr class="meta-section-row"><td colspan="2">EXIF METADATA</td></tr>
-                <tr><td>Camera</td><td id="lib-insp-exif-camera">${escHtml(item.camera || "—")}</td></tr>
-                <tr><td>Lens</td><td id="lib-insp-exif-lens">${escHtml(item.lens || "—")}</td></tr>
-                <tr><td>Taken</td><td id="lib-insp-exif-taken">${escHtml(takenStr)}</td></tr>
-                <tr><td>Shot</td><td id="lib-insp-exif-shot">${escHtml(initialShotStr)}</td></tr>
-                <tr><td>Location</td><td id="lib-insp-exif-gps">${gpsHtml}</td></tr>
-                <tr class="hidden" id="lib-insp-exif-software-row"><td>Software</td><td id="lib-insp-exif-software">—</td></tr>
-              </tbody>
-            </table>
-          </div>
-
-          <div class="lib-insp-pane ${inspTab === "tags" ? "" : "hidden"}" data-lib-insp-pane="tags" role="tabpanel">
-            <table class="meta-table lib-insp-meta-table">
-              <thead>
-                <tr>
-                  <th>XMP / TAGS</th>
-                  <th>VALUE</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td>Rating / Label</td>
-                  <td class="lib-insp-rating-cell" id="lib-insp-rating-cell">${ratingHtml} ${labelDotHtml}</td>
-                </tr>
-                <tr id="lib-insp-xmp-tags-row"><td>XMP / AI Tags</td><td id="lib-insp-xmp-tags-cell">${tagsHtml || "—"}</td></tr>
-                <tr id="lib-insp-xmp-title-row"><td>Title</td><td id="lib-insp-xmp-title-cell">${xmpTitle ? escHtml(xmpTitle) : "—"}</td></tr>
-                <tr id="lib-insp-xmp-desc-row"><td>Description</td><td id="lib-insp-xmp-desc-cell">${xmpDesc ? escHtml(xmpDesc) : "—"}</td></tr>
-              </tbody>
-            </table>
-            <div class="lib-insp-pane-actions">
-              <button type="button" class="btn btn-secondary btn-xs" id="btn-lib-insp-pane-xmp">Edit XMP&hellip;</button>
-              <button type="button" class="btn btn-secondary btn-xs" id="btn-lib-insp-pane-autotag">AI Tag&hellip;</button>
-              <button type="button" class="btn btn-secondary btn-xs" id="btn-lib-insp-pane-caption">AI Caption&hellip;</button>
+        return `
+          <div class="xmp-conflict-item">
+            <div class="xmp-conflict-item-head">
+              <div class="xmp-conflict-file-meta">
+                <strong class="xmp-conflict-filename" title="${escHtml(filePath)}">${escHtml(fileName)}</strong>
+                <span class="xmp-conflict-sidecar" title="${escHtml(String(c?.sidecar_path || ""))}">${escHtml(sidecarName)}</span>
+              </div>
+              <div class="xmp-conflict-item-actions">
+                <button type="button" class="btn btn-secondary btn-xs" data-xmp-resolve-path="${escHtml(filePath)}" data-xmp-resolve-dir="keep_glassbox" ${this._xmpConflictBusy ? "disabled" : ""}>Keep GlassBox</button>
+                <button type="button" class="btn btn-ghost btn-xs" data-xmp-resolve-path="${escHtml(filePath)}" data-xmp-resolve-dir="reload_xmp" ${this._xmpConflictBusy ? "disabled" : ""}>Reload XMP</button>
+              </div>
             </div>
-          </div>
-
-          <div class="lib-insp-pane ${inspTab === "ai" ? "" : "hidden"}" data-lib-insp-pane="ai" role="tabpanel">
-            <table class="meta-table lib-insp-meta-table">
+            <table class="xmp-conflict-table">
               <thead>
                 <tr>
-                  <th>AI / OCR</th>
-                  <th>RESULT</th>
+                  <th>Field</th>
+                  <th>GlassBox DB</th>
+                  <th>External .xmp</th>
                 </tr>
               </thead>
               <tbody>
-                <tr><td>People</td><td>${peopleHtml || "—"}</td></tr>
-                <tr><td>Face AI</td><td>${faceFlags.length ? escHtml(faceFlags.join(" · ")) : "—"}</td></tr>
-                ${clutterStr ? `<tr><td>Clutter</td><td>${escHtml(clutterStr)}</td></tr>` : ""}
-                <tr>
-                  <td>OCR Text</td>
-                  <td>
-                    ${
-                      ocrText
-                        ? `<div class="lib-insp-ocr-box">
-                            <div class="lib-insp-ocr-text">${escHtml(ocrText.length > 360 ? `${ocrText.slice(0, 360)}…` : ocrText)}</div>
-                            <button type="button" class="btn btn-ghost btn-xs" id="btn-lib-insp-copy-ocr">Copy OCR</button>
-                          </div>`
-                        : "—"
-                    }
-                  </td>
-                </tr>
+                ${rowsHtml}
               </tbody>
             </table>
-            <div class="lib-insp-pane-actions">
-              <button type="button" class="btn btn-secondary btn-xs" id="btn-lib-insp-pane-ocr">Run OCR</button>
-              <button type="button" class="btn btn-secondary btn-xs" id="btn-lib-insp-pane-faces">Assign Faces</button>
-            </div>
           </div>
-        </div>
+        `;
+      })
+      .join("");
+  }
 
-        <div class="lib-insp-footer">
-          <div class="lib-insp-path" title="${escHtml(path)}">${escHtml(path)}</div>
-          <div class="lib-insp-footer-actions">
-            <button type="button" class="btn btn-secondary btn-xs" id="btn-lib-insp-open">Open File</button>
-            <button type="button" class="btn btn-secondary btn-xs" id="btn-lib-insp-copy-path">Copy Path</button>
-            <button type="button" class="btn btn-secondary btn-xs" id="btn-lib-insp-survey">Survey</button>
-          </div>
-        </div>
-      </div>
-    `;
-
-    // Bind header & toolbar actions (strictly CSP-compliant, zero inline handlers)
-    panel.querySelector("#btn-lib-insp-popout")?.addEventListener("click", () => this.openInspectorPopout());
-    panel.querySelector("#btn-lib-insp-close")?.addEventListener("click", () => this.toggleInspector(false));
-    panel.querySelector("#btn-lib-insp-enlarge")?.addEventListener("click", () => {
-      if (isVideo) this.onOpenVideo?.(item);
-      else this.onOpenSinglePreview?.(path);
-    });
-    panel.querySelector("#btn-lib-insp-edited")?.addEventListener("click", () => {
-      this.onToggleEditedPreview?.(!this.editedPreviewEnabled);
-    });
-    const rawHoldBtn = panel.querySelector("#btn-lib-insp-raw-hold");
-    if (rawHoldBtn) {
-      rawHoldBtn.addEventListener("pointerdown", (e) => {
-        e.preventDefault();
-        this.setInspectorRawPreviewHeld(true);
-      });
-      ["pointerup", "pointerleave", "pointercancel"].forEach((evName) => {
-        rawHoldBtn.addEventListener(evName, () => {
-          if (this._rawPreviewHeld) this.setInspectorRawPreviewHeld(false);
-        });
-      });
-    }
-    panel.querySelector("#lib-insp-stage")?.addEventListener("click", (e) => {
-      if (e.target.closest("#btn-lib-insp-play-video")) return;
-      if (isVideo) this.onOpenVideo?.(item);
-      else this.onOpenSinglePreview?.(path);
-    });
-    panel.querySelector("#btn-lib-insp-hist")?.addEventListener("click", () => {
-      this.inspectorShowHistogram = !this.inspectorShowHistogram;
-      try {
-        localStorage.setItem("dupfinder_lib_insp_hist", this.inspectorShowHistogram ? "1" : "0");
-      } catch {
-        // ignore
-      }
-      const btn = panel.querySelector("#btn-lib-insp-hist");
-      const card = panel.querySelector("#lib-insp-hist-card");
-      btn?.classList.toggle("active", this.inspectorShowHistogram);
-      btn?.setAttribute("aria-pressed", String(this.inspectorShowHistogram));
-      card?.classList.toggle("hidden", !this.inspectorShowHistogram);
-      if (this.inspectorShowHistogram) {
-        const img = panel.querySelector("#lib-insp-img");
-        const canvas = panel.querySelector("#lib-insp-hist-canvas");
-        const badge = panel.querySelector("#lib-insp-hist-badge");
-        if (img && img.complete && img.naturalWidth > 0) {
-          renderProHistogram(img, canvas, badge);
-        }
-      }
-    });
-    panel.querySelector("#btn-lib-insp-peaking")?.addEventListener("click", () => {
-      this.inspectorShowPeaking = !this.inspectorShowPeaking;
-      const btn = panel.querySelector("#btn-lib-insp-peaking");
-      const pCanvas = panel.querySelector("#lib-insp-peaking-canvas");
-      btn?.classList.toggle("active", this.inspectorShowPeaking);
-      btn?.setAttribute("aria-pressed", String(this.inspectorShowPeaking));
-      pCanvas?.classList.toggle("hidden", !this.inspectorShowPeaking);
-      if (this.inspectorShowPeaking) {
-        const img = panel.querySelector("#lib-insp-img");
-        if (img && img.complete && img.naturalWidth > 0) {
-          this._drawInspectorPeaking(img, pCanvas);
-        }
-      }
-    });
-    panel.querySelector("#btn-lib-insp-ocr")?.addEventListener("click", () => this.onRunOcr?.(path));
-    panel.querySelector("#btn-lib-insp-xmp")?.addEventListener("click", () => this.onEditXmp?.(path));
-    panel.querySelector("#btn-lib-insp-autotag")?.addEventListener("click", () => this.onAutoTag?.(path));
-    panel.querySelector("#btn-lib-insp-caption")?.addEventListener("click", () => this.onVlmCaption?.(path));
-    panel.querySelector("#btn-lib-insp-faces")?.addEventListener("click", () => this.onIdentifyFaces?.(path));
-    panel.querySelector("#btn-lib-insp-pane-xmp")?.addEventListener("click", () => this.onEditXmp?.(path));
-    panel.querySelector("#btn-lib-insp-pane-autotag")?.addEventListener("click", () => this.onAutoTag?.(path));
-    panel.querySelector("#btn-lib-insp-pane-caption")?.addEventListener("click", () => this.onVlmCaption?.(path));
-    panel.querySelector("#btn-lib-insp-pane-ocr")?.addEventListener("click", () => this.onRunOcr?.(path));
-    panel.querySelector("#btn-lib-insp-pane-faces")?.addEventListener("click", () => this.onIdentifyFaces?.(path));
-    panel.querySelectorAll("[data-lib-insp-tab]").forEach((tabBtn) => {
-      tabBtn.addEventListener("click", () => {
-        const nextTab = tabBtn.dataset.libInspTab;
-        if (!["info", "tags", "ai"].includes(nextTab)) return;
-        this.inspectorTab = nextTab;
-        try {
-          localStorage.setItem("dupfinder_lib_insp_tab", nextTab);
-        } catch {
-          // ignore
-        }
-        panel.querySelectorAll("[data-lib-insp-tab]").forEach((b) => {
-          const active = b.dataset.libInspTab === nextTab;
-          b.classList.toggle("active", active);
-          b.setAttribute("aria-selected", String(active));
-        });
-        panel.querySelectorAll("[data-lib-insp-pane]").forEach((pEl) => {
-          pEl.classList.toggle("hidden", pEl.dataset.libInspPane !== nextTab);
-        });
-      });
-    });
-    panel.querySelector("#btn-lib-insp-open")?.addEventListener("click", () => this.onOpenFile?.(path));
-    panel.querySelector("#btn-lib-insp-copy-path")?.addEventListener("click", () => this.onCopyPath?.(path));
-    panel.querySelector("#btn-lib-insp-play-video")?.addEventListener("click", () => this.onOpenVideo?.(item));
-    panel.querySelector("#btn-lib-insp-survey")?.addEventListener("click", () => {
-      const allImgs = this.items
-        .filter((it) => it?.path && String(it.media_type || "image").toLowerCase() !== "video")
+  async openXmpConflictsModal() {
+    if (this._xmpConflictBusy) return;
+    let paths = [...this.selectedPaths];
+    if (!paths.length) {
+      paths = this.items
+        .filter((it) => it?.path && !it.is_offline)
+        .slice(0, 250)
         .map((it) => it.path);
-      const curIdx = allImgs.indexOf(path);
-      const startIdx = curIdx >= 0 ? curIdx : 0;
-      let paths = allImgs.slice(startIdx, startIdx + 180);
-      if (!paths.includes(path)) paths = [path, ...paths].slice(0, 180);
-      this.onOpenSurvey?.(paths, `Library Survey (${paths.length} photos)`);
-    });
-    panel.querySelector("#btn-lib-insp-copy-ocr")?.addEventListener("click", () => {
-      this.onCopyPath?.(ocrText);
-      this.showToast("Copied OCR text to clipboard.", "success");
-    });
-
-    // Clickable People & Tag chips inside Inspector filter the Library directly
-    panel.querySelectorAll("[data-lib-insp-person]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const personVal = btn.dataset.libInspPerson || "";
-        if (!personVal) return;
-        this.filters.person = this.filters.person === personVal ? null : personVal;
-        this.filters.offset = 0;
-        this.renderFacets();
-        this.queryItems();
-      });
-    });
-    panel.querySelectorAll("[data-lib-insp-tag]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const tagVal = btn.dataset.libInspTag || "";
-        if (!tagVal) return;
-        this.filters.tag = this.filters.tag === tagVal ? null : tagVal;
-        this.filters.offset = 0;
-        this.renderFacets();
-        this.queryItems();
-      });
-    });
-
-    // Wire image load -> RGB Histogram + Focus Peaking
-    const imgEl = panel.querySelector("#lib-insp-img");
-    const fallbackEl = panel.querySelector("#lib-insp-fallback");
-    const histCanvas = panel.querySelector("#lib-insp-hist-canvas");
-    const histBadge = panel.querySelector("#lib-insp-hist-badge");
-    const peakingCanvas = panel.querySelector("#lib-insp-peaking-canvas");
-
-    if (imgEl) {
-      const onLoaded = () => {
-        if (this._inspectorRenderToken !== token) return;
-        if (this.inspectorShowHistogram && histCanvas) {
-          renderProHistogram(imgEl, histCanvas, histBadge);
-        }
-        if (this.inspectorShowPeaking && peakingCanvas) {
-          this._drawInspectorPeaking(imgEl, peakingCanvas);
-        }
-      };
-      imgEl.addEventListener("load", onLoaded);
-      imgEl.addEventListener("error", () => {
-        imgEl.style.display = "none";
-        fallbackEl?.classList.remove("hidden");
-        if (histBadge) histBadge.textContent = "Unavailable";
-      });
-      if (imgEl.complete && imgEl.naturalWidth > 0) {
-        onLoaded();
-      }
+    }
+    if (!paths.length) {
+      this.showToast("No online Library photos available to check for XMP conflicts.", "info");
+      return;
     }
 
-    // Enrich EXIF live (shutter speed, exact software, lens, DateTimeOriginal) when online
-    if (!item.is_offline && !isVideo) {
-      this._loadInspectorExif(path, token);
+    this._xmpConflictBusy = true;
+    this._xmpConflicts = [];
+    this._xmpConflictPrevFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    this._updateToolbarButtons();
+    if (this.el.xmpConflictModal) {
+      this.el.xmpConflictModal.classList.remove("hidden");
+      this.el.btnXmpConflictClose?.focus?.();
     }
-  }
+    if (this.el.xmpConflictSummary) {
+      this.el.xmpConflictSummary.textContent = `Checking ${paths.length.toLocaleString()}…`;
+    }
+    if (this.el.xmpConflictList) {
+      this.el.xmpConflictList.innerHTML = `<div class="xmp-conflict-empty">Comparing GlassBox DB against external <code>.xmp</code> sidecars&hellip;</div>`;
+    }
+    if (this.el.btnXmpConflictKeepGb) this.el.btnXmpConflictKeepGb.disabled = true;
+    if (this.el.btnXmpConflictReloadDt) this.el.btnXmpConflictReloadDt.disabled = true;
 
-  _drawInspectorPeaking(img, canvas) {
-    if (!img || !img.naturalWidth || !img.naturalHeight || !canvas) return;
-    const maxDim = 540;
-    const scale = Math.min(1, maxDim / Math.max(img.naturalWidth, img.naturalHeight));
-    const w = Math.max(3, Math.round(img.naturalWidth * scale));
-    const h = Math.max(3, Math.round(img.naturalHeight * scale));
-    const off = document.createElement("canvas");
-    off.width = w;
-    off.height = h;
-    const offCtx = off.getContext("2d", { willReadFrequently: true });
-    if (!offCtx) return;
-    let data;
     try {
-      offCtx.drawImage(img, 0, 0, w, h);
-      data = offCtx.getImageData(0, 0, w, h).data;
-    } catch {
-      return;
-    }
-    const gray = new Uint8Array(w * h);
-    for (let i = 0, p = 0; i < data.length; i += 4, p++) {
-      gray[p] = (data[i] * 77 + data[i + 1] * 150 + data[i + 2] * 29) >> 8;
-    }
-    canvas.width = w;
-    canvas.height = h;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-    const outImg = ctx.createImageData(w, h);
-    const out = outImg.data;
-    const threshold = 115;
-    for (let y = 1; y < h - 1; y++) {
-      const rowPrev = (y - 1) * w;
-      const rowCurr = y * w;
-      const rowNext = (y + 1) * w;
-      for (let x = 1; x < w - 1; x++) {
-        const gx =
-          -gray[rowPrev + x - 1] +
-          gray[rowPrev + x + 1] -
-          2 * gray[rowCurr + x - 1] +
-          2 * gray[rowCurr + x + 1] -
-          gray[rowNext + x - 1] +
-          gray[rowNext + x + 1];
-        const gy =
-          -gray[rowPrev + x - 1] -
-          2 * gray[rowPrev + x] -
-          gray[rowPrev + x + 1] +
-          gray[rowNext + x - 1] +
-          2 * gray[rowNext + x] +
-          gray[rowNext + x + 1];
-        const mag = Math.abs(gx) + Math.abs(gy);
-        if (mag > threshold) {
-          const idx = (rowCurr + x) * 4;
-          out[idx] = 34;
-          out[idx + 1] = 197;
-          out[idx + 2] = 94;
-          out[idx + 3] = Math.min(245, 130 + ((mag - threshold) >> 1));
-        }
-      }
-    }
-    ctx.putImageData(outImg, 0, 0);
-  }
-
-  invalidateExifCache(paths = null) {
-    if (!paths) {
-      this._exifCache.clear();
-      return;
-    }
-    for (const p of Array.isArray(paths) ? paths : [paths]) {
-      if (p) this._exifCache.delete(p);
+      const res = await this.apiFetch("/api/xmp/conflicts", {
+        method: "POST",
+        body: { paths },
+      });
+      this._xmpConflicts = Array.isArray(res?.conflicts) ? res.conflicts : [];
+      const checked = Number(res?.checked ?? paths.length);
+      this._xmpConflictBusy = false;
+      this._renderXmpConflicts(checked);
+    } catch (err) {
+      this._xmpConflictBusy = false;
+      this.closeXmpConflictsModal();
+      this.showToast(`XMP conflict check failed: ${err.message}`, "error");
+    } finally {
+      this._xmpConflictBusy = false;
+      this._updateToolbarButtons();
     }
   }
 
-  async _loadInspectorExif(path, token) {
-    let exif = this._exifCache.get(path);
-    if (!exif) {
-      try {
-        exif = await this.apiFetch(`/api/exif?path=${encodeURIComponent(path)}`);
-        if (this._exifCache.size > 200) {
-          const firstKey = this._exifCache.keys().next().value;
-          if (firstKey) this._exifCache.delete(firstKey);
-        }
-        this._exifCache.set(path, exif);
-      } catch {
-        return;
-      }
-    }
-    if (this._inspectorRenderToken !== token || !this.el.inspectorPanel || !exif) return;
+  async resolveXmpConflicts(direction, targetPaths = null) {
+    if (this._xmpConflictBusy) return;
+    if (direction !== "keep_glassbox" && direction !== "reload_xmp") return;
+    const paths =
+      Array.isArray(targetPaths) && targetPaths.length > 0
+        ? targetPaths
+        : this._xmpConflicts.map((c) => String(c?.path || "")).filter(Boolean);
+    if (!paths.length) return;
 
-    const panel = this.el.inspectorPanel;
+    this._xmpConflictBusy = true;
+    if (this.el.btnXmpConflictKeepGb) this.el.btnXmpConflictKeepGb.disabled = true;
+    if (this.el.btnXmpConflictReloadDt) this.el.btnXmpConflictReloadDt.disabled = true;
+    this._updateToolbarButtons();
 
-    // Live-hydrate XMP tags from disk (merging with any Library-mirrored tags so pending catalog-bridge tags stay visible)
-    if (Array.isArray(exif.xmp_tags) && exif.xmp_tags.length > 0) {
-      const liveItem = this.items.find((it) => it && it.path === path);
-      const mergedRaw = [];
-      const seenRaw = new Set();
-      for (const t of [...(Array.isArray(liveItem?.xmp_tags) ? liveItem.xmp_tags : []), ...exif.xmp_tags]) {
-        const s = String(t || "").trim();
-        if (s && !seenRaw.has(s.toLowerCase())) {
-          seenRaw.add(s.toLowerCase());
-          mergedRaw.push(s);
-        }
-      }
-      if (liveItem) liveItem.xmp_tags = mergedRaw;
-      const cleanLive = mergedRaw.filter((t) => !isNoiseTag(t));
-      const seen = new Set();
-      const chips = [];
-      for (const raw of cleanLive) {
-        const leaf = formatLeafTag(raw);
-        const lk = leaf.toLowerCase();
-        if (!leaf || seen.has(lk)) continue;
-        seen.add(lk);
-        chips.push(
-          `<button type="button" class="inspector-xmp-tag-chip" data-lib-insp-tag="${escHtml(raw)}" title="Filter Library by ${escHtml(raw)}">#${escHtml(leaf)}</button>`
-        );
-        if (chips.length >= 16) break;
-      }
-      const tagsRow = panel.querySelector("#lib-insp-xmp-tags-row");
-      const tagsCell = panel.querySelector("#lib-insp-xmp-tags-cell");
-      if (tagsRow && tagsCell && chips.length > 0) {
-        tagsCell.innerHTML = `<div class="inspector-people-chips">${chips.join("")}</div>`;
-        tagsCell.querySelectorAll("[data-lib-insp-tag]").forEach((btn) => {
-          btn.addEventListener("click", () => {
-            const tagVal = btn.dataset.libInspTag || "";
-            if (!tagVal) return;
-            this.filters.tag = this.filters.tag === tagVal ? null : tagVal;
-            this.filters.offset = 0;
-            this.renderFacets();
-            this.queryItems();
-          });
-        });
-        tagsRow.classList.remove("hidden");
-      }
-    }
+    try {
+      const res = await this.apiFetch("/api/xmp/conflicts/resolve", {
+        method: "POST",
+        body: { paths, direction },
+      });
+      const resolved = Number(res?.resolved ?? paths.length);
+      const errList = Array.isArray(res?.errors) ? res.errors : [];
+      const resolvedSet = new Set(paths);
+      this._xmpConflicts = this._xmpConflicts.filter((c) => !resolvedSet.has(String(c?.path || "")));
 
-    // Live-hydrate XMP Title, Description, Rating & Label from disk (.xmp sidecar)
-    const liveItemMeta = this.items.find((it) => it && it.path === path);
-    if (liveItemMeta) {
-      if (exif.lr_edited !== undefined) liveItemMeta.lr_edited = Boolean(exif.lr_edited);
-      if (exif.xmp_edited !== undefined) liveItemMeta.xmp_edited = Boolean(exif.xmp_edited);
-      if (exif.edit_source !== undefined) liveItemMeta.edit_source = String(exif.edit_source || "");
-      if (exif.lr_pick !== undefined) liveItemMeta.lr_pick = exif.lr_pick;
-      if (exif.catalog_provider !== undefined) liveItemMeta.catalog_provider = exif.catalog_provider;
-    }
-    const devCell = panel.querySelector("#lib-insp-develop");
-    if (devCell) {
-      const devMeta = formatInspectorDevelop(liveItemMeta || { path }, exif);
-      devCell.textContent = devMeta.text;
-      devCell.title = devMeta.title;
-    }
-    const liveTitle = String(exif.xmp_title || "").trim();
-    const liveDesc = String(exif.xmp_description || "").trim();
-    if (liveTitle) {
-      if (liveItemMeta) liveItemMeta.xmp_title = liveTitle;
-      const tRow = panel.querySelector("#lib-insp-xmp-title-row");
-      const tCell = panel.querySelector("#lib-insp-xmp-title-cell");
-      if (tRow && tCell) {
-        tCell.textContent = liveTitle;
-        tRow.classList.remove("hidden");
-      }
-    }
-    if (liveDesc) {
-      if (liveItemMeta) liveItemMeta.xmp_description = liveDesc;
-      const dRow = panel.querySelector("#lib-insp-xmp-desc-row");
-      const dCell = panel.querySelector("#lib-insp-xmp-desc-cell");
-      if (dRow && dCell) {
-        dCell.textContent = liveDesc;
-        dRow.classList.remove("hidden");
-      }
-    }
-    if (
-      (typeof exif.xmp_rating === "number" && exif.xmp_rating !== 0) ||
-      (typeof exif.xmp_label === "string" && exif.xmp_label.trim())
-    ) {
-      const rVal = typeof exif.xmp_rating === "number" ? exif.xmp_rating : Number(liveItemMeta?.xmp_rating || 0);
-      const lVal = String(exif.xmp_label || liveItemMeta?.xmp_label || "").trim();
-      if (liveItemMeta) {
-        if (typeof exif.xmp_rating === "number") liveItemMeta.xmp_rating = exif.xmp_rating;
-        if (exif.xmp_label) liveItemMeta.xmp_label = lVal;
-      }
-      const rCell = panel.querySelector("#lib-insp-rating-cell");
-      if (rCell) {
-        let rHtml = "—";
-        if (Number.isFinite(rVal) && rVal !== 0) {
-          rHtml =
-            rVal < 0
-              ? `<span class="lib-insp-reject">Rejected</span>`
-              : `<span class="lib-insp-stars">${"★".repeat(Math.min(5, Math.round(rVal)))}</span>`;
-        }
-        const lLow = lVal.toLowerCase();
-        const lHtml = ["red", "yellow", "green", "blue", "purple"].includes(lLow)
-          ? `<span class="lib-insp-label-pill"><span class="lib-color-dot is-${lLow}"></span>${escHtml(lVal)}</span>`
-          : "";
-        rCell.innerHTML = `${rHtml} ${lHtml}`;
-      }
-    }
+      const actionLabel =
+        direction === "keep_glassbox" ? "Overwrote external .xmp with GlassBox DB" : "Reloaded GlassBox DB from external .xmp";
+      const errSuffix = errList.length ? ` (${errList.length} error${errList.length === 1 ? "" : "s"})` : "";
+      this.showToast(
+        `${actionLabel} for ${resolved.toLocaleString()} photo${resolved === 1 ? "" : "s"}${errSuffix}.`,
+        errList.length ? "info" : "success"
+      );
 
-    if (!exif.has_exif) return;
-
-    const camEl = panel.querySelector("#lib-insp-exif-camera");
-    const lensEl = panel.querySelector("#lib-insp-exif-lens");
-    const takenEl = panel.querySelector("#lib-insp-exif-taken");
-    const shotEl = panel.querySelector("#lib-insp-exif-shot");
-    const swRow = panel.querySelector("#lib-insp-exif-software-row");
-    const swEl = panel.querySelector("#lib-insp-exif-software");
-
-    if (camEl && exif.camera) camEl.textContent = String(exif.camera);
-    if (lensEl && exif.lens) lensEl.textContent = String(exif.lens);
-    if (takenEl && exif.date_taken) takenEl.textContent = String(exif.date_taken);
-    if (shotEl) {
-      const parts = [];
-      if (exif.exposure) parts.push(String(exif.exposure));
-      if (exif.fnumber) parts.push(String(exif.fnumber));
-      if (exif.iso) parts.push(`ISO ${exif.iso}`);
-      if (exif.focal_length) parts.push(String(exif.focal_length));
-      if (parts.length) shotEl.textContent = parts.join(" · ");
-    }
-    if (swRow && swEl && exif.software) {
-      swEl.textContent = String(exif.software);
-      swRow.classList.remove("hidden");
+      this._xmpConflictBusy = false;
+      if (this._xmpConflicts.length === 0) {
+        this.closeXmpConflictsModal();
+      } else {
+        this._renderXmpConflicts(0);
+      }
+      await Promise.all([this.queryItems(), this.loadFacets()]);
+    } catch (err) {
+      this._xmpConflictBusy = false;
+      this._renderXmpConflicts(0);
+      this.showToast(`XMP conflict resolution failed: ${err.message}`, "error");
+    } finally {
+      this._xmpConflictBusy = false;
+      this._updateToolbarButtons();
     }
   }
+
 }
+
+applyLibraryStacksMethods(LibraryView, { escHtml, getBasename });
+applyLibraryInspectorMethods(LibraryView, {
+  formatLeafTag,
+  isNoiseTag,
+  escHtml,
+  getBasename,
+  formatInspectorDevelop,
+});

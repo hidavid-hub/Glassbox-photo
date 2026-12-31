@@ -114,6 +114,14 @@ jobs:
           tests/test_v91422_ui_rollback_and_doubleclick_guard.py
           tests/test_v91423_mobile_couch_culling_stability.py
           tests/test_v91424_packaging_and_manifest_guard.py
+          tests/test_v9150_sony_af_and_darktable.py
+          tests/test_v9151_af_stability_and_perf.py
+          tests/test_v9152_canon_af_points.py
+          tests/test_v9153_nikon_af_points.py
+          tests/test_v9154_fujifilm_af_points.py
+          tests/test_v9155_olympus_panasonic_af_points.py
+          tests/test_v9156_pentax_leica_and_multicam_audit.py
+          tests/test_v9157_geo_assign_xmp.py
           tests/test_v9131_perf_engine.py
           tests/test_v9132_cache_and_ui_perf.py
           tests/test_v9133_catalog_bridge_pro.py
