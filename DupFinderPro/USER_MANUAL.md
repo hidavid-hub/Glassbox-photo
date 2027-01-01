@@ -748,12 +748,16 @@ You can connect GlassBox Photo and darktable in under 60 seconds using the built
 
 #### GPX Track-Log Auto-Geotagging & Multi-Day Merging (`Pin on Map | GPX Track Log`) *(New in v9.16.x)*
 
+![GPX Track-Log Auto-Geotagging & Multi-Day Route Map](manual_images/37_gpx_track_log_geotagging.png)
+
 - Switch to the **`GPX Track Log`** tab inside the GPS Assignment Modal to load or drag-and-drop **one or multiple `.gpx` track files** (Garmin, Komoot, Strava, OsmAnd, GPX 1.0/1.1 — merged chronologically for multi-day trips).
 - GlassBox matches your photos' EXIF capture timestamps via O(log N) linear interpolation, renders the track polyline and matched photo dots live on the map, and offers **Timezone Offset (`±14h`)**, **Camera Clock Drift (seconds)**, and **Max Gap** controls.
 - Clicking **`Apply GPX to XMP`** writes standard `exif:GPSLatitude`, `exif:GPSLongitude`, and interpolated elevation (`exif:GPSAltitude` / `exif:GPSAltitudeRef`) atomically into `.xmp` sidecars (including `RAW+JPG` companions), while preserving existing embedded camera/smartphone EXIF GPS (`🔒`).
 - **1-Click Undo / Redo (`Ctrl+Z` / `Ctrl+Y`):** Every GPX batch run is wrapped in `WriteXmpGpsBatchCommand`, allowing instant byte-exact `.xmp` and `library.db` rollback.
 
 #### Smart HDR, Focus-Stack & Panorama Set Detection & Protection *(New in v9.17.x)*
+
+![Smart HDR, Focus-Stack & Panorama Stack Protection in Library Mode](manual_images/38_hdr_focus_pano_stacks.png)
 
 - In **Library Stacks** (`Stack Similar`), GlassBox automatically analyzes EXIF exposure values, `SubjectDistance`, and panning cadence to recognize **HDR / AEB** brackets (`≥ 0.65 EV` span), **Focus-Stack** sweeps, and **Panorama** sequences.
 - Detected sets display high-contrast **`HDR`**, **`Focus Stack`**, or **`Pano`** badges and are **automatically protected** against **`★ Auto-Cull Stacks`** and **`★ Pick Best (Reject Rest)`** so frames needed for merging are never accidentally rejected.
@@ -763,6 +767,12 @@ You can connect GlassBox Photo and darktable in under 60 seconds using the built
 
 - Open **Edit XMP Metadata** on any photo or multi-selection to save reusable Copyright & IPTC presets (`dc:creator`, `dc:rights`, `xmpRights:UsageTerms`, default location, and base tags) stored in `~/.GlassBoxPhoto/xmp_templates.json`.
 - Templates merge **non-destructively** into `.xmp` sidecars (preserving `darktable:history`, `crs:*`, ratings, labels, and GPS) with full **`Ctrl+Z` / `Ctrl+Y`** Undo/Redo (`WriteXmpTemplateBatchCommand`), and can also be applied automatically during **`💾 Import Card…`** while keeping your SD card 100% read-only.
+
+#### Live Highlight/Shadow Clipping „Blinkies“, Composition Guides & Focus Peaking 2.0 *(New in v9.19.x)*
+
+![Fullscreen Photo Review Loupe with Clipping Blinkies, 3x3 Rule-of-Thirds Grid & RGB Histogram](manual_images/39_loupe_blinkies_grid_overlays.png)
+
+- In **Photo Review Loupe**, **Compare A/B**, and **Library Inspector**, toggle **`Blinkies`** (**`Shift+H`**) to highlight blown highlights in red (`RGB ≥ 253`) and crushed shadows in blue (`RGB ≤ 2`), press **`G`** to cycle vector **Composition Guides** (`3×3` Rule of Thirds → `φ` Golden Ratio → `+` Center Crosshair), or press **`Shift+P`** for **Focus Peaking 2.0** (`Shift+Click` `Peaking` cycles Green / Red / Yellow / Cyan).
 
 ---
 
