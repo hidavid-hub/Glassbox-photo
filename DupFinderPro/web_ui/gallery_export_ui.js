@@ -437,11 +437,12 @@ export function createGalleryExportController(options = {}) {
                 <div style="flex:1;min-width:200px;display:flex;flex-direction:column;gap:6px;">
                   <div class="gallery-export-result-title">${escapeHtml(pTitle)} (${targetPaths.length} photos)</div>
                   <div style="font-size:11.5px;color:var(--text-secondary);word-break:break-all;">${escapeHtml(lanUrl)}</div>
+                  <div style="font-size:11px;color:var(--text-muted);line-height:1.35;">${escapeHtml(t("proofing.liveHint", "Live while GlassBox Photo is open — restarting the app generates a fresh LAN port & QR code."))}</div>
                   <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;">
                     <button type="button" class="btn btn-primary btn-xs" id="btn-proofing-modal-open">Open</button>
-                    <button type="button" class="btn btn-secondary btn-xs" id="btn-proofing-modal-copy">Copy LAN URL</button>
-                    <button type="button" class="btn btn-secondary btn-xs" id="btn-proofing-modal-votes">Refresh Votes</button>
-                    <button type="button" class="btn btn-secondary btn-xs" id="btn-proofing-modal-sync">Sync Votes &rarr; .xmp</button>
+                    <button type="button" class="btn btn-secondary btn-xs" id="btn-proofing-modal-copy">${escapeHtml(t("proofing.copyLanUrl", "Copy LAN URL"))}</button>
+                    <button type="button" class="btn btn-secondary btn-xs" id="btn-proofing-modal-votes">${escapeHtml(t("proofing.refreshVotes", "Refresh Votes"))}</button>
+                    <button type="button" class="btn btn-secondary btn-xs" id="btn-proofing-modal-sync">${escapeHtml(t("proofing.syncAccepted", "Sync Accepted → .xmp"))}</button>
                   </div>
                 </div>
               </div>
@@ -458,15 +459,16 @@ export function createGalleryExportController(options = {}) {
 
           const updateSyncButtonLabel = () => {
             if (!btnSyncXmp) return;
+            const baseLabel = t("proofing.syncAccepted", "Sync Accepted → .xmp");
             if (!lastVotedItems.length) {
-              btnSyncXmp.textContent = "Sync Votes → .xmp";
+              btnSyncXmp.textContent = baseLabel;
               btnSyncXmp.disabled = false;
               return;
             }
             const acceptedCount = lastVotedItems.filter(
               (it) => voteDecisions.get(String(it.photo_id || "")) !== "reject"
             ).length;
-            btnSyncXmp.textContent = `Sync Accepted → .xmp (${acceptedCount})`;
+            btnSyncXmp.textContent = `${baseLabel} (${acceptedCount})`;
             btnSyncXmp.disabled = acceptedCount === 0;
           };
 
@@ -474,7 +476,7 @@ export function createGalleryExportController(options = {}) {
             if (!votesBox) return;
             const voted = lastVotedItems;
             if (!voted.length) {
-              votesBox.innerHTML = `<div class="proofing-votes-empty">No votes received yet — once someone taps ♥, ★, or adds a note on their phone, click <strong>Refresh Votes</strong>.</div>`;
+              votesBox.innerHTML = `<div class="proofing-votes-empty">No votes received yet — once someone taps ♥, ★, or adds a note on their phone, click <strong>${escapeHtml(t("proofing.refreshVotes", "Refresh Votes"))}</strong>.</div>`;
               votesBox.style.display = "block";
               updateSyncButtonLabel();
               return;
@@ -492,7 +494,7 @@ export function createGalleryExportController(options = {}) {
                   <img src="/api/thumbnail?path=${encodeURIComponent(previewItem.path || "")}&size=512" alt="${escapeHtml(previewItem.filename || "")}" />
                   <div class="proofing-vote-preview-meta">
                     <strong>${escapeHtml(previewItem.filename || previewItem.photo_id)}</strong>
-                    <button type="button" class="btn btn-secondary btn-xs" data-vote-action="close-preview">Close Preview</button>
+                    <button type="button" class="btn btn-secondary btn-xs" data-vote-action="close-preview">${escapeHtml(t("proofing.closePreview", "Close Preview"))}</button>
                   </div>
                 </div>`
               : "";
@@ -530,8 +532,8 @@ export function createGalleryExportController(options = {}) {
                     ${note}
                   </div>
                   <div class="proofing-vote-actions" role="group" aria-label="Accept or reject vote">
-                    <button type="button" class="proofing-vote-dec-btn accept${!isRejected ? " active" : ""}" data-vote-action="accept" data-photo-id="${escapeHtml(pid)}" title="Include this vote in .xmp sync">&#10003; Accept</button>
-                    <button type="button" class="proofing-vote-dec-btn reject${isRejected ? " active" : ""}" data-vote-action="reject" data-photo-id="${escapeHtml(pid)}" title="Exclude this vote from .xmp sync">&#10005; Reject</button>
+                    <button type="button" class="proofing-vote-dec-btn accept${!isRejected ? " active" : ""}" data-vote-action="accept" data-photo-id="${escapeHtml(pid)}" title="Include this vote in .xmp sync">${escapeHtml(t("proofing.accept", "✓ Accept"))}</button>
+                    <button type="button" class="proofing-vote-dec-btn reject${isRejected ? " active" : ""}" data-vote-action="reject" data-photo-id="${escapeHtml(pid)}" title="Exclude this vote from .xmp sync">${escapeHtml(t("proofing.reject", "✕ Reject"))}</button>
                   </div>
                 </div>`;
               })
@@ -541,8 +543,8 @@ export function createGalleryExportController(options = {}) {
               <div class="proofing-votes-header">
                 <div class="proofing-votes-summary">${favCnt} &hearts; Favorites &middot; ${ratedCnt} &#9733; Rated &middot; ${noteCnt} Notes &middot; <span class="proofing-votes-accepted-pill">${acceptedCnt}/${voted.length} accepted</span></div>
                 <div class="proofing-votes-bulk">
-                  <button type="button" class="btn btn-secondary btn-xs" data-vote-action="accept-all">Accept All</button>
-                  <button type="button" class="btn btn-secondary btn-xs" data-vote-action="reject-all">Reject All</button>
+                  <button type="button" class="btn btn-secondary btn-xs" data-vote-action="accept-all">${escapeHtml(t("proofing.acceptAll", "Accept All"))}</button>
+                  <button type="button" class="btn btn-secondary btn-xs" data-vote-action="reject-all">${escapeHtml(t("proofing.rejectAll", "Reject All"))}</button>
                 </div>
               </div>
               ${previewHtml}

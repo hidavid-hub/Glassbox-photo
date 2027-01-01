@@ -3,6 +3,8 @@
  * Zero-Build Vanilla ES Module — Zero external URLs, strict CSP compliant (zero inline event handlers).
  */
 
+import { t } from "./utils.js";
+
 function escHtml(str) {
   return String(str ?? "")
     .replace(/&/g, "&amp;")
@@ -705,6 +707,12 @@ export class WorldMapView {
     }
   }
 
+  closeStoryPreview() {
+    if (!this.storyPreview) return;
+    this.storyPreview = null;
+    this.render();
+  }
+
   _buildStoryPreviewModalHtml() {
     const pv = this.storyPreview;
     if (!pv) return "";
@@ -818,7 +826,7 @@ export class WorldMapView {
                   <div class="map-trip-day-btn ${isDayActive ? "is-active" : ""}" data-trip-day="${ch.day_number}" role="button" tabindex="0" title="Zoom map to this day's stops">
                     <div class="map-trip-day-title" style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
                       <span>${escHtml(ch.title)}</span>
-                      <button type="button" class="btn btn-secondary btn-xs" data-trip-day-grid="${ch.day_number}" title="Open this day's photos in the Library Grid">Grid &nearr;</button>
+                      <button type="button" class="btn btn-secondary btn-xs" data-trip-day-grid="${ch.day_number}" title="Open this day's photos in the Library Grid">${escHtml(t("trip.dayGrid"))}</button>
                     </div>
                     ${thumbsHtml ? `<div class="map-trip-hi-strip">${thumbsHtml}</div>` : ""}
                   </div>
@@ -867,7 +875,7 @@ export class WorldMapView {
         <div class="map-trips-drawer-hdr">
           <strong>Trip Chapters (${this.trips.length})</strong>
           <div style="display:flex;gap:4px;flex-wrap:wrap;">
-            <button type="button" class="btn btn-primary btn-xs" id="btn-map-trip-grid" ${this.activeTripId ? "" : "disabled"} title="Open all photos from this trip in the Library Grid (with 1-click return to Map)">Show in Grid</button>
+            <button type="button" class="btn btn-primary btn-xs" id="btn-map-trip-grid" ${this.activeTripId ? "" : "disabled"} title="Open all photos from this trip in the Library Grid (with 1-click return to Map)">${escHtml(t("trip.showInGrid"))}</button>
             <button type="button" class="btn btn-accent-soft btn-xs" id="btn-map-trip-export" ${this.activeTripId ? "" : "disabled"} title="Preview and export active trip as a 100% offline HTML Travel Story">Export Story</button>
             <button type="button" class="btn btn-secondary btn-xs" id="btn-map-trip-photobook" ${this.activeTripId ? "" : "disabled"} title="Send active trip highlights directly to the Photobook &amp; 300 DPI Builder">Photobook</button>
             <button type="button" class="btn btn-secondary btn-xs" id="btn-map-trip-proofing" ${this.activeTripId ? "" : "disabled"} title="Create a read-only local Client / Family Proofing Portal session for this trip">Proofing</button>
@@ -1128,17 +1136,14 @@ export class WorldMapView {
       }
     });
     this.containerEl.querySelector("#btn-pv-story-close")?.addEventListener("click", () => {
-      this.storyPreview = null;
-      this.render();
+      this.closeStoryPreview();
     });
     this.containerEl.querySelector("#btn-pv-story-cancel")?.addEventListener("click", () => {
-      this.storyPreview = null;
-      this.render();
+      this.closeStoryPreview();
     });
     this.containerEl.querySelector("#trip-story-preview-modal")?.addEventListener("click", (e) => {
       if (e.target.id === "trip-story-preview-modal") {
-        this.storyPreview = null;
-        this.render();
+        this.closeStoryPreview();
       }
     });
     this.containerEl.querySelector("#select-pv-story-dim")?.addEventListener("change", (e) => {

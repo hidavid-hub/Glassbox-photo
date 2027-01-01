@@ -8104,7 +8104,7 @@ function handleKeyboard(e) {
   if (e.key === "Escape") {
     const hadOpenOverlay = Boolean(
       document.querySelector(
-        ".modal-backdrop:not(.hidden), .review-overlay:not(.hidden), .survey-overlay:not(.hidden), #context-menu:not(.hidden), #settings-popover:not(.hidden), #recent-folders-popover:not(.hidden)"
+        ".modal-backdrop:not(.hidden), .review-overlay:not(.hidden), .survey-overlay:not(.hidden), #context-menu:not(.hidden), #settings-popover:not(.hidden), #recent-folders-popover:not(.hidden), #trip-story-preview-modal:not(.hidden)"
       )
     );
     hideContextMenu();
@@ -8133,6 +8133,19 @@ function handleKeyboard(e) {
     photobookModal.close();
     vlmController.closeModal();
     closeLibraryHighlightsModal();
+    if (el.mobilePairingModal && !el.mobilePairingModal.classList.contains("hidden")) {
+      mobileCompanionController.closeModal();
+    }
+    const cullingRulesModal = document.getElementById("culling-rules-modal");
+    if (cullingRulesModal && !cullingRulesModal.classList.contains("hidden")) {
+      libraryView?.closeCullingRulesModal();
+    }
+    if (
+      libraryView?.mapView &&
+      (libraryView.mapView.storyPreview || document.getElementById("trip-story-preview-modal"))
+    ) {
+      libraryView.mapView.closeStoryPreview();
+    }
     surveyOverlay.close();
     if (
       !hadOpenOverlay &&

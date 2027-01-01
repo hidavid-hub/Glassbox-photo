@@ -3,6 +3,7 @@
  * Zero-Build Vanilla ES Module — Strict CSP compliant (zero inline event handlers, zero window.alert/confirm/prompt).
  */
 import { WorldMapView } from "./map.js";
+import { t } from "./utils.js";
 import { renderProHistogram, formatBytes, formatDate, resolveDevelopInfo } from "./compare.js";
 import { applyLibraryStacksMethods } from "./library_stacks_ui.js";
 import { applyLibraryInspectorMethods } from "./library_inspector.js";
@@ -2872,10 +2873,10 @@ export class LibraryView {
       ? `<button type="button" class="lib-tl-active-pill" id="btn-lib-clear-trip" title="Clear Trip context">Trip: ${escHtml(tripCtx.label)} &times;</button>`
       : "";
     const tripScopeToggleBtn = tripCtx
-      ? `<button type="button" class="btn ${tripCtx.tripOnly ? "btn-primary" : "btn-secondary"} btn-xs" id="btn-lib-toggle-trip-scope" aria-pressed="${tripCtx.tripOnly ? "true" : "false"}" title="Toggle between showing only this Trip's photos or all Library photos">${tripCtx.tripOnly ? "Show Trip Only" : "Show All"} &harr; ${tripCtx.tripOnly ? "Show All" : "Show Trip"}</button>`
+      ? `<button type="button" class="btn ${tripCtx.tripOnly ? "btn-primary" : "btn-secondary"} btn-xs" id="btn-lib-toggle-trip-scope" aria-pressed="${tripCtx.tripOnly ? "true" : "false"}" title="Toggle between showing only this Trip's photos or all Library photos">${escHtml(tripCtx.tripOnly ? t("trip.showTripOnly") : t("trip.showAll"))} &harr; ${escHtml(tripCtx.tripOnly ? t("trip.showAll") : t("trip.showTripOnly"))}</button>`
       : "";
     const backToTripMapBtn = tripCtx
-      ? `<button type="button" class="btn btn-accent-soft btn-xs" id="btn-lib-back-to-trip-map" title="Jump back to World Map with this Trip Chapter selected">&larr; Back to Map</button>`
+      ? `<button type="button" class="btn btn-accent-soft btn-xs" id="btn-lib-back-to-trip-map" title="Jump back to World Map with this Trip Chapter selected">${escHtml(t("trip.backToMap"))}</button>`
       : "";
     const thenNowBtn =
       !this.timeTravel && this.regionCenter

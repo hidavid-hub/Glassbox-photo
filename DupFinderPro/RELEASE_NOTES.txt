@@ -1,9 +1,37 @@
 ================================================================================
 GLASSBOX PHOTO — RELEASE NOTES
-Version: 9.31.4
+Version: 9.31.5
 Date:    2027-01-01
 ================================================================================
 
+v9.31.5 — FINAL UX POLISH: ESC MODAL COVERAGE, FULL EN/DE/FR I18N, UNIFIED VENV & 57 SCREENSHOTS
+--------------------------------------------------------------------------------
+1. Complete Escape-Key Modal Coverage (`web_ui/app.js`, `web_ui/map.js`):
+   - Pressing `Esc` now cleanly closes **Phone / Tablet Pairing** (stopping its
+     3-second status polling timer), **Culling Rules**, and **Travel Story
+     Preview** (`WorldMapView.closeStoryPreview()`).
+
+2. 100% EN / DE / FR i18n for v9.31.x Features & LAN Proofing Hint
+   (`web_ui/utils.js`, `web_ui/gallery_export_ui.js`, `web_ui/dashboard.js`,
+   `web_ui/library.js`, `web_ui/map.js`):
+   - Added 19 new EN / DE / FR translations covering `Show in Grid`, `Grid ↗`,
+     `Show Trip Only / Show All`, `← Back to Map`, Client Proofing vote review
+     (`Accept / Reject / Accept All / Reject All / Sync Accepted → .xmp`), and
+     the redesigned Gear & Storage card headers.
+   - Added a clear 1-line LAN Proofing session lifecycle note under the LAN URL
+     explaining that restarting GlassBox Photo generates a fresh LAN port & QR.
+
+3. Unified VS Code Python Environment (`.vscode/settings.json`):
+   - Pointed `python.defaultInterpreterPath` and pytest discovery directly to
+     `DupFinderPro/.venv/Scripts/python.exe` so launching and testing always
+     use the complete project virtual environment.
+
+4. Updated Illustrated Manuals (`USER_MANUAL.md`, `USER_MANUAL.html`):
+   - Added 2 new high-resolution UI screenshots (`56_gear_storage_studio_redesign.png`
+     and `57_client_proofing_vote_review_xmp.png`, bringing the manuals to
+     57/57 verified screenshots).
+
+================================================================================
 v9.31.4 — 4-WORKER DEEP AUDIT HARDENING, GEAR & STORAGE STUDIO REDESIGN & MANUAL GUIDES
 --------------------------------------------------------------------------------
 1. Gear & Storage Studio Redesign (`web_ui/dashboard.js`, `styles_dashboard.css`,

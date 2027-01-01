@@ -2,6 +2,7 @@
  * Dashboard Analytics Renderer (KPI Cards + Cloned Folders + Interactive Bar Charts)
  */
 import { escapeHtml, formatBytes } from "./compare.js";
+import { t } from "./utils.js";
 
 function shortFolderLabel(folderPath) {
   const parts = String(folderPath || "").split(/[/\\]/).filter(Boolean);
@@ -1703,7 +1704,7 @@ export function renderGearAnalytics(
         <div class="dash-card gear-card">
           <div class="gear-card-header">
             <div class="gear-card-title-group">
-              <h3>Storage by Year</h3>
+              <h3>${escapeHtml(t("gear.storageByYear", "Storage by Year"))}</h3>
             </div>
             ${yearCount > 0 ? `<span class="gear-card-badge">${yearCount} year${yearCount === 1 ? "" : "s"}</span>` : ""}
           </div>
@@ -1712,13 +1713,13 @@ export function renderGearAnalytics(
             formatVal: (v) => formatBytes(v),
             barClass: "gear-svg-bar is-purple",
             emptyText: "No capture year metadata available.",
-            ariaLabel: "Storage by year",
+            ariaLabel: t("gear.storageByYear", "Storage by Year"),
           })}
         </div>
         <div class="dash-card gear-card">
           <div class="gear-card-header">
             <div class="gear-card-title-group">
-              <h3>Storage by Format</h3>
+              <h3>${escapeHtml(t("gear.storageByFormat", "Storage by Format"))}</h3>
             </div>
             ${formatCount > 0 ? `<span class="gear-card-badge">${formatCount} format${formatCount === 1 ? "" : "s"}</span>` : ""}
           </div>
@@ -1727,7 +1728,7 @@ export function renderGearAnalytics(
             formatVal: (v) => formatBytes(v),
             barClass: "gear-svg-bar is-green",
             emptyText: "No files in scan.",
-            ariaLabel: "Storage by format",
+            ariaLabel: t("gear.storageByFormat", "Storage by Format"),
           })}
         </div>
       </div>
@@ -1736,7 +1737,7 @@ export function renderGearAnalytics(
         <div class="dash-card gear-card">
           <div class="gear-card-header">
             <div class="gear-card-title-group">
-              <h3 data-help-title="Top People Stats" data-help-body="Shows how often each person appears in photos with smiles, eye contact, or blinks. Click any row to filter. Note: in Full Library mode, group photos where anyone blinked can raise Blink %.">Top People</h3>
+              <h3 data-help-title="Top People Stats" data-help-body="Shows how often each person appears in photos with smiles, eye contact, or blinks. Click any row to filter. Note: in Full Library mode, group photos where anyone blinked can raise Blink %.">${escapeHtml(t("gear.topPeople", "Top People"))}</h3>
               <span class="set-card-subtitle">(click row to filter)</span>
             </div>
             <span class="gear-card-badge">${topPeople.length.toLocaleString()} ${topPeople.length === 1 ? "person" : "people"}</span>
@@ -1760,7 +1761,7 @@ export function renderGearAnalytics(
         <div class="dash-card gear-card">
           <div class="gear-card-header">
             <div class="gear-card-title-group">
-              <h3>Camera Bodies</h3>
+              <h3>${escapeHtml(t("gear.cameraBodies", "Camera Bodies"))}</h3>
               <span class="set-card-subtitle">(click row to filter)</span>
             </div>
             <span class="gear-card-badge">${rawCameras.length.toLocaleString()} camera${rawCameras.length === 1 ? "" : "s"}</span>
@@ -1785,7 +1786,7 @@ export function renderGearAnalytics(
       <div class="dash-card gear-card">
         <div class="gear-card-header">
           <div class="gear-card-title-group">
-            <h3>Lens Performance Breakdown</h3>
+            <h3>${escapeHtml(t("gear.lensPerformance", "Lens Performance Breakdown"))}</h3>
             <span class="set-card-subtitle">(click header to sort &middot; click row to filter)</span>
           </div>
           <span class="gear-card-badge">${rawLenses.length.toLocaleString()} lens${rawLenses.length === 1 ? "" : "es"}</span>
