@@ -1230,7 +1230,7 @@ function bindInteractiveHelpHints() {
   });
 
   document.addEventListener("mousedown", hideTip);
-  window.addEventListener("scroll", hideTip, true);
+  window.addEventListener("scroll", hideTip, { capture: true, passive: true });
   window.addEventListener("blur", hideTip);
 }
 
@@ -6783,6 +6783,7 @@ const libraryView = new LibraryView({
   onOpenReverseFace: () => openReverseFaceModal(),
   onOpenAlbumModal: (opts) => openAlbumModal(opts),
   onOpenPhotobook: (opts) => photobookModal.open(opts),
+  onOpenGpsAssign: (paths) => geoAssignController.open(paths, null),
   onOpenGalleryExport: (opts) => galleryExportController.open(opts),
   onOpenVlmFilter: (paths) => vlmController.openLogicalFilter(paths),
   onOpenHighlightsModal: () => openLibraryHighlightsModal(),
@@ -7736,8 +7737,8 @@ function buildCommandPaletteItems() {
     {
       id: "export-offline-gallery",
       category: "Export",
-      title: "Export Offline HTML Gallery / Contact Sheet…",
-      keywords: "gallery html proofing contact sheet print pdf export offline client",
+      title: "Export Photos & Galleries…",
+      keywords: "export photo files web privacy watermark print dpi gallery html proofing contact sheet pdf offline client",
       run: () => {
         if (state.workspace === "library") {
           libraryView.openGalleryExportFromSelection();

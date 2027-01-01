@@ -1943,8 +1943,8 @@ export class ReviewOverlay {
       : `
           <button class="btn btn-secondary btn-xs" id="rev-btn-swap" type="button" title="Swap A and B" ${metas.length < 2 ? "disabled" : ""}>&#8644; Swap</button>
           <div class="segmented-control segmented-sm" id="rev-mode-control">
-            <button class="seg-btn ${this.mode === "side-by-side" ? "active" : ""}" data-rev-mode="side-by-side" type="button">Side-by-Side</button>
-            <button class="seg-btn ${this.mode === "wipe" ? "active" : ""}" data-rev-mode="wipe" type="button">Wipe Slider</button>
+            <button class="seg-btn ${this.mode === "side-by-side" ? "active" : ""}" data-rev-mode="side-by-side" type="button" title="Compare Image A and Image B side by side">Side-by-Side</button>
+            <button class="seg-btn ${this.mode === "wipe" ? "active" : ""}" data-rev-mode="wipe" type="button" title="Compare Image A and Image B with a draggable split wipe slider">Wipe Slider</button>
           </div>
         `;
     const footerRightHtml = isSingle
@@ -1958,8 +1958,8 @@ export class ReviewOverlay {
           <button class="btn btn-danger-soft btn-sm" id="rev-btn-reject-left" type="button" ${leftMeta?.is_protected ? "disabled" : ""} title="Knock out / Reject A and load next photo from stack (A)"><kbd>A</kbd> &times; Reject A</button>
           <button class="btn btn-danger-soft btn-sm" id="rev-btn-reject-right" type="button" ${rightMeta?.is_protected ? "disabled" : ""} title="Knock out / Reject B and load next photo from stack (X)"><kbd>X</kbd> &times; Reject B</button>
           ${this.rejectHistory.length > 0 ? `<button class="btn btn-ghost btn-sm" id="rev-btn-undo-reject" type="button" title="Restore last rejected photo (U)"><kbd>U</kbd> Undo</button>` : ""}
-          <button class="btn btn-secondary btn-sm" id="rev-btn-keep-left"><kbd>1</kbd> Keep A</button>
-          <button class="btn btn-secondary btn-sm" id="rev-btn-keep-right"><kbd>2</kbd> Keep B</button>
+          <button class="btn btn-secondary btn-sm" id="rev-btn-keep-left" title="Keep Image A and mark Image B for cleanup (1)"><kbd>1</kbd> Keep A</button>
+          <button class="btn btn-secondary btn-sm" id="rev-btn-keep-right" title="Keep Image B and mark Image A for cleanup (2)"><kbd>2</kbd> Keep B</button>
           <button class="btn ${actionBtnCls} btn-sm" id="rev-btn-trash" title="${escapeHtml(trashTooltip)}" ${trashCount === 0 ? "disabled" : ""}>${escapeHtml(trashLabel)}</button>
         `;
 
@@ -2040,7 +2040,7 @@ export class ReviewOverlay {
             <button class="btn btn-ghost btn-xs ${this.showInfoPanel ? "active" : ""}" id="btn-review-info-panel" type="button" aria-pressed="${this.showInfoPanel ? "true" : "false"}" title="Toggle Histogram &amp; EXIF Info Panel (H)">Info &middot; Hist</button>
             <button class="btn btn-ghost btn-xs btn-raw-hold ${this.rawPreviewHeld ? "active" : ""}" id="rev-btn-raw-hold" type="button" aria-pressed="${this.rawPreviewHeld ? "true" : "false"}" title="Hold \ (or press &amp; hold) to compare Original / RAW vs. Edited preview">&#92; Original</button>
           </div>
-          <button class="btn btn-secondary btn-sm" id="rev-close-btn">Esc &middot; Close</button>
+          <button class="btn btn-secondary btn-sm" id="rev-close-btn" title="Close Review Mode (Esc)">Esc &middot; Close</button>
         </div>
       </div>
 
@@ -2054,8 +2054,8 @@ export class ReviewOverlay {
 
       <div class="rev-footer">
         <div class="toolbar-group">
-          <button class="btn btn-secondary btn-sm" id="rev-btn-prev" ${!canPrev ? "disabled" : ""}>&larr; Prev</button>
-          <button class="btn btn-secondary btn-sm" id="rev-btn-next" ${!canNext ? "disabled" : ""}>${isSingle ? "Next &rarr;" : "Skip / Next &rarr;"}</button>
+          <button class="btn btn-secondary btn-sm" id="rev-btn-prev" ${!canPrev ? "disabled" : ""} title="Previous photo / set (←)">&larr; Prev</button>
+          <button class="btn btn-secondary btn-sm" id="rev-btn-next" ${!canNext ? "disabled" : ""} title="Next photo / set (→)">${isSingle ? "Next &rarr;" : "Skip / Next &rarr;"}</button>
           ${isSingle ? "" : `<button class="btn btn-ghost btn-sm" id="rev-btn-ignore" type="button" title="Not a duplicate — hide this set in future scans (I)"><kbd>I</kbd> Ignore Set</button>`}
         </div>
         ${quickXmpBarHtml}

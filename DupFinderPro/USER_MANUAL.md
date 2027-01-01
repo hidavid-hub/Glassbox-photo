@@ -1,10 +1,26 @@
-# GlassBox Photo v9.28.2 — Complete Illustrated User Manual
+# GlassBox Photo v9.30.13 — Complete Illustrated User Manual
 
-Welcome to **GlassBox Photo v9.28.2** — your **100% Local, Privacy-First Photo Archive, Glass-Box AI Culling & Integrity Suite** for Windows 10/11 (Standalone & Source) and Linux (AppImage, Source & Ubuntu CI).
+Welcome to **GlassBox Photo v9.30.13** — your **100% Local, Privacy-First Photo Archive, Glass-Box AI Culling & Integrity Suite** for Windows 10/11 (Standalone & Source) and Linux (AppImage, Source & Ubuntu CI).
 
 Whether you just returned from vacation with 2,000 burst shots on an SD card or you manage a 250,000-photo multi-drive family and client archive alongside **darktable** or **Adobe Lightroom Classic**, this guide walks you through every button, badge, and workflow step by step — in plain English, with zero intimidating jargon.
 
-> **Prefer an interactive browser manual?** You can also open the **[Interactive HTML User Manual (`USER_MANUAL.html`)](USER_MANUAL.html)** directly in any web browser for instant sidebar navigation and zoomable screenshots.
+> **Prefer an interactive browser manual?** You can also open the **[Interactive HTML User Manual (`USER_MANUAL.html`)](USER_MANUAL.html)** directly in any web browser for instant sidebar navigation, the **9-Goal Workflow Wizard**, and zoomable screenshots.
+
+---
+
+## 🧭 What Do You Want to Do Today? (Quick-Action Roadmap)
+
+| Your Goal Today | Fastest Path in GlassBox Photo v9.30.13 | Where to Read |
+| :--- | :--- | :--- |
+| **1. Safely check & clean a new SD card / folder** | **Session → Import Check** (master archive auto-locked `🔒 Protected`) → scan *Exact* or *Similar* → **Smart Select** → **Vault** (`Ctrl+Z` undoable) | [Ch. 1](#1-welcome-safety-guarantees--5-minute-quick-start), [Ch. 2A](#part-a-session-mode--active-scans-import-check--safe-cleanup) |
+| **2. Cull 1,000+ RAW bursts at max speed** | **Library → Sync Library** → **Stack Similar: On** → **Knockout Survey** (`X` knock out, `Z` `1:1` Eye-Jump) or **Compare A/B** (`A`/`X`) → **Fast-Cull Loupe** (`P`/`X`/`1–5`) | [Ch. 2B](#part-b-persistent-library-mode--your-instant-250000-photo-archive), [Ch. 4](#4-the-3-culling-modes-knockout-survey-compare-ab--fast-cull-loupe) |
+| **3. Sync picks, ratings & tags with darktable / Lightroom / digiKam / RT** | **Settings (⚙) → Catalog** → choose your editor & XMP naming → enable **Show edited catalog previews** + **XMP Conflicts** diff modal | [Ch. 6](#6-step-by-step-workflows-with-darktable--adobe-lightroom-classic-including-bridge-setup) |
+| **4. Share a private album for family / client selection (Zero-Cloud)** | Select photos → start **Client Proofing (LAN)** (`♥` Favorites, `1–5★` votes, optional PIN, zero delete access) → 1-click **Sync to `.xmp`** or **Export Offline Proofing HTML** | [Ch. 6 — Proofing Portal](#local-client--family-proofing-portal-zero-cloud-new-in-v926x) |
+| **5. Find each lens's sharpest aperture & AF hit rate** | Open **Dashboard → Optical Lab 2.0** → inspect outlier-trimmed **Sharpness vs. Aperture Curve** (`Sweet Spot: f/4`), **3×3 AF Hit-Rate Heatmap**, and **Focal Advisor** | [Ch. 6 — Optical Lab 2.0](#optical-lab-20-lens-sharpness-curve-3x3-af-hit-rate-heatmap--focal-advisor-new-in-v927x) |
+| **6. Export privacy-safe Web/Social photos or check Print DPI** | Select photos → **`Import & Export ▾ → Export Photos & Galleries…`** → **`Photo Files (Web / Print)`** (No-GPS sRGB JPEG/WebP, optional watermark ON/OFF, live **Check DPI** Trim & 3 mm Safe-Bleed preview) | [Ch. 6 — Privacy Export & Print DPI](#privacy-safe-web--social-batch-export-new-in-v9280) |
+| **7. Explore multi-day Trip Chapters & export an Offline Travel Story** | **Library → `Map`** → click **`Trips`** → click any trip for dashed amber Route Polyline & `D1/D2` markers → **`Export Story`** (live Preview modal → standalone offline `.html` with SVG map) | [Ch. 6 — Trip Chapters & Travel Story](#automatic-trip-chapters-map-route-polyline--offline-travel-story-exporter-new-in-v9290--v9292) |
+| **8. Protect archive against Bit-Rot & single-drive failure (3-2-1)** | **Dashboard → Run Integrity Scrub** (SHA-256 / `xxHash64` baseline) → inspect **3-2-1 Backup Auditor** → **Sync Missing to Backup Drive…** | [Ch. 8](#8-dashboard-optical-lab-archive-integrity-scrub-bit-rot-watch--3-2-1-backup-auditor) |
+| **9. Automate nightly NAS / Linux sync, scrub & local hooks** | Run `python glassbox_cli.py sync` / `scrub --json` / `backup-audit` / `export` via cron/systemd, and configure opt-in loopback/script hooks via **`/api/v1/hooks`** | [Ch. 6 — Headless CLI & Local Hooks](#headless-automation-cli-glassbox_clipy-local-hooks--stable-apiv1-api-new-in-v9300--v9302) |
 
 ---
 
@@ -878,6 +894,45 @@ GlassBox Photo natively extends its read-only philosophy across the wider FOSS p
 ![Batch Export Presets & Toggleable Subtle Watermark (ON / OFF)](manual_images/50_watermark_and_export_presets.png)
 
 - **Toggleable Subtle Watermark & 4 Export Preset Profiles (`GET /api/export/presets`):** Off by default (`watermark_enabled: false`) and freely toggleable on/off per export with configurable text, corner/center position, and opacity (`0.1–0.95`). Includes 4 reusable presets: `web_2048_no_gps`, `web_webp_compact`, `client_preview_watermark`, and `print_full_srgb`.
+- **Unified 3-Tab `Export` Modal & Live Print DPI Preview (`v9.29.2`):** Open **`Import & Export ▾ → Export Photos & Galleries…`** (or Right-Click → **`Export Photos & Galleries…`**) to switch cleanly between **`Photo Files (Web / Print)`** (with live visual trim & 3 mm safe-bleed crop preview and flicker-free `◀ / ▶` photo stepping), **`Offline Web Gallery (.html)`**, and **`Print Contact Sheet (A4)`**.
+
+#### Automatic Trip Chapters, Map Route Polyline & Offline Travel Story Exporter *(New in v9.29.0 – v9.29.2)*
+
+![World Map with Automatic Trip Chapters, Dashed Amber Route Polyline & Numbered Day Markers](manual_images/51_trip_chapters_map_route.png)
+
+- **Spatio-Temporal Trip & Day-Chapter Detection (`GET /api/library/trips`):** Automatically groups timestamped & geotagged shoots into logical multi-day **Trips** and chronological **Day Chapters** with ordered stop labels (e.g., `Day 1 · Zürich → Lucerne · 31 photos`), recognized people summary, great-circle distance (`km`), and ranked daily highlight strips (`★ Winner` > `xmp_rating` > `aesthetic_score` > `quality_score`).
+- **Interactive World Map Route Polyline & Faster Tile Caching:** Click **`Trips`** in the World Map toolbar to draw a dashed amber **Route Polyline** and numbered Day Markers (`D1`, `D2`, …) directly on the Web-Mercator map (works across Offline Vector and Street Map layers). Street Map tiles now use a **256-tile RAM LRU**, persistent **HTTP/HTTPS keep-alive connection pooling**, concurrent in-flight deduplication, asynchronous cache pruning, and smooth non-blanking zoom transitions.
+
+![Self-Contained 100% Offline HTML Travel Story with Embedded Vector Route Map & Day Chapters](manual_images/52_offline_travel_story_html.png)
+
+- **1-Click Offline Travel Story Exporter (`POST /api/library/trips/preview-story`, `POST /api/library/trips/export-story`):** Click **`Export Story`** in the World Map `Trips` drawer to open the live **Travel Story Preview** modal (editable title, image size, highlights per day, and embedded offline SVG vector map with real country borders & coordinates), then export a single 100% self-contained offline `.html` travel journal.
+
+![Travel Story Preview Modal — Editable Title, Live Offline SVG Country-Border Map & Day-by-Day Highlights](manual_images/54_travel_story_preview_modal.png)
+
+#### Headless Automation CLI (`glassbox_cli.py`), Local Hooks & Stable `/api/v1` API *(New in v9.30.0 – v9.30.13)*
+
+![Headless Automation CLI (glassbox_cli.py) — NAS / Linux Cron Status, Integrity Scrub, 3-2-1 Backup Audit & Local Hooks](manual_images/53_headless_cli_automation.png)
+
+- **Headless CLI for NAS, Linux Cron & Systemd (`glassbox_cli.py`):** Run GlassBox Photo completely headless with zero GUI imports, `--json` output, and clean automation exit codes (`0` = clean, `1` = error, `2` = audit findings):
+  - `python glassbox_cli.py status --json`
+  - `python glassbox_cli.py sync [--root /mnt/photos]`
+  - `python glassbox_cli.py scrub --limit 1000` *(exits `2` on bit-rot/missing files)*
+  - `python glassbox_cli.py backup-audit --target /mnt/nas_backup` *(exits `2` on unprotected files)*
+  - `python glassbox_cli.py xmp-conflicts` · `gpx-tag --gpx track.gpx --folder ... [--apply]` · `export --output ... --preset web_2048_no_gps <files...>` · `trips --export-story <trip_id>`
+- **Opt-In Local Hooks & Stable `/api/v1` Contract (`GET /api/v1/schema/meta`, `/api/v1/hooks`):** Trigger strictly local loopback webhooks (`127.0.0.1`/`localhost`, remote SSRF & proxy leakage blocked) or verified local scripts (`shell=False`) on lifecycle events (`library.sync.completed`, `export.completed`, `proofing.synced`, `scrub.completed`, `trip.exported`).
+
+#### Connected Synergies & Automatic Pre-Upgrade Safety *(New in v9.30.3 – v9.30.13)*
+
+![Connected Trip Chapters Drawer — 1-Click Photobook, Proofing Portal with Offline SVG QR Code, + GPS/GPX & Video Clips](manual_images/55_synergy_suite_trips_qr_ingest.png)
+
+- **Trip Chapters → 1-Click `Photobook`, `Proofing` (+ Offline SVG `QR` Code) & `+ GPS / GPX` (`v9.30.3`, `v9.30.4`, `v9.30.12`, `v9.30.13`):** Directly inside the World Map `Trips` drawer, send any trip's highlights to the **Photobook Builder**, create a read-only **LAN Proofing Portal** with an instant scannable **Offline SVG QR Code** (`GET /api/proofing/sessions/{token}/qr.svg`), or click **`+ GPS / GPX`** to geotag an entire shoot on the map or from a `.gpx` track. Trips now also include timestamped **video clips** (`video_count`) and blend your trained **Personal Taste (`taste_score`)** into daily highlight ranking (`v9.30.9`).
+- **Nightly Headless Pipeline (`v9.30.5`):** Run `python glassbox_cli.py nightly` to execute **Sync → Integrity Scrub → 3-2-1 Backup Audit** in one unattended pass, dispatching `library.sync.completed` & `scrub.completed` local hooks automatically (`exit 0` clean, `exit 2` findings).
+- **Culling Rules × Privacy Export, Offline OCR & SD-Card Ingest (`v9.30.6`, `v9.30.10`, `v9.30.11`):**
+  - New `export_preset` rule action + starter preset **`Auto-Export 5★ Winners (Web 2048px No-GPS)`** (with `is_winner` condition).
+  - New `has_ocr_text` & `ocr_text` rule fields + **`Tag Scanned Documents & Receipts (OCR)`** preset, plus `{ocr}` / `{text}` filename tokens in **Batch Rename**.
+  - Optional **`Auto-Run Culling Rule After Import`** dropdown inside **`Import Card…`** (`Ctrl+Z` undoable).
+- **Optical Lab 2.0 Interactive Library Filter (`v9.30.7`):** Click the **`Sweet Spot`** badge or any aperture point on the Sharpness Curve to jump straight into the Library filtered to that lens.
+- **Automatic Pre-Upgrade Snapshots (`v9.30.8`):** Before any version update touches SQLite schemas (`library.db`, `people.db`), GlassBox Photo automatically saves a compact atomic ZIP backup of your databases, settings, culling rules, hooks, and Vault manifest into **`~/.GlassBoxPhoto/upgrade_backups/`** (rotates automatically, keeping the latest 5 snapshots; inspectable via `GET /api/system/upgrade-backups`).
 
 ---
 

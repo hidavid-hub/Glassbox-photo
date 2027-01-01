@@ -26,6 +26,7 @@ export function createCardIngestController(options = {}) {
   const inputEvent = document.getElementById("input-ingest-event");
   const selectPattern = document.getElementById("select-ingest-pattern");
   const selectXmpTemplate = document.getElementById("select-ingest-xmp-template");
+  const selectCullingRule = document.getElementById("select-ingest-culling-rule");
   const chkSkipDups = document.getElementById("chk-ingest-skip-dups");
   const chkVideos = document.getElementById("chk-ingest-videos");
   const chkAutoIndex = document.getElementById("chk-ingest-auto-index");
@@ -349,6 +350,26 @@ export function createCardIngestController(options = {}) {
     } catch {
       // Non-fatal refresh error
     }
+
+    const ruleId = String(selectCullingRule?.value || "").trim();
+    if (!cancelled && copied > 0 && ruleId) {
+      try {
+        const ruleRes = await apiFetch("/api/library/culling-rules/apply", {
+          method: "POST",
+          body: {
+            rule_id: ruleId,
+            root_id: result.root_id ?? null,
+            limit: 1000,
+          },
+        });
+        showToast(
+          `Post-import rule "${ruleRes?.rule_name || ruleId}" matched ${ruleRes?.matched_count || 0} photo(s) (Ctrl+Z undoable).`,
+          "info"
+        );
+      } catch (err) {
+        showToast(`Post-import culling rule failed: ${err?.message || err}`, "warning");
+      }
+    }
   }
 
   async function pollStatus() {
@@ -448,6 +469,20 @@ export function createCardIngestController(options = {}) {
     updateControlsState();
     loadDrives();
     loadXmpTemplates();
+    if (selectCullingRule) {
+      apiFetch("/api/library/culling-rules")
+        .then((data) => {
+          const prev = selectCullingRule.value;
+          const allRules = [...(data?.presets || []), ...(data?.rules || [])];
+          selectCullingRule.innerHTML =
+            `<option value="">None (skip automatic culling rule)</option>` +
+            allRules
+              .map((r) => `<option value="${escapeHtml(r.id || "")}">${escapeHtml(r.name || r.id || "")}</option>`)
+              .join("");
+          if (prev) selectCullingRule.value = prev;
+        })
+        .catch(() => {});
+    }
     if (!cleanPath(inputSource?.value)) {
       inputSource?.focus();
     } else if (!cleanPath(inputDest?.value)) {

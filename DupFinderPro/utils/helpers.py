@@ -109,9 +109,9 @@ def open_path_in_os(path: str) -> bool:
             subprocess.Popen(["open", target], shell=False)  # nosec B603, B607
             return True
         opener = shutil.which("xdg-open")
-        if not opener:
+        if opener is None or not opener:
             return False
-        subprocess.Popen([opener, target], shell=False)  # nosec B603
+        subprocess.Popen([str(opener), target], shell=False)  # nosec B603
         return True
     except OSError:
         return False
@@ -124,8 +124,10 @@ def reveal_path_in_file_manager(path: str) -> bool:
     target = path.strip()
     try:
         if os.name == "nt":
+            norm = os.path.abspath(os.path.normpath(target))
+            cmd = ["explorer", norm] if os.path.isdir(norm) else ["explorer", "/select,", norm]
             subprocess.Popen(  # nosec B603, B607
-                ["explorer", f"/select,{os.path.normpath(target)}"],
+                cmd,
                 shell=False,
             )
             return True

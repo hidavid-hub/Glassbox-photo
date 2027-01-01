@@ -23,6 +23,7 @@ Endpoints:
 from __future__ import annotations
 
 import logging
+import math
 import os
 import re
 import threading
@@ -1784,6 +1785,48 @@ def build_library_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
                 export_catalog_actions(provider="darktable", tags=tag_entry)
             darktable_queued = len(matched_paths)
 
+        exported_count = 0
+        export_output_dir = ""
+        export_action = next((a for a in actions if a.get("type") == "export_preset"), None)
+        if matched_paths and export_action is not None:
+            from pathlib import Path as _Path
+            from backend.export_pipeline import (
+                PrivacyExportOptions,
+                export_privacy_safe_batch,
+                resolve_export_preset,
+            )
+            from backend.local_hooks import get_hook_manager
+
+            preset_id = str(export_action.get("value") or "web_2048_no_gps")
+            preset = resolve_export_preset(preset_id) or {}
+            get_exports = deps.get("get_exports_dir")
+            exports_root = _Path(get_exports()) if callable(get_exports) else (_Path.home() / ".GlassBoxPhoto" / "exports")
+            safe_rule = "".join(c if (c.isalnum() or c in "_-") else "_" for c in str(dry_res["rule_id"]))[:40]
+            out_dir = exports_root / f"rule_{safe_rule}_{preset_id}"
+            exp_opts = PrivacyExportOptions(
+                output_dir=str(out_dir),
+                fmt=str(preset.get("fmt") or "jpeg"),
+                quality=int(preset.get("quality") or 88),
+                max_edge=int(preset.get("max_edge") or 2048),
+                strip_all_exif=bool(preset.get("strip_all_exif", True)),
+                strip_gps=bool(preset.get("strip_gps", True)),
+                strip_serials=bool(preset.get("strip_serials", True)),
+                watermark_enabled=bool(preset.get("watermark_enabled", False)),
+            )
+            exp_res = export_privacy_safe_batch(matched_paths, exp_opts)
+            exported_count = int(exp_res.get("exported_count") or 0)
+            export_output_dir = str(exp_res.get("output_dir") or out_dir)
+            get_hook_manager().dispatch_async(
+                "export.completed",
+                {
+                    "source": "culling_rule",
+                    "rule_id": dry_res["rule_id"],
+                    "preset_id": preset_id,
+                    "exported_count": exported_count,
+                    "output_dir": export_output_dir,
+                },
+            )
+
         cmd = ApplyCullingRuleCommand(
             matched_paths,
             actions,
@@ -1804,6 +1847,8 @@ def build_library_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
             "xmp_written": cmd.xmp_written,
             "survey_updated": cmd.survey_updated,
             "darktable_queued": darktable_queued,
+            "exported_count": exported_count,
+            "export_output_dir": export_output_dir,
             "undo_available": bool(executed),
         }
 
@@ -1820,6 +1865,8 @@ def build_library_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
     ) -> dict[str, Any]:
         from backend.optical_lab_v2 import analyze_library_optical_lab_v2
 
+        if not math.isfinite(float(sharp_threshold)):
+            raise HTTPException(status_code=400, detail="sharp_threshold must be finite.")
         lib_store = ctx.get_library_store()
         return analyze_library_optical_lab_v2(
             lib_store,
@@ -1832,6 +1879,108 @@ def build_library_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
             max_disk_samples=max(10, min(250, int(max_af_samples))),
             force=bool(force),
         )
+
+    @router.get("/api/library/trips")
+    def get_library_trips(
+        gap_hours: float = 36.0,
+        min_photos: int = 3,
+        year: Optional[int] = None,
+        include_offline: bool = True,
+        max_highlights: int = 6,
+        max_trips: int = 50,
+    ) -> dict[str, Any]:
+        from backend.trip_chapters import detect_library_trips
+
+        if not math.isfinite(float(gap_hours)):
+            raise HTTPException(status_code=400, detail="gap_hours must be finite.")
+        lib_store = ctx.get_library_store()
+        return detect_library_trips(
+            lib_store,
+            gap_hours=max(1.0, min(720.0, float(gap_hours))),
+            min_photos_per_trip=max(1, min(100, int(min_photos))),
+            year=year,
+            include_offline=include_offline,
+            max_highlights_per_day=max(1, min(24, int(max_highlights))),
+            max_trips=max(1, min(200, int(max_trips))),
+        )
+
+    @router.post("/api/library/trips/preview-story")
+    def preview_library_trip_story(payload: dict[str, Any]) -> dict[str, Any]:
+        from backend.trip_chapters import _build_story_route_svg, detect_library_trips
+
+        trip_id = str(payload.get("trip_id") or "").strip()
+        if not trip_id:
+            raise HTTPException(status_code=400, detail="trip_id is required.")
+        try:
+            max_per_day = max(1, min(16, int(payload.get("max_photos_per_day") or 6)))
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail="max_photos_per_day must be an integer.") from exc
+        lib_store = ctx.get_library_store()
+        detected = detect_library_trips(
+            lib_store,
+            min_photos_per_trip=1,
+            max_trips=200,
+            max_highlights_per_day=max_per_day,
+        )
+        trip = next((t for t in detected.get("trips") or [] if t.get("trip_id") == trip_id), None)
+        if trip is None:
+            raise HTTPException(status_code=404, detail="Trip not found.")
+        route_svg = _build_story_route_svg(
+            trip.get("route_points") or [],
+            places=trip.get("places") or [],
+            distance_km=float(trip.get("distance_km") or 0.0),
+        )
+        return {
+            "ok": True,
+            "trip_id": trip_id,
+            "title": str(trip.get("title") or "GlassBox Travel Story"),
+            "day_count": int(trip.get("day_count") or 0),
+            "photo_count": int(trip.get("photo_count") or 0),
+            "distance_km": float(trip.get("distance_km") or 0.0),
+            "places": list(trip.get("places") or []),
+            "people": list(trip.get("people") or []),
+            "route_svg": route_svg,
+            "chapters": list(trip.get("chapters") or []),
+        }
+
+    @router.post("/api/library/trips/export-story")
+    def export_library_trip_story(payload: dict[str, Any]) -> dict[str, Any]:
+        from pathlib import Path as _Path
+        from backend.trip_chapters import detect_library_trips, export_trip_story_html
+
+        trip_id = str(payload.get("trip_id") or "").strip()
+        if not trip_id:
+            raise HTTPException(status_code=400, detail="trip_id is required.")
+        try:
+            max_per_day = max(1, min(16, int(payload.get("max_photos_per_day") or 6)))
+            max_dim_val = int(payload.get("max_dim") or 960)
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail="max_photos_per_day and max_dim must be integers.") from exc
+        lib_store = ctx.get_library_store()
+        detected = detect_library_trips(
+            lib_store,
+            min_photos_per_trip=1,
+            max_trips=200,
+            max_highlights_per_day=max_per_day,
+        )
+        trip = next((t for t in detected.get("trips") or [] if t.get("trip_id") == trip_id), None)
+        if trip is None:
+            raise HTTPException(status_code=404, detail="Trip not found.")
+        custom_title = str(payload.get("title") or "").strip()
+        if custom_title:
+            trip = {**trip, "title": custom_title[:140]}
+
+        get_exports = deps.get("get_exports_dir")
+        exports_root = _Path(get_exports()) if callable(get_exports) else (_Path.home() / ".GlassBoxPhoto" / "exports")
+        safe_id = "".join(c if (c.isalnum() or c in "_-") else "_" for c in trip_id)[:40]
+        out_path = exports_root / f"GlassBox_Travel_Story_{safe_id}.html"
+        res = export_trip_story_html(
+            trip,
+            out_path,
+            max_dim=max_dim_val,
+            max_photos_per_day=max_per_day,
+        )
+        return {"ok": True, **res}
 
     return router
 

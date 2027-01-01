@@ -10,6 +10,7 @@ sharpness measurements with `backend.af_points` (8 camera brands) to compute:
 from __future__ import annotations
 
 from collections import defaultdict
+from contextlib import closing
 import logging
 import math
 import os
@@ -411,7 +412,7 @@ def analyze_library_optical_lab_v2(
 
     cache_key: Optional[tuple[Any, ...]] = None
     if use_cache:
-        with library_store._connect() as conn:
+        with closing(library_store._connect()) as conn:
             m_cnt, m_max = conn.execute(
                 "SELECT COUNT(*), COALESCE(MAX(updated_at), 0.0) FROM media_items"
             ).fetchone()
@@ -463,7 +464,7 @@ def analyze_library_optical_lab_v2(
     )
 
     records: list[dict[str, Any]] = []
-    with library_store._connect() as conn:
+    with closing(library_store._connect()) as conn:
         rows = conn.execute(sql, params).fetchall()
         for r in rows:
             records.append(

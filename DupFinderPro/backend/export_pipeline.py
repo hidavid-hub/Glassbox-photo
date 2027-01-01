@@ -16,6 +16,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import io
 import logging
+import math
 import os
 from pathlib import Path
 import time
@@ -153,7 +154,10 @@ def _apply_subtle_watermark(
     if not clean_text:
         return img
     pos = position if position in _WATERMARK_POSITIONS else "bottom_right"
-    alpha_val = max(25, min(245, int(round(max(0.1, min(0.95, float(opacity or 0.45))) * 255))))
+    raw_op = float(opacity if opacity is not None else 0.45)
+    if not math.isfinite(raw_op):
+        raw_op = 0.45
+    alpha_val = max(25, min(245, int(round(max(0.1, min(0.95, raw_op)) * 255))))
 
     base = img.convert("RGBA")
     overlay = Image.new("RGBA", base.size, (0, 0, 0, 0))
@@ -376,8 +380,16 @@ def export_privacy_safe_batch(
                     save_kwargs["exif"] = exif_bytes
 
                 tmp_path = dst_path.with_suffix(dst_path.suffix + ".tmp")
-                img.save(tmp_path, format=pil_fmt, **save_kwargs)
-                os.replace(tmp_path, dst_path)
+                try:
+                    img.save(tmp_path, format=pil_fmt, **save_kwargs)
+                    os.replace(tmp_path, dst_path)
+                except Exception:
+                    try:
+                        if tmp_path.exists():
+                            tmp_path.unlink()
+                    except OSError:
+                        pass
+                    raise
 
                 exported.append(
                     {
@@ -463,8 +475,8 @@ def evaluate_print_dpi_and_crop(
         label = str(preset["label"])
         resolved_preset = str(preset["id"])
 
-    if t_w_cm <= 0.0 or t_h_cm <= 0.0:
-        raise ValueError("Print dimensions must be positive.")
+    if not (math.isfinite(t_w_cm) and math.isfinite(t_h_cm)) or t_w_cm <= 0.0 or t_h_cm <= 0.0:
+        raise ValueError("Print dimensions must be positive finite numbers.")
 
     # Auto-orient print paper to match photo orientation (landscape vs portrait)
     if auto_orient and ((h_px > w_px and t_w_cm > t_h_cm) or (w_px > h_px and t_h_cm > t_w_cm)):
@@ -491,7 +503,10 @@ def evaluate_print_dpi_and_crop(
     crop_loss_pct = round((1.0 - (cropped_w * cropped_h) / float(w_px * h_px)) * 100.0, 1)
 
     # Effective DPI includes bleed margin (3mm per side = 0.6 cm total)
-    bleed_cm = max(0.0, min(2.0, float(bleed_mm or 0.0) / 10.0))
+    raw_bleed = float(bleed_mm or 0.0)
+    if not math.isfinite(raw_bleed):
+        raise ValueError("bleed_mm must be a finite number.")
+    bleed_cm = max(0.0, min(2.0, raw_bleed / 10.0))
     eff_w_in = (t_w_cm + 2.0 * bleed_cm) / _CM_PER_INCH
     eff_h_in = (t_h_cm + 2.0 * bleed_cm) / _CM_PER_INCH
     dpi_x = cropped_w / eff_w_in

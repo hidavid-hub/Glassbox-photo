@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>GlassBox Photo v9.28.2</title>
+  <title>GlassBox Photo v9.30.13</title>
   <link rel="icon" type="image/png" href="/static/glassbox_icon.png" />
   <link rel="stylesheet" href="/static/styles_tokens.css" />
   <link rel="stylesheet" href="/static/styles.css" />
@@ -24,7 +24,7 @@
             <img src="/static/glassbox_icon.png" alt="" width="24" height="24" />
           </span>
           <span class="brand-name" id="app-name">GlassBox Photo</span>
-          <span class="version-badge" id="app-version">v9.28.2</span>
+          <span class="version-badge" id="app-version">v9.30.13</span>
         </div>
         <div id="workspace-switcher" class="workspace-switcher" role="tablist" aria-label="Workspace Mode">
           <button type="button" id="btn-ws-session" class="ws-tab active" data-i18n="ws.session" role="tab" aria-selected="true" data-help-title="Session Mode" data-help-body="Quickly scan one or more folders to find duplicates, sort photo bursts, or pick your best shots — without adding them to your main Library.">Session</button>
@@ -82,17 +82,17 @@
             </div>
 
             <div class="settings-tabs" id="settings-tabs" role="tablist" aria-label="Settings Categories">
-              <button type="button" class="settings-tab active" data-settings-tab="general" data-i18n="settings.tab.general" role="tab" aria-selected="true">General</button>
-              <button type="button" class="settings-tab" data-settings-tab="culling" data-i18n="settings.tab.culling" role="tab" aria-selected="false">Culling</button>
-              <button type="button" class="settings-tab" data-settings-tab="catalog" data-i18n="settings.tab.catalog" role="tab" aria-selected="false">Catalog</button>
-              <button type="button" class="settings-tab" data-settings-tab="ai" data-i18n="settings.tab.ai" role="tab" aria-selected="false">AI</button>
-              <button type="button" class="settings-tab" data-settings-tab="about" data-i18n="settings.tab.about" role="tab" aria-selected="false">About</button>
+              <button type="button" class="settings-tab active" data-settings-tab="general" data-i18n="settings.tab.general" role="tab" aria-selected="true" title="General cleanup action, density, language, and cache settings">General</button>
+              <button type="button" class="settings-tab" data-settings-tab="culling" data-i18n="settings.tab.culling" role="tab" aria-selected="false" title="RAW+JPEG pair protection, sidecar sync, and face/eye culling settings">Culling</button>
+              <button type="button" class="settings-tab" data-settings-tab="catalog" data-i18n="settings.tab.catalog" role="tab" aria-selected="false" title="Lightroom Classic, darktable, digiKam bridge, and Auto-Tagging settings">Catalog</button>
+              <button type="button" class="settings-tab" data-settings-tab="ai" data-i18n="settings.tab.ai" role="tab" aria-selected="false" title="ONNX vision models, Local VLM Co-Pilot, Face Identity, and Personal Taste">AI</button>
+              <button type="button" class="settings-tab" data-settings-tab="about" data-i18n="settings.tab.about" role="tab" aria-selected="false" title="Version info, update check, debug logging, and diagnostics">About</button>
             </div>
 
             <div class="settings-tab-pane" data-settings-pane="general" role="tabpanel">
               <div class="settings-section">
                 <label class="settings-section-title" for="select-default-action">Default Cleanup Action</label>
-                <select class="input-select select-compact settings-select" id="select-default-action">
+                <select class="input-select select-compact settings-select" id="select-default-action" title="Default action executed when pressing Delete on selected files">
                   <option value="trash">Trash (Recycle Bin)</option>
                   <option value="vault">Recovery Vault</option>
                   <option value="hardlink">Hardlink (Exact Mode)</option>
@@ -103,8 +103,8 @@
               <div class="settings-section">
                 <div class="settings-section-title">Row Density</div>
                 <div class="segmented-control segmented-sm settings-density-control" id="density-control" title="Row View Density">
-                  <button class="seg-btn active" data-density="comfortable" type="button">Comfortable</button>
-                  <button class="seg-btn" data-density="compact" type="button">Compact</button>
+                  <button class="seg-btn active" data-density="comfortable" type="button" title="Larger thumbnails and spacious row padding">Comfortable</button>
+                  <button class="seg-btn" data-density="compact" type="button" title="Higher density rows to fit more results on screen">Compact</button>
                 </div>
               </div>
 
@@ -112,16 +112,16 @@
                 <div class="settings-section-title">Hash Cache</div>
                 <div class="settings-cache-meta" id="settings-cache-stats">Loading cache stats...</div>
                 <div class="settings-btn-row">
-                  <button class="btn btn-secondary btn-xs" id="btn-cache-prune" type="button">Prune Missing</button>
+                  <button class="btn btn-secondary btn-xs" id="btn-cache-prune" type="button" title="Remove hash cache entries for files that no longer exist on disk">Prune Missing</button>
                   <button class="btn btn-secondary btn-xs" id="btn-cache-compact" type="button" title="Verify SQLite integrity (quick_check) and shrink database (VACUUM)">Compact &amp; Check</button>
-                  <button class="btn btn-danger-soft btn-xs" id="btn-cache-clear" type="button">Clear Cache</button>
+                  <button class="btn btn-danger-soft btn-xs" id="btn-cache-clear" type="button" title="Delete all cached file hashes and thumbnails (rebuilt automatically on next scan)">Clear Cache</button>
                 </div>
               </div>
 
               <div class="settings-section">
                 <label class="settings-section-title" for="select-ui-language" data-i18n="settings.ui_language">Interface Language</label>
                 <div class="settings-inline-row">
-                  <select id="select-ui-language" class="input-select select-compact settings-select" aria-label="Interface Language">
+                  <select id="select-ui-language" class="input-select select-compact settings-select" aria-label="Interface Language" title="Switch UI language instantly without reloading">
                     <option value="en" selected>English (EN)</option>
                     <option value="de">Deutsch (DE)</option>
                     <option value="fr">Fran&ccedil;ais (FR)</option>
@@ -132,14 +132,14 @@
               <div class="settings-section">
                 <label class="settings-section-title" for="select-offline-thumb-cache-mb">Offline USB Thumbnail Cache</label>
                 <div class="settings-inline-row">
-                  <select id="select-offline-thumb-cache-mb" class="input-select select-compact settings-select" aria-label="Offline Thumbnail Cache Limit">
+                  <select id="select-offline-thumb-cache-mb" class="input-select select-compact settings-select" aria-label="Offline Thumbnail Cache Limit" title="Maximum disk space for cached 320px WebP thumbnails of unplugged USB drives">
                     <option value="0">Off</option>
                     <option value="250">250 MB</option>
                     <option value="500" selected>500 MB (Default)</option>
                     <option value="1024">1 GB</option>
                     <option value="2048">2 GB</option>
                   </select>
-                  <button type="button" class="btn btn-ghost btn-xs" id="btn-clear-offline-thumb-cache">Clear Cache</button>
+                  <button type="button" class="btn btn-ghost btn-xs" id="btn-clear-offline-thumb-cache" title="Delete cached offline USB thumbnails to free SSD space">Clear Cache</button>
                 </div>
                 <span id="offline-thumb-cache-stats" class="settings-hint">0 cached · 0 MB</span>
                 <div class="settings-hint">Keep compact 320px WebP previews on your system SSD so unplugged USB drives still display thumbnails in Library Mode.</div>
@@ -149,14 +149,14 @@
                 <div class="settings-section-title">Ignored Sets</div>
                 <div class="settings-inline-row">
                   <span class="settings-cache-meta" id="settings-ignored-count">0 ignored</span>
-                  <button class="btn btn-secondary btn-xs" id="btn-reset-ignored" type="button" disabled>Reset</button>
+                  <button class="btn btn-secondary btn-xs" id="btn-reset-ignored" type="button" disabled title="Restore all previously ignored duplicate sets so they appear in future scans">Reset</button>
                 </div>
               </div>
 
               <div class="settings-section hidden" id="settings-explorer-section">
                 <div class="settings-section-title">Windows Explorer</div>
                 <label class="settings-toggle-row" for="toggle-explorer-menu">
-                  <input type="checkbox" id="toggle-explorer-menu" class="file-checkbox" />
+                  <input type="checkbox" id="toggle-explorer-menu" class="file-checkbox" title="Register or remove the Windows Explorer folder context menu entry" />
                   <span>Add &lsquo;Scan with GlassBox Photo&rsquo; to folder right-click</span>
                 </label>
               </div>
@@ -166,19 +166,19 @@
               <div class="settings-section">
                 <div class="settings-section-title">Pair Protection &amp; Sidecars</div>
                 <label class="settings-toggle-row" for="toggle-ignore-companion-pairs">
-                  <input type="checkbox" id="toggle-ignore-companion-pairs" class="file-checkbox" />
+                  <input type="checkbox" id="toggle-ignore-companion-pairs" class="file-checkbox" title="Never flag matching RAW+JPEG or Live-Photo pairs as duplicates" />
                   <span>Ignore RAW+JPEG &amp; Live-Photo pairs</span>
                 </label>
                 <label class="settings-toggle-row" for="toggle-protect-derivatives">
-                  <input type="checkbox" id="toggle-protect-derivatives" class="file-checkbox" />
+                  <input type="checkbox" id="toggle-protect-derivatives" class="file-checkbox" title="Protect AI-enhanced, HDR, panorama, and TIFF/PSD derivative edits from auto-selection" />
                   <span>Protect AI-Enhanced &amp; Derivative Copies (-Enhanced-NR, -HDR, -Pano, .tif/.psd)</span>
                 </label>
                 <label class="settings-toggle-row" for="toggle-sync-xmp">
-                  <input type="checkbox" id="toggle-sync-xmp" class="file-checkbox" />
+                  <input type="checkbox" id="toggle-sync-xmp" class="file-checkbox" title="Automatically move, rename, or vault matching sidecar files alongside photos" />
                   <span>Sync sidecars (.xmp, .dop, .pp3, .cos)</span>
                 </label>
                 <div class="settings-sidecar-ext-wrap">
-                  <input type="text" class="input-text input-compact settings-sidecar-input" id="input-sidecar-extensions" placeholder=".xmp, .dop, .pp3, .cos" aria-label="Sidecar file extensions" autocomplete="off" spellcheck="false" />
+                  <input type="text" class="input-text input-compact settings-sidecar-input" id="input-sidecar-extensions" placeholder=".xmp, .dop, .pp3, .cos" aria-label="Sidecar file extensions" title="Comma-separated sidecar file extensions to keep synced with photos" autocomplete="off" spellcheck="false" />
                 </div>
                 <div class="settings-hint">Moves, renames, or vaults matching sidecars automatically.</div>
               </div>
@@ -186,7 +186,7 @@
               <div class="settings-section">
                 <div class="settings-section-title">Earliest-Date Rescue</div>
                 <label class="settings-toggle-row" for="toggle-preserve-date">
-                  <input type="checkbox" id="toggle-preserve-date" class="file-checkbox" />
+                  <input type="checkbox" id="toggle-preserve-date" class="file-checkbox" title="Copy the earliest file timestamp from deleted duplicates onto the kept original" />
                   <span>Preserve earliest file date on kept file</span>
                 </label>
               </div>
@@ -194,7 +194,7 @@
               <div class="settings-section" id="settings-face-culling-section">
                 <div class="settings-section-title">Face &amp; Eye-Focus Culling</div>
                 <label class="settings-toggle-row" for="chk-face-culling-enabled">
-                  <input type="checkbox" id="chk-face-culling-enabled" class="file-checkbox" />
+                  <input type="checkbox" id="chk-face-culling-enabled" class="file-checkbox" title="Enable local ONNX face, blink, smile, and eye-focus scoring during scans" />
                   <span>Face &amp; Eye-Focus Culling (ONNX)</span>
                 </label>
                 <div class="settings-inline-row face-culling-status-row">
@@ -220,16 +220,16 @@
               <div class="settings-section" id="settings-lightroom-section">
                 <div class="settings-section-title">Photo Catalog Bridge (Read-Only)</div>
                 <div class="segmented-control segmented-sm catalog-provider-control" id="catalog-provider-control" role="radiogroup" aria-label="Photo Catalog Provider">
-                  <button class="seg-btn active" type="button" data-catalog-provider="lightroom" aria-pressed="true">Lightroom</button>
-                  <button class="seg-btn" type="button" data-catalog-provider="darktable" aria-pressed="false">darktable</button>
-                  <button class="seg-btn" type="button" data-catalog-provider="digikam" aria-pressed="false">digiKam</button>
+                  <button class="seg-btn active" type="button" data-catalog-provider="lightroom" aria-pressed="true" title="Connect read-only to Adobe Lightroom Classic (.lrcat)">Lightroom</button>
+                  <button class="seg-btn" type="button" data-catalog-provider="darktable" aria-pressed="false" title="Connect read-only to darktable (library.db)">darktable</button>
+                  <button class="seg-btn" type="button" data-catalog-provider="digikam" aria-pressed="false" title="Connect read-only to digiKam (digikam4.db)">digiKam</button>
                 </div>
                 <div class="settings-cache-meta" id="lr-status-text">Not connected</div>
                 <div class="settings-btn-row lr-btn-row">
                   <button class="btn btn-secondary btn-xs" id="btn-lr-detect" type="button" title="Auto-detect local Lightroom Classic (.lrcat) catalogs">Auto-Detect</button>
-                  <button class="btn btn-secondary btn-xs" id="btn-lr-connect" type="button">Connect .lrcat&hellip;</button>
+                  <button class="btn btn-secondary btn-xs" id="btn-lr-connect" type="button" title="Browse and connect a catalog database file (100% read-only)">Connect .lrcat&hellip;</button>
                   <button class="btn btn-secondary btn-xs hidden" id="btn-catalog-refresh" type="button" disabled title="Force reload connected catalog (read-only)">&#8635; Refresh</button>
-                  <button class="btn btn-danger-soft btn-xs hidden" id="btn-lr-disconnect" type="button">Disconnect</button>
+                  <button class="btn btn-danger-soft btn-xs hidden" id="btn-lr-disconnect" type="button" title="Disconnect the active read-only photo catalog">Disconnect</button>
                   <button class="btn btn-ghost btn-xs" id="btn-lr-plugin-folder" type="button" title="Open Lightroom Classic companion plugin folder">Plugin Folder</button>
                   <button class="btn btn-secondary btn-xs" id="btn-install-lr-plugin" type="button" title="Auto-install GlassBox Photo plugin into Adobe Lightroom Classic Modules folder">Install LR Plugin</button>
                   <button class="btn btn-secondary btn-xs hidden" id="btn-install-dt-bridge" type="button" title="Backs up darktable luarc and registers dupfinder_bridge.lua automatically">Install Lua Bridge</button>
@@ -248,7 +248,7 @@
                 <div class="settings-autotag-grid">
                   <div class="settings-autotag-field">
                     <label class="settings-sub-label" for="select-xmp-naming">XMP Sidecar Naming</label>
-                    <select class="input-select select-compact settings-select" id="select-xmp-naming">
+                    <select class="input-select select-compact settings-select" id="select-xmp-naming" title="Choose XMP sidecar filename convention for your photo editor">
                       <option value="filename">IMG_1234.JPG.xmp (darktable / digiKam / RT / ART)</option>
                       <option value="stem">IMG_1234.xmp (Lightroom / Adobe / digiKam compat)</option>
                     </select>
@@ -256,27 +256,27 @@
                   <div class="settings-autotag-row">
                     <div class="settings-autotag-field">
                       <label class="settings-sub-label" for="select-autotag-lang">Tag Language</label>
-                      <select class="input-select select-compact settings-select" id="select-autotag-lang">
+                      <select class="input-select select-compact settings-select" id="select-autotag-lang" title="Language used for AI-suggested keyword tags">
                         <option value="en">English (EN)</option>
                         <option value="de">Deutsch (DE)</option>
                       </select>
                     </div>
                     <div class="settings-autotag-field settings-autotag-max-field">
                       <label class="settings-sub-label" for="input-autotag-max">Max Tags / Photo</label>
-                      <input type="number" class="input-text input-compact" id="input-autotag-max" min="1" max="15" step="1" value="5" />
+                      <input type="number" class="input-text input-compact" id="input-autotag-max" min="1" max="15" step="1" value="5" title="Maximum number of AI tags suggested per photo" />
                     </div>
                   </div>
                 </div>
                 <label class="settings-toggle-row" for="chk-autotag-season">
-                  <input type="checkbox" id="chk-autotag-season" class="file-checkbox" />
+                  <input type="checkbox" id="chk-autotag-season" class="file-checkbox" title="Add Spring/Summer/Autumn/Winter tag derived from EXIF capture date" />
                   <span>Include Season Tag (EXIF)</span>
                 </label>
                 <label class="settings-toggle-row" for="chk-autotag-location">
-                  <input type="checkbox" id="chk-autotag-location" class="file-checkbox" checked />
+                  <input type="checkbox" id="chk-autotag-location" class="file-checkbox" checked title="Add city/country tag from offline GPS reverse geocoding" />
                   <span>Include Offline GPS Location Tag</span>
                 </label>
                 <label class="settings-toggle-row" for="chk-autotag-people">
-                  <input type="checkbox" id="chk-autotag-people" class="file-checkbox" checked />
+                  <input type="checkbox" id="chk-autotag-people" class="file-checkbox" checked title="Add hierarchical person tags for recognized named faces" />
                   <span>Include Named Person Tag (<code>dupfinder|person|Name</code>)</span>
                 </label>
                 <div class="settings-hint">Non-destructive: writes only after your review in the Auto-Tag modal.</div>
@@ -326,7 +326,7 @@
                 </summary>
                 <div class="settings-ai-accordion-body">
                   <label class="settings-toggle-row" for="toggle-face-identity">
-                    <input type="checkbox" id="toggle-face-identity" class="file-checkbox" />
+                    <input type="checkbox" id="toggle-face-identity" class="file-checkbox" title="Cluster recurring faces locally using SFace embeddings (100% offline)" />
                     <span>Enable local Face Clustering (SFace)</span>
                   </label>
                   <div class="settings-ai-slider-row">
@@ -369,7 +369,7 @@
               <div class="settings-section">
                 <div class="settings-about-brand">
                   <span class="settings-section-title">GlassBox Photo</span>
-                  <span class="version-badge" id="settings-about-version">v9.28.2</span>
+                  <span class="version-badge" id="settings-about-version">v9.30.13</span>
                 </div>
                 <div class="settings-hint">Local AI-powered duplicate photo, video &amp; audio finder with Recovery Vault and Lightroom / darktable sync.</div>
                 <div class="settings-btn-row update-check-actions">
@@ -422,8 +422,8 @@
         </span>
       </div>
       <div class="ai-setup-banner-actions">
-        <button type="button" class="btn btn-primary btn-xs" id="btn-ai-setup-install">Install in 1 Click</button>
-        <button type="button" class="btn btn-secondary btn-xs" id="btn-ai-setup-manage">Choose Models&hellip;</button>
+        <button type="button" class="btn btn-primary btn-xs" id="btn-ai-setup-install" title="Download and verify the recommended offline AI packs (Semantic Search + Face Culling)">Install in 1 Click</button>
+        <button type="button" class="btn btn-secondary btn-xs" id="btn-ai-setup-manage" title="Open AI Model Manager to pick individual models">Choose Models&hellip;</button>
         <button type="button" class="icon-btn icon-btn-sm ai-setup-dismiss-btn" id="btn-ai-setup-dismiss" title="Dismiss (you can install AI models anytime in Settings &rarr; AI &rarr; Model Manager)" aria-label="Dismiss AI setup banner">&times;</button>
       </div>
     </div>
@@ -806,7 +806,7 @@
                   <option value="ocr_doc_dups">Find Duplicate Documents (OCR)&hellip;</option>
                   <option value="copy_selected">Copy Selected to Folder&hellip;</option>
                   <option value="batch_rename">Batch Rename Selected&hellip;</option>
-                  <option value="gallery_export">Export HTML Gallery / Contact Sheet&hellip;</option>
+                  <option value="gallery_export">Export Photos &amp; Galleries&hellip;</option>
                   <option value="html">HTML Report</option>
                   <option value="csv">CSV Spreadsheet</option>
                   <option value="json">JSON Data</option>
@@ -816,26 +816,26 @@
             </div>
 
             <div class="result-filter-chips hidden" id="result-filter-chips" role="group" aria-label="Result Filters">
-              <button type="button" class="rf-chip active" id="chip-filter-all" data-result-filter="all" data-i18n="sess.filter.all" aria-pressed="true">All</button>
+              <button type="button" class="rf-chip active" id="chip-filter-all" data-result-filter="all" data-i18n="sess.filter.all" aria-pressed="true" title="Show all duplicate sets in this scan">All</button>
               <div class="culling-menu-wrap hidden" id="culling-menu-wrap">
-                <button type="button" class="rf-chip rf-chip-culling-trigger" id="btn-culling-menu" data-i18n="sess.filter.culling" aria-haspopup="true" aria-expanded="false">Culling &#9662;</button>
+                <button type="button" class="rf-chip rf-chip-culling-trigger" id="btn-culling-menu" data-i18n="sess.filter.culling" aria-haspopup="true" aria-expanded="false" title="Filter sets by AI Culling attributes (blinks, blurry, smiling, eye contact, exposure, tilt, clutter)">Culling &#9662;</button>
                 <div class="culling-dropdown hidden" id="culling-dropdown" role="menu" aria-label="Smart Culling Filters">
-                  <button type="button" class="rf-chip rf-chip-blinks hidden" id="chip-filter-blinks" data-result-filter="blinks" aria-pressed="false" role="menuitem">Blinks (0)</button>
-                  <button type="button" class="rf-chip rf-chip-blurry hidden" id="chip-filter-blurry" data-result-filter="blurry" aria-pressed="false" role="menuitem">Blurry (0)</button>
-                  <button type="button" class="rf-chip rf-chip-smiling hidden" id="chip-filter-smiling" data-result-filter="smiling" aria-pressed="false" role="menuitem">Smiling (0)</button>
-                  <button type="button" class="rf-chip rf-chip-eye-contact hidden" id="chip-filter-eye-contact" data-result-filter="eye_contact" aria-pressed="false" role="menuitem">Eye Contact (0)</button>
-                  <button type="button" class="rf-chip rf-chip-talking hidden" id="chip-filter-talking" data-result-filter="talking" aria-pressed="false" role="menuitem">Talking (0)</button>
-                  <button type="button" class="rf-chip rf-chip-exposure hidden" id="chip-filter-exposure" data-result-filter="exposure" aria-pressed="false" role="menuitem">Exposure (0)</button>
-                  <button type="button" class="rf-chip rf-chip-tilted hidden" id="chip-filter-tilted" data-result-filter="tilted" aria-pressed="false" role="menuitem">Tilted (0)</button>
-                  <button type="button" class="rf-chip rf-chip-clutter hidden" id="chip-filter-clutter" data-result-filter="clutter" aria-pressed="false" role="menuitem">Clutter (0)</button>
+                  <button type="button" class="rf-chip rf-chip-blinks hidden" id="chip-filter-blinks" data-result-filter="blinks" aria-pressed="false" role="menuitem" title="Show sets containing detected closed-eye blinks">Blinks (0)</button>
+                  <button type="button" class="rf-chip rf-chip-blurry hidden" id="chip-filter-blurry" data-result-filter="blurry" aria-pressed="false" role="menuitem" title="Show sets containing blurry / out-of-focus shots">Blurry (0)</button>
+                  <button type="button" class="rf-chip rf-chip-smiling hidden" id="chip-filter-smiling" data-result-filter="smiling" aria-pressed="false" role="menuitem" title="Show sets containing smiling portraits">Smiling (0)</button>
+                  <button type="button" class="rf-chip rf-chip-eye-contact hidden" id="chip-filter-eye-contact" data-result-filter="eye_contact" aria-pressed="false" role="menuitem" title="Show sets with direct eye contact">Eye Contact (0)</button>
+                  <button type="button" class="rf-chip rf-chip-talking hidden" id="chip-filter-talking" data-result-filter="talking" aria-pressed="false" role="menuitem" title="Show sets with open-mouth / talking expressions">Talking (0)</button>
+                  <button type="button" class="rf-chip rf-chip-exposure hidden" id="chip-filter-exposure" data-result-filter="exposure" aria-pressed="false" role="menuitem" title="Show sets with over- or under-exposed photos">Exposure (0)</button>
+                  <button type="button" class="rf-chip rf-chip-tilted hidden" id="chip-filter-tilted" data-result-filter="tilted" aria-pressed="false" role="menuitem" title="Show sets with tilted horizons">Tilted (0)</button>
+                  <button type="button" class="rf-chip rf-chip-clutter hidden" id="chip-filter-clutter" data-result-filter="clutter" aria-pressed="false" role="menuitem" title="Show sets flagged as screenshots, documents, memes, or clutter">Clutter (0)</button>
                 </div>
               </div>
-              <button type="button" class="rf-chip rf-chip-catalog hidden" id="chip-filter-catalog" data-result-filter="catalog" aria-pressed="false">Catalog (0)</button>
+              <button type="button" class="rf-chip rf-chip-catalog hidden" id="chip-filter-catalog" data-result-filter="catalog" aria-pressed="false" title="Show sets with photos matched in your connected photo catalog">Catalog (0)</button>
               <button type="button" class="rf-chip rf-chip-person hidden" id="chip-filter-person" title="Click to clear person filter" aria-pressed="true">Person &times;</button>
               <button type="button" class="rf-chip rf-chip-gear hidden" id="chip-filter-gear" title="Click to clear gear filter" aria-pressed="true">Gear &times;</button>
               <span class="rf-chip-divider hidden" id="rf-chip-divider" aria-hidden="true"></span>
-              <button type="button" class="rf-chip qf-chip hidden" data-quick-filter="selected" id="qf-chip-selected" aria-pressed="false">Selected (0)</button>
-              <button type="button" class="rf-chip qf-chip hidden" data-quick-filter="bursts" id="qf-chip-bursts" aria-pressed="false">Bursts</button>
+              <button type="button" class="rf-chip qf-chip hidden" data-quick-filter="selected" id="qf-chip-selected" aria-pressed="false" title="Show only sets that have selected files">Selected (0)</button>
+              <button type="button" class="rf-chip qf-chip hidden" data-quick-filter="bursts" id="qf-chip-bursts" aria-pressed="false" title="Show only rapid burst-photo sequences">Bursts</button>
               <button type="button" class="rf-chip rf-chip-clutter-action hidden" id="btn-detect-clutter" title="Run local OpenCLIP clutter detection (screenshots, documents, memes, pocket shots, motion blur)">Detect Clutter (CLIP)</button>
             </div>
 
@@ -848,8 +848,8 @@
 
               <div class="toolbar-group">
                 <div class="segmented-control segmented-sm" id="view-mode-control" role="radiogroup" aria-label="Results View Mode" title="Switch between List and Thumbnail Grid view">
-                  <button class="seg-btn active" data-view="list" type="button" aria-pressed="true">List</button>
-                  <button class="seg-btn" data-view="grid" type="button" aria-pressed="false">Grid</button>
+                  <button class="seg-btn active" data-view="list" type="button" aria-pressed="true" title="Detailed list view with file metadata and badges">List</button>
+                  <button class="seg-btn" data-view="grid" type="button" aria-pressed="false" title="Visual thumbnail grid view">Grid</button>
                 </div>
                 <select class="input-select select-compact" id="select-sort" title="Sort Duplicate Sets">
                   <option value="default">Sort: Default</option>
@@ -877,8 +877,8 @@
           <div class="session-banner hidden" id="session-banner">
             <span class="session-banner-text" id="session-banner-text">Previous session available</span>
             <div class="toolbar-group">
-              <button class="btn btn-primary btn-xs" id="btn-restore-session">Restore Session</button>
-              <button class="btn btn-ghost btn-xs" id="btn-dismiss-session">Dismiss</button>
+              <button class="btn btn-primary btn-xs" id="btn-restore-session" title="Reload results from your previous scan session">Restore Session</button>
+              <button class="btn btn-ghost btn-xs" id="btn-dismiss-session" title="Dismiss the previous session notice">Dismiss</button>
             </div>
           </div>
 
@@ -891,10 +891,10 @@
               <h3>Ready to Find Duplicates</h3>
               <p>Add one or more folders to scan for exact, visually similar, burst, video, or audio duplicates.</p>
               <div class="quickstart-actions">
-                <button type="button" class="btn btn-primary btn-sm" id="btn-empty-add-folder">+ Add Folder</button>
-                <button type="button" class="btn btn-secondary btn-sm" id="btn-empty-import-check">Import Check</button>
-                <button type="button" class="btn btn-secondary btn-sm hidden" id="btn-empty-load-profile">Load Profile</button>
-                <button type="button" class="btn btn-secondary btn-sm hidden" id="btn-empty-restore-session">Restore Session</button>
+                <button type="button" class="btn btn-primary btn-sm" id="btn-empty-add-folder" title="Choose a folder to scan for duplicate photos, videos, or audio">+ Add Folder</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-empty-import-check" title="Compare a new import folder against an existing archive">Import Check</button>
+                <button type="button" class="btn btn-secondary btn-sm hidden" id="btn-empty-load-profile" title="Load a saved scan profile">Load Profile</button>
+                <button type="button" class="btn btn-secondary btn-sm hidden" id="btn-empty-restore-session" title="Restore your last duplicate scan session">Restore Session</button>
               </div>
               <div class="quickstart-engines">MobileNetV2 &middot; DINOv2 &middot; CLIP &middot; HEIC/RAW &middot; Video &middot; Audio</div>
             </div>
@@ -905,8 +905,8 @@
         <section class="tab-panel" id="panel-dashboard">
           <div class="dashboard-subtabs" role="tablist" aria-label="Dashboard Sections">
             <div class="segmented-control segmented-sm">
-              <button type="button" class="seg-btn active" id="btn-dash-tab-overview" data-dash-tab="overview" role="tab" aria-selected="true">Overview</button>
-              <button type="button" class="seg-btn" id="btn-dash-tab-gear" data-dash-tab="gear" role="tab" aria-selected="false">Gear &amp; Storage</button>
+              <button type="button" class="seg-btn active" id="btn-dash-tab-overview" data-dash-tab="overview" role="tab" aria-selected="true" title="Duplicate savings, storage health, Integrity Scrub, and 3-2-1 Backup Audit">Overview</button>
+              <button type="button" class="seg-btn" id="btn-dash-tab-gear" data-dash-tab="gear" role="tab" aria-selected="false" title="Camera/lens telemetry, Optical Lab 2.0 sharpness curves, AF heatmap, and storage">Gear &amp; Storage</button>
             </div>
             <button type="button" class="btn btn-secondary btn-xs hidden" id="btn-refresh-gear-analytics" title="Refresh lens, camera, and storage telemetry">Refresh</button>
           </div>
@@ -1034,7 +1034,7 @@
       </aside>
     </div>
 
-    <!-- Persistent Library Workspace (v9.28.2) -->
+    <!-- Persistent Library Workspace (v9.30.13) -->
     <section id="library-workspace" class="library-workspace hidden" aria-label="Persistent Library Workspace">
       <div class="library-topbar">
         <div class="library-topbar-search">
@@ -1042,8 +1042,8 @@
             <svg class="search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
             <input type="text" class="search-input" id="lib-search-input" data-i18n-placeholder="lib.search_placeholder" placeholder="Search keywords, EXIF, faces, people, OCR (e.g. kid, eyecontact, &lt;50mm, 2024, text:marathon)..." autocomplete="off" spellcheck="false" />
           </div>
-          <label class="lib-semantic-wrap" for="lib-semantic-toggle" data-help-title="AI Search (Search by Photo Content)" data-help-body="Find photos by what is shown in them — even without tags (e.g. 'sunset', 'dog on beach', or 'boy, -flower' to exclude flowers). Also supports camera, year, and text inside images (text:word).">
-            <input type="checkbox" id="lib-semantic-toggle" class="file-checkbox" />
+          <label class="lib-semantic-wrap" for="lib-semantic-toggle" title="Toggle offline AI Semantic Search by image content" data-help-title="AI Search (Search by Photo Content)" data-help-body="Find photos by what is shown in them — even without tags (e.g. 'sunset', 'dog on beach', or 'boy, -flower' to exclude flowers). Also supports camera, year, and text inside images (text:word).">
+            <input type="checkbox" id="lib-semantic-toggle" class="file-checkbox" title="Enable offline AI Semantic Search by image content" />
             <span>AI Search</span>
           </label>
           <select class="input-select select-compact" id="lib-sensitivity-select" title="How strict AI Search matches your query: Strict = fewer, closer matches · Balanced = recommended · Broad = more exploratory results" aria-label="Search Sensitivity">
@@ -1066,16 +1066,16 @@
             <button type="button" class="seg-btn active" id="btn-lib-view-grid" data-i18n="lib.view.grid" aria-pressed="true" title="Photo Grid View">Grid</button>
             <button type="button" class="seg-btn" id="btn-lib-view-map" data-i18n="lib.view.map" aria-pressed="false" title="Interactive Offline World Map" data-help-title="Offline World Map &amp; Spot Time Travel" data-help-body="Displays geotagged photos on a 100% offline vector map (opt-in Street Map layers available). Right-click any map cluster for Then &amp; Now Spot Time Travel.">Map</button>
           </div>
-          <button type="button" class="btn btn-secondary btn-sm" id="btn-lib-add-folder" data-i18n="lib.add_folder">+ Add Folder</button>
-          <button type="button" class="btn btn-primary btn-sm" id="btn-lib-sync" data-i18n="lib.sync" disabled data-help-title="Sync Library" data-help-body="Checks your Library folders for new or updated photos. Unchanged photos are skipped so syncing stays fast, and unplugged drives remain searchable.">Sync Library</button>
-          <button type="button" class="btn btn-danger btn-sm hidden" id="btn-lib-sync-cancel">Cancel Sync</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-lib-add-folder" data-i18n="lib.add_folder" title="Register a photo folder into your persistent Library archive">+ Add Folder</button>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-lib-sync" data-i18n="lib.sync" disabled title="Index new or updated photos across all connected Library folders" data-help-title="Sync Library" data-help-body="Checks your Library folders for new or updated photos. Unchanged photos are skipped so syncing stays fast, and unplugged drives remain searchable.">Sync Library</button>
+          <button type="button" class="btn btn-danger btn-sm hidden" id="btn-lib-sync-cancel" title="Cancel the running Library sync">Cancel Sync</button>
           <button type="button" class="btn btn-secondary btn-sm" id="btn-lib-stack-similar" data-i18n="lib.stack_similar" aria-pressed="false" title="Group visually similar photos or time-burst series into collapsible stacks" data-help-title="Stack Similar Photos" data-help-body="Groups near-identical photos or quick photo bursts into collapsible stacks with the sharpest photo on top. Click a stack badge to expand and edit the whole set at once.">Stack Similar</button>
 
           <span class="toolbar-divider" aria-hidden="true"></span>
 
-          <!-- Grouped Toolbar Menus (v9.28.2 Surface Cleanup — zero feature loss) -->
+          <!-- Grouped Toolbar Menus (v9.30.13 Surface Cleanup — zero feature loss) -->
           <div class="lib-toolbar-dropdown" id="lib-menu-ai">
-            <button type="button" class="btn btn-secondary btn-sm lib-dropdown-trigger" data-lib-dropdown="lib-menu-ai" data-i18n="lib.menu.ai" aria-haspopup="menu" aria-expanded="false">AI &amp; Culling &#9662;</button>
+            <button type="button" class="btn btn-secondary btn-sm lib-dropdown-trigger" data-lib-dropdown="lib-menu-ai" data-i18n="lib.menu.ai" aria-haspopup="menu" aria-expanded="false" title="Smart Highlights, Culling Rules, Survey Page, Find Person, Ask VLM, OCR &amp; Video Index">AI &amp; Culling &#9662;</button>
             <div class="lib-dropdown-menu" role="menu">
               <button type="button" class="lib-dropdown-item" id="btn-lib-highlights" data-i18n="lib.highlights" role="menuitem" title="Pick Best N diverse, high-quality Smart Highlights from the current Library view" data-help-title="Smart Highlights" data-help-body="Automatically picks your sharpest, best-looking, most varied photos from this view — skipping blinks, blurry shots, and near-identical repeats.">Highlights</button>
               <button type="button" class="lib-dropdown-item" id="btn-lib-culling-rules" data-i18n="lib.rules" role="menuitem" title="Visual Culling Rule Engine with mandatory Dry-Run preview and 1-click Ctrl+Z Undo">Rules&hellip;</button>
@@ -1089,7 +1089,7 @@
           </div>
 
           <div class="lib-toolbar-dropdown" id="lib-menu-batch">
-            <button type="button" class="btn btn-secondary btn-sm lib-dropdown-trigger" data-lib-dropdown="lib-menu-batch" data-i18n="lib.menu.batch" aria-haspopup="menu" aria-expanded="false">Import &amp; Export &#9662;</button>
+            <button type="button" class="btn btn-secondary btn-sm lib-dropdown-trigger" data-lib-dropdown="lib-menu-batch" data-i18n="lib.menu.batch" aria-haspopup="menu" aria-expanded="false" title="SD Card Import, Auto-Sync, Copy, Batch Rename, Photobook &amp; Export Photos/Galleries">Import &amp; Export &#9662;</button>
             <div class="lib-dropdown-menu" role="menu">
               <button type="button" class="lib-dropdown-item" id="btn-lib-import-card" data-i18n="lib.import_card" role="menuitem" title="Safely copy new photos from an SD card or camera folder into your Library (Read-Only on card, instant xxHash64 duplicate skip)">&#128190; Import Card&hellip;</button>
               <button type="button" class="lib-dropdown-item" id="btn-lib-auto-watch" role="menuitem" aria-pressed="false" title="Automatically detect new photos added to online Library folders (opt-in)" data-help-title="Auto-Sync" data-help-body="When turned on, new photos added to your connected Library folders are automatically detected and indexed in the background.">Auto-Sync: Off</button>
@@ -1097,14 +1097,14 @@
               <button type="button" class="lib-dropdown-item" id="btn-lib-copy-folder" data-i18n="lib.copy_folder" role="menuitem" disabled title="Copy selected library photos (or current album/page) to a folder without touching originals">Copy to Folder&hellip;</button>
               <button type="button" class="lib-dropdown-item" id="btn-lib-batch-rename" data-i18n="lib.batch_rename" role="menuitem" disabled title="Batch rename selected Library photos using EXIF date, camera, and sequence tokens (Ctrl+Z Undo)" data-help-title="Batch Rename" data-help-body="Rename many photos at once using patterns like Date + Camera + Number (e.g. 2026-06-15_Nikon_001.jpg). Shows a live preview first and supports Ctrl+Z Undo.">Batch Rename&hellip;</button>
               <button type="button" class="lib-dropdown-item" id="btn-lib-photobook" data-i18n="lib.photobook" role="menuitem" disabled title="Build a color-harmonized Photobook &amp; 300 DPI Print Sequence from selected photos or current album" data-help-title="Photobook &amp; Print Check" data-help-body="Arranges selected photos into visually harmonious book pages and warns you if any photo is too low-resolution for crisp printing.">Photobook&hellip;</button>
-              <button type="button" class="lib-dropdown-item" id="btn-lib-gallery-export" data-i18n="lib.gallery_print" role="menuitem" disabled title="Export Offline HTML Proofing Gallery or Print Contact Sheet (A4 / PDF)" data-help-title="Shareable Offline Gallery &amp; Contact Sheet" data-help-body="Saves a single offline web page you can send to family or clients to pick favorites — or a clean printable contact sheet (A4 / PDF). No cloud or internet needed.">Gallery / Print&hellip;</button>
+              <button type="button" class="lib-dropdown-item" id="btn-lib-gallery-export" data-i18n="lib.gallery_print" role="menuitem" disabled title="Export Photo Files (Web / Privacy / Print DPI), Offline Web Gallery (.html), or Print Contact Sheet (A4)" data-help-title="Export Photos, Offline Galleries &amp; Contact Sheets" data-help-body="Export privacy-safe JPEG/WebP photo files (GPS &amp; serials stripped, optional watermark, Print DPI check), a single shareable offline .html web gallery, or a printable A4 contact sheet.">Export Photos &amp; Galleries&hellip;</button>
               <div class="lib-dropdown-sep"></div>
               <button type="button" class="lib-dropdown-item" id="btn-lib-send-session" data-i18n="lib.check_session" role="menuitem" disabled title="Add selected photo folders to Session Mode for duplicate scanning">Check in Session</button>
             </div>
           </div>
 
           <div class="lib-toolbar-dropdown" id="lib-menu-catalog">
-            <button type="button" class="btn btn-secondary btn-sm lib-dropdown-trigger" data-lib-dropdown="lib-menu-catalog" data-i18n="lib.menu.catalog" aria-haspopup="menu" aria-expanded="false">Catalog &#9662;</button>
+            <button type="button" class="btn btn-secondary btn-sm lib-dropdown-trigger" data-lib-dropdown="lib-menu-catalog" data-i18n="lib.menu.catalog" aria-haspopup="menu" aria-expanded="false" title="Lightroom Classic, darktable Import, and XMP Sidecar Conflict tools">Catalog &#9662;</button>
             <div class="lib-dropdown-menu" role="menu">
               <button type="button" class="lib-dropdown-item hidden" id="btn-lib-send-catalog" role="menuitem" disabled title="Export selected library photos to Lightroom / darktable / digiKam">Send to LR</button>
               <button type="button" class="lib-dropdown-item" id="btn-lib-import-darktable" data-i18n="lib.dt_import" role="menuitem" title="Export XMP &amp; queue selected photos (or Winners) for darktable">darktable Import</button>
@@ -1211,7 +1211,7 @@
     </section>
   </div>
 
-  <!-- Custom Right-Click Context Menu (Grouped & Compact, v9.28.2) -->
+  <!-- Custom Right-Click Context Menu (Grouped & Compact, v9.30.13) -->
   <div class="context-menu hidden" id="context-menu" role="menu">
     <div class="ctx-section-label" data-i18n="ctx.sec.view_cull">View &amp; Cull</div>
     <button type="button" class="ctx-item" data-ctx="open-file" data-i18n="ctx.open_file" role="menuitem">Open File</button>
@@ -1260,7 +1260,7 @@
         <button type="button" class="ctx-item" data-ctx="fix-exif-date" data-i18n="ctx.fix_exif_date" role="menuitem">Fix Date from EXIF / Video Metadata</button>
         <div class="ctx-sep"></div>
         <button type="button" class="ctx-item" data-ctx="add-to-album" data-i18n="ctx.add_album" role="menuitem">Add to Album&hellip;</button>
-        <button type="button" class="ctx-item" data-ctx="export-gallery" data-i18n="ctx.export_gallery" role="menuitem">Export HTML Gallery / Sheet&hellip;</button>
+        <button type="button" class="ctx-item" data-ctx="export-gallery" data-i18n="ctx.export_gallery" role="menuitem">Export Photos &amp; Galleries&hellip;</button>
         <button type="button" class="ctx-item" data-ctx="open-survey" data-i18n="ctx.open_survey" role="menuitem">Open in Survey View&hellip;</button>
       </div>
     </div>
@@ -1283,7 +1283,7 @@
     </div>
   </div>
 
-  <!-- Fullscreen Knockout Survey View Overlay (v9.28.2) -->
+  <!-- Fullscreen Knockout Survey View Overlay (v9.30.13) -->
   <div class="survey-overlay hidden" id="survey-overlay" role="dialog" aria-modal="true" aria-label="Knockout Survey View"></div>
 
   <!-- In-App Confirmation Modal (PyWebView-safe replacement for window.confirm) -->
@@ -1504,7 +1504,7 @@
       <div class="modal-header-row">
         <div class="about-title-group">
           <h3 class="modal-title" id="about-modal-title">GlassBox Photo</h3>
-          <span class="version-badge" id="about-version-badge">v9.28.2</span>
+          <span class="version-badge" id="about-version-badge">v9.30.13</span>
         </div>
         <button type="button" class="icon-btn icon-btn-sm" id="btn-about-close-x" title="Close (Esc)" aria-label="Close">&times;</button>
       </div>
@@ -1543,7 +1543,7 @@
           id="btn-about-check-updates"
           title="On-click check against GitHub Releases (zero background network traffic)"
           data-help-title="Zero-Telemetry Update Check"
-          data-help-body="Checks GitHub Releases only when clicked — GlassBox Photo never connects to the internet in the background."
+          data-help-body="Checks GitHub Releases only when clicked — GlassBox Photo never connects to the internet in the background. Your Library, Faces, Settings &amp; Recovery Vault live safely in ~/.GlassBoxPhoto/ and automatic pre-upgrade snapshots are saved in ~/.GlassBoxPhoto/upgrade_backups/ before every version update."
         >Check for Updates</button>
         <button type="button" class="btn btn-secondary btn-sm" id="btn-about-copy-diagnostics">Copy Diagnostics</button>
         <button type="button" class="btn btn-primary btn-sm" id="btn-about-close">Close</button>
@@ -1807,7 +1807,7 @@
     </div>
   </div>
 
-  <!-- Document Deduplication (OCR) Modal (v9.28.2) -->
+  <!-- Document Deduplication (OCR) Modal (v9.30.13) -->
   <div class="modal-backdrop hidden" id="ocr-doc-modal" role="dialog" aria-modal="true" aria-labelledby="ocr-doc-modal-title">
     <div class="modal-card modal-card-wide">
       <div class="modal-header-row">
@@ -1826,7 +1826,7 @@
     </div>
   </div>
 
-  <!-- Library Video Player & Frame Grab Modal (v9.28.2) -->
+  <!-- Library Video Player & Frame Grab Modal (v9.30.13) -->
   <div class="modal-backdrop hidden" id="lib-video-modal" role="dialog" aria-modal="true" aria-labelledby="lib-video-modal-title">
     <div class="modal-card modal-card-wide">
       <div class="modal-header-row">
@@ -2248,63 +2248,126 @@
     </div>
   </div>
 
-  <!-- Offline HTML Proofing Gallery & Print Contact Sheet Export Modal -->
+  <!-- Export Photos, Offline Web Gallery & Print Contact Sheet Modal -->
   <div class="modal-backdrop hidden" id="gallery-export-modal" role="dialog" aria-modal="true" aria-labelledby="gallery-export-modal-title">
     <div class="modal-card modal-card-gallery-export">
       <div class="modal-header-row">
         <div class="gallery-export-title-wrap">
-          <h3 class="modal-title" id="gallery-export-modal-title">Offline HTML Gallery &amp; Contact Sheet</h3>
+          <h3 class="modal-title" id="gallery-export-modal-title" data-i18n="export.modal_title">Export</h3>
           <span class="selection-pill" id="gallery-export-scope-pill">0 selected photos</span>
         </div>
         <button type="button" class="icon-btn icon-btn-sm" id="btn-gallery-export-close" title="Close (Esc)" aria-label="Close">&times;</button>
       </div>
-      <p class="modal-subtitle">Generate a single self-contained offline <code>.html</code> file with embedded thumbnails &mdash; no external server or internet required.</p>
+      <p class="modal-subtitle" id="gallery-export-subtitle" data-i18n="export.subtitle">Export ready-to-share photo files, a single offline web gallery, or a printable A4 contact sheet &mdash; originals stay 100% read-only.</p>
 
       <div class="gallery-export-form">
         <div class="gallery-export-field">
-          <label class="field-label" for="input-gallery-title">Gallery / Sheet Title</label>
-          <input type="text" class="input-text" id="input-gallery-title" value="Photo Selection" maxlength="120" autocomplete="off" />
+          <span class="field-label" data-i18n="export.mode_label">Export Format</span>
+          <div class="segmented-control gallery-layout-control" id="gallery-layout-select" role="radiogroup" aria-label="Export Format">
+            <button type="button" class="seg-btn active" data-layout="privacy_web" data-i18n="export.tab.files" aria-pressed="true" title="Export privacy-safe JPEG/WebP copies with GPS &amp; serials stripped, optional watermark, and Print DPI check">Photo Files (Web / Print)</button>
+            <button type="button" class="seg-btn" data-layout="gallery" data-i18n="export.tab.gallery" aria-pressed="false" title="Create a single self-contained offline HTML proofing gallery with lightbox and favorites">Offline Web Gallery (.html)</button>
+            <button type="button" class="seg-btn" data-layout="contact_sheet" data-i18n="export.tab.sheet" aria-pressed="false" title="Create a printable A4 / Letter contact sheet with EXIF metadata and star ratings">Print Contact Sheet (A4)</button>
+          </div>
+          <div class="gallery-export-hint" id="gallery-layout-hint" data-i18n="export.hint.files">Export sRGB JPEG/WebP copies to a folder with GPS &amp; serial numbers stripped, optional watermark, and Print DPI check.</div>
         </div>
 
-        <div class="gallery-export-field">
-          <span class="field-label">Layout Mode</span>
-          <div class="segmented-control gallery-layout-control" id="gallery-layout-select" role="radiogroup" aria-label="Gallery Export Layout">
-            <button type="button" class="seg-btn active" data-layout="gallery" aria-pressed="true">Interactive Proofing Gallery (.html)</button>
-            <button type="button" class="seg-btn" data-layout="contact_sheet" aria-pressed="false">Print Contact Sheet (A4 / PDF)</button>
+        <div id="gallery-html-options" class="hidden">
+          <div class="gallery-export-field" id="gallery-title-field">
+            <label class="field-label" for="input-gallery-title" data-i18n="export.title_label">Gallery / Contact Sheet Title</label>
+            <input type="text" class="input-text" id="input-gallery-title" value="Photo Selection" maxlength="120" autocomplete="off" title="Heading displayed at the top of the exported HTML gallery or contact sheet" />
           </div>
-          <div class="gallery-export-hint" id="gallery-layout-hint">Self-contained offline HTML proofing gallery with lightbox, keyboard navigation, and client pick export.</div>
+
+          <div class="gallery-export-row">
+            <div class="gallery-export-field">
+              <label class="field-label" for="select-gallery-maxdim">Image Size</label>
+              <select class="input-select" id="select-gallery-maxdim" title="Maximum embedded image dimension in pixels">
+                <option value="800">800px (Compact)</option>
+                <option value="1200" selected>1200px (Balanced)</option>
+                <option value="1600">1600px (High Quality)</option>
+              </select>
+            </div>
+            <div class="gallery-export-field">
+              <label class="field-label" for="select-gallery-cols">Columns</label>
+              <select class="input-select" id="select-gallery-cols" title="Number of photo columns per row in the exported layout">
+                <option value="3">3 Columns</option>
+                <option value="4" selected>4 Columns</option>
+                <option value="5">5 Columns</option>
+              </select>
+            </div>
+          </div>
+
+          <label class="settings-toggle-row" for="chk-gallery-exif">
+            <input type="checkbox" id="chk-gallery-exif" class="file-checkbox" checked title="Display camera, lens, exposure settings, and star ratings beneath each photo" />
+            <span>Include Camera / EXIF &amp; Star Ratings</span>
+          </label>
         </div>
 
-        <div class="gallery-export-row">
-          <div class="gallery-export-field">
-            <label class="field-label" for="select-gallery-maxdim">Image Size</label>
-            <select class="input-select" id="select-gallery-maxdim">
-              <option value="800">800px (Compact)</option>
-              <option value="1200" selected>1200px (Balanced)</option>
-              <option value="1600">1600px (High Quality)</option>
-            </select>
+        <div id="gallery-privacy-options">
+          <div class="gallery-export-row">
+            <div class="gallery-export-field">
+              <label class="field-label" for="select-privacy-preset">Export Preset</label>
+              <select class="input-select" id="select-privacy-preset" title="Target resolution, file format, and quality preset for exported photo copies">
+                <option value="web_2048_no_gps" selected>Web / Social 2048px (No-GPS sRGB JPEG)</option>
+                <option value="web_webp_compact">Compact WebP 1920px (No-GPS)</option>
+                <option value="client_preview_watermark">Client Preview 1600px (Subtle Watermark)</option>
+                <option value="print_full_srgb">Print Master Full-Res (300 DPI sRGB Q95)</option>
+              </select>
+            </div>
+            <div class="gallery-export-field">
+              <label class="field-label" for="select-print-dpi-preset">Print DPI Check Size</label>
+              <div style="display:flex;gap:6px;align-items:center;">
+                <select class="input-select" id="select-print-dpi-preset" title="Target physical print format for live crop, bleed, and effective DPI preview">
+                  <option value="10x15">10&times;15 cm</option>
+                  <option value="13x18">13&times;18 cm</option>
+                  <option value="20x30" selected>20&times;30 cm</option>
+                  <option value="30x45">30&times;45 cm</option>
+                  <option value="a4">A4</option>
+                  <option value="a3">A3</option>
+                  <option value="a2">A2</option>
+                  <option value="square_20">Square 20&times;20</option>
+                  <option value="photobook_spread">Spread 40&times;20</option>
+                </select>
+                <button type="button" class="btn btn-secondary btn-xs" id="btn-run-print-dpi-check" style="white-space:nowrap;flex-shrink:0;" title="Preview effective print DPI, aspect-ratio crop, and 3 mm bleed safe area for selected photos">Check DPI</button>
+              </div>
+            </div>
           </div>
-          <div class="gallery-export-field">
-            <label class="field-label" for="select-gallery-cols">Columns</label>
-            <select class="input-select" id="select-gallery-cols">
-              <option value="3">3 Columns</option>
-              <option value="4" selected>4 Columns</option>
-              <option value="5">5 Columns</option>
-            </select>
-          </div>
-        </div>
 
-        <label class="settings-toggle-row" for="chk-gallery-exif">
-          <input type="checkbox" id="chk-gallery-exif" class="file-checkbox" checked />
-          <span>Include Camera / EXIF &amp; Star Ratings</span>
-        </label>
+          <label class="settings-toggle-row" for="chk-privacy-strip-exif">
+            <input type="checkbox" id="chk-privacy-strip-exif" class="file-checkbox" checked title="Remove GPS coordinates, camera/lens serial numbers, and MakerNotes from exported copies" />
+            <span>Strip GPS, Camera/Lens Serial Numbers &amp; MakerNotes (Originals 100% Read-Only)</span>
+          </label>
+
+          <label class="settings-toggle-row" for="chk-privacy-watermark">
+            <input type="checkbox" id="chk-privacy-watermark" class="file-checkbox" title="Overlay a subtle text watermark on exported copies" />
+            <span>Enable Subtle Watermark (Toggleable ON / OFF)</span>
+          </label>
+
+          <div class="gallery-export-row hidden" id="privacy-watermark-fields">
+            <div class="gallery-export-field">
+              <label class="field-label" for="input-privacy-watermark-text">Watermark / Copyright Text</label>
+              <input type="text" class="input-text" id="input-privacy-watermark-text" placeholder="e.g. (c) 2027 Your Name" maxlength="120" autocomplete="off" title="Text rendered in the watermark and embedded as copyright notice" />
+            </div>
+            <div class="gallery-export-field">
+              <label class="field-label" for="select-privacy-watermark-pos">Position</label>
+              <select class="input-select" id="select-privacy-watermark-pos" title="Corner or center placement of the watermark text">
+                <option value="bottom_right" selected>Bottom-Right</option>
+                <option value="bottom_left">Bottom-Left</option>
+                <option value="top_right">Top-Right</option>
+                <option value="top_left">Top-Left</option>
+                <option value="center">Center</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="gallery-export-result hidden" id="print-dpi-check-result" role="status" aria-live="polite"></div>
+        </div>
 
         <div class="gallery-export-result hidden" id="gallery-export-result" role="status" aria-live="polite"></div>
       </div>
 
       <div class="modal-actions">
-        <button type="button" class="btn btn-ghost btn-sm" id="btn-gallery-export-cancel">Cancel</button>
-        <button type="button" class="btn btn-primary btn-sm" id="btn-gallery-export-run">Export HTML Gallery</button>
+        <button type="button" class="btn btn-ghost btn-sm" id="btn-gallery-export-cancel" title="Close without exporting">Cancel</button>
+        <button type="button" class="btn btn-primary btn-sm" id="btn-gallery-export-run" title="Run the selected export format (originals remain 100% read-only)">Export Photo Files</button>
       </div>
     </div>
   </div>
@@ -2362,8 +2425,15 @@
 
         <div class="ingest-field">
           <label class="field-label" for="select-ingest-xmp-template">Apply XMP / Copyright Template on Import (Optional)</label>
-          <select class="input-select" id="select-ingest-xmp-template">
+          <select class="input-select" id="select-ingest-xmp-template" title="Optionally write a saved XMP copyright/creator/tag template to newly imported photos">
             <option value="">None (no metadata template)</option>
+          </select>
+        </div>
+
+        <div class="ingest-field">
+          <label class="field-label" for="select-ingest-culling-rule">Auto-Run Culling Rule After Import (Optional)</label>
+          <select class="input-select" id="select-ingest-culling-rule" title="Optionally run a saved Culling Rule automatically right after SD-card import finishes (Ctrl+Z undoable)">
+            <option value="">None (skip automatic culling rule)</option>
           </select>
         </div>
 
@@ -2407,7 +2477,7 @@
     </div>
   </div>
 
-  <!-- XMP Sidecar Conflict Diff Modal (v9.28.2) -->
+  <!-- XMP Sidecar Conflict Diff Modal (v9.30.13) -->
   <div class="modal-backdrop hidden" id="xmp-conflict-modal" role="dialog" aria-modal="true" aria-labelledby="xmp-conflict-modal-title">
     <div class="modal-card modal-card-wide xmp-conflict-modal-card">
       <div class="modal-header-row">
@@ -2426,7 +2496,7 @@
     </div>
   </div>
 
-  <!-- Assign GPS Location on Map Modal (v9.28.2: Pin + GPX Track Log) -->
+  <!-- Assign GPS Location on Map Modal (v9.30.13: Pin + GPX Track Log) -->
   <div id="geo-assign-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="geo-assign-modal-title">
     <div class="modal-card modal-card-wide modal-card-geo-assign">
       <div class="modal-header-row">
@@ -2541,7 +2611,7 @@
     </div>
   </div>
 
-  <!-- Visual Culling Rule Builder Modal (v9.28.2) -->
+  <!-- Visual Culling Rule Builder Modal (v9.30.13) -->
   <div class="modal-backdrop hidden" id="culling-rules-modal" role="dialog" aria-modal="true" aria-labelledby="culling-rules-title">
     <div class="modal-card modal-card-wide">
       <div class="modal-header-row">

@@ -25,7 +25,7 @@ from backend.audio_utils import get_audio_backend_info
 from backend.face_culling import get_face_culling_status
 from backend.text_search import delete_catalog_model, download_catalog_model, get_model_catalog
 from backend.video_utils import get_video_backend_info
-from config import APP_NAME, SUPPORTED_RAW_EXTENSIONS
+from config import APP_NAME, APP_VERSION, SUPPORTED_RAW_EXTENSIONS
 from utils.image_io import HEIC_SUPPORTED
 from web_api.schemas import (
     DeleteEmptyRequest,
@@ -796,5 +796,99 @@ def build_maintenance_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
         if deleted > 0:
             ctx.save_session()
         return {"deleted": deleted}
+
+    @router.get("/api/system/upgrade-backups")
+    def get_upgrade_backups() -> dict[str, Any]:
+        from backend.upgrade_safety import list_upgrade_snapshots
+        from config import APP_DIR
+
+        snaps = list_upgrade_snapshots(APP_DIR)
+        return {
+            "ok": True,
+            "app_dir": APP_DIR,
+            "count": len(snaps),
+            "snapshots": snaps,
+        }
+
+    # -- Stable /api/v1 Contract Metadata & Opt-In Local Hooks (v9.30.1) ----
+
+    @router.get("/api/v1/schema/meta")
+    def get_api_v1_schema_meta() -> dict[str, Any]:
+        from backend.local_hooks import HOOK_EVENTS
+
+        return {
+            "ok": True,
+            "api_version": "1.0",
+            "app_name": APP_NAME,
+            "app_version": APP_VERSION,
+            "frozen_contracts": [
+                "GET /api/v1/schema/meta",
+                "GET /api/v1/hooks",
+                "POST /api/v1/hooks",
+                "DELETE /api/v1/hooks/{hook_id}",
+                "POST /api/v1/hooks/test",
+                "GET /api/library/trips",
+                "POST /api/library/trips/preview-story",
+                "POST /api/library/trips/export-story",
+                "GET /api/library/optical-lab-v2",
+                "POST /api/export/privacy-batch",
+                "POST /api/export/print-check",
+                "GET /api/export/presets",
+            ],
+            "hook_events": list(HOOK_EVENTS),
+            "cli_entrypoint": "glassbox_cli.py",
+        }
+
+    @router.get("/api/v1/hooks")
+    def list_local_hooks() -> dict[str, Any]:
+        from backend.local_hooks import HOOK_EVENTS, get_hook_manager
+
+        mgr = get_hook_manager()
+        return {
+            "ok": True,
+            "events": list(HOOK_EVENTS),
+            "hooks": mgr.list_hooks(),
+            "history": mgr.list_history(),
+        }
+
+    @router.post("/api/v1/hooks")
+    def register_local_hook(payload: dict[str, Any]) -> dict[str, Any]:
+        from backend.local_hooks import get_hook_manager
+
+        mgr = get_hook_manager()
+        try:
+            hook = mgr.register_hook(
+                event=str(payload.get("event") or ""),
+                kind=str(payload.get("kind") or ""),
+                target=str(payload.get("target") or ""),
+                enabled=bool(payload.get("enabled", True)),
+                timeout_sec=float(payload.get("timeout_sec") or 5.0),
+                label=str(payload.get("label") or ""),
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"ok": True, "hook": hook}
+
+    @router.delete("/api/v1/hooks/{hook_id}")
+    def delete_local_hook(hook_id: str) -> dict[str, Any]:
+        from backend.local_hooks import get_hook_manager
+
+        mgr = get_hook_manager()
+        removed = mgr.remove_hook(hook_id)
+        if not removed:
+            raise HTTPException(status_code=404, detail="Hook not found.")
+        return {"ok": True, "removed": True, "hook_id": hook_id}
+
+    @router.post("/api/v1/hooks/test")
+    def test_local_hooks(payload: dict[str, Any]) -> dict[str, Any]:
+        from backend.local_hooks import get_hook_manager
+
+        event = str(payload.get("event") or "library.sync.completed").strip()
+        mgr = get_hook_manager()
+        try:
+            results = mgr.dispatch_sync(event, {"source": "api_v1_test", "test": True})
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"ok": True, "event": event, "results": results}
 
     return router

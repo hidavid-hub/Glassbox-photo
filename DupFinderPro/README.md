@@ -1,4 +1,4 @@
-# GlassBox Photo v9.28.2
+# GlassBox Photo v9.30.13
 
 [![Latest Release](https://img.shields.io/github/v/release/hidavid-hub/Glassbox-photo?style=flat-square)](https://github.com/hidavid-hub/Glassbox-photo/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/hidavid-hub/Glassbox-photo/total?style=flat-square&color=brightgreen)](https://github.com/hidavid-hub/Glassbox-photo/releases)
@@ -25,7 +25,7 @@
 ---
 
 ## Table of Contents
-1. [What's New in v9.28.2](#whats-new-in-v9282)
+1. [What's New in v9.30.13](#whats-new-in-v9292)
 2. [Two Clean Workspaces: Session vs. Library](#two-clean-workspaces-session-vs-library)
 3. [Session Mode — 9 Scan & Search Engines](#session-mode--9-scan--search-engines)
 4. [Persistent Library Mode, World Map & Time Travel](#persistent-library-mode-world-map--time-travel)
@@ -42,10 +42,11 @@
 
 ---
 
-## What's New in v9.28.2
+## What's New in v9.30.13
 
 | Feature | Highlights |
 | :--- | :--- |
+| **Automatic Trip Chapters & Day Clustering (`v9.29.0`)** | Pure-Python spatio-temporal clustering engine (`backend/trip_chapters.py`, `GET /api/library/trips`) automatically groups shoots into Trips and chronological **Day Chapters** using EXIF timestamps, GPS coordinates (`distance_km` + downsampled route polyline), offline place names (`Zürich → Zermatt`), recognized people, and top daily highlights (`★ Winners` & `aesthetic_score`). |
 | **Privacy-Safe Web / Social Batch Export (`v9.28.0`)** | 100% read-only on originals (`backend/export_pipeline.py`, `POST /api/export/privacy-batch`): exports selected winners to **JPEG / WebP / AVIF** (sRGB-verified via ICC conversion) with max long-edge resizing, atomic temp-file writes, and configurable **EXIF / GPS / Camera & Lens Serial Number / MakerNote stripping** (plus optional copyright notice). |
 | **Optical Lab 2.0: Lens Sharpness Curve & AF Hit-Rate Engine (`v9.27.0`)** | Pure-Python read-only analytics engine (`backend/optical_lab_v2.py`, `GET /api/library/optical-lab-v2`) computing per-lens **Sharpness vs. Aperture curves** (with 1/3-stop f-number snapping, 10%-trimmed outlier filtering & automatic **Sweet-Spot Aperture** detection), a **3×3 Center-vs.-Mid-vs.-Edge AF Hit-Rate Heatmap** combining `backend/af_points.py` (8 camera brands) with per-photo sharpness, and a 7-range **Focal-Length Usage Advisor** with keeper rates. |
 | **Local Client & Family Proofing Portal (`v9.26.0` — Zero-Cloud LAN)** | Strictly isolated tokenized read-only proofing sessions (`/proofing/<token>`, `/api/proofing/sessions`) using opaque photo IDs (`p0001`, …) with zero host path leakage, optional PBKDF2-HMAC-SHA256 PIN + `HttpOnly; SameSite=Strict` cookie, 1-click session revocation, and live favorites / `0–5★` votes / reviewer notes. |

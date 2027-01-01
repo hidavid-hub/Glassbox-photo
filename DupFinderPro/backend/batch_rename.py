@@ -113,6 +113,7 @@ def _render_template(
     camera: str,
     orig: str,
     seq: int,
+    ocr: str = "",
 ) -> str:
     """Renders case-insensitive rename tokens in `template`."""
 
@@ -129,6 +130,8 @@ def _render_template(
             return camera
         if name == "orig":
             return orig
+        if name in ("ocr", "text"):
+            return ocr or "NoText"
         if name == "seq":
             if fmt_spec:
                 width_str = fmt_spec.rstrip("dD").lstrip("0") or fmt_spec.rstrip("dD")
@@ -201,6 +204,9 @@ def plan_batch_rename(
         yyyy, mm, dd = _resolve_date_parts(norm_src, meta)
         raw_camera = str(meta.get("camera") or "").strip()
         camera_clean = _FORBIDDEN_CHARS_RE.sub("_", raw_camera).strip(" .") if raw_camera else "Unknown"
+        raw_ocr = str(meta.get("ocr_text") or "").strip()
+        ocr_words = " ".join(raw_ocr.split())[:32].strip()
+        ocr_clean = _FORBIDDEN_CHARS_RE.sub("_", ocr_words).replace(" ", "_").strip(" ._") if ocr_words else ""
 
         rendered = _render_template(
             eff_template,
@@ -210,6 +216,7 @@ def plan_batch_rename(
             camera=camera_clean,
             orig=orig_stem,
             seq=seq_cursor,
+            ocr=ocr_clean,
         )
         seq_cursor += 1
 

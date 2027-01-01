@@ -97,6 +97,19 @@ export class WorldMapView {
     this.showToast = options.showToast || (() => {});
     this.onSelectRegion = options.onSelectRegion || null;
     this.onSpotTimeTravel = options.onSpotTimeTravel || null;
+    this.onOpenPhotobook = options.onOpenPhotobook || null;
+    this.onOpenGpsAssign = options.onOpenGpsAssign || null;
+    this.tripsOpen = false;
+    this.tripsLoading = false;
+    this.trips = [];
+    this.activeTripId = null;
+    this.activeDayNum = null;
+    this.lastExportedStory = null;
+    this.lastProofingSession = null;
+    this.storyPreview = null;
+    this.storyPreviewMaxDim = 960;
+    this.storyPreviewPerDay = 6;
+    this.storyExporting = false;
 
     this.zoom = 1.8; // continuous Web Mercator zoom [1..16]
     this.centerX = 0.5; // normalized Mercator [0..1]
@@ -111,6 +124,8 @@ export class WorldMapView {
 
     this.lastFetchedZoomLevel = null;
     this.zoomDebounceTimer = null;
+    this._staleTileTimer = null;
+    this._dragRafId = 0;
 
     this.dragging = false;
     this.dragMoved = false;
@@ -133,7 +148,12 @@ export class WorldMapView {
       const worldPx = 256 * Math.pow(2, this.zoom);
       this.centerX = clamp(this.dragStartCenterX - dx / worldPx, 0.02, 0.98);
       this.centerY = clamp(this.dragStartCenterY - dy / worldPx, 0.04, 0.96);
-      this._updateViewport();
+      if (!this._dragRafId) {
+        this._dragRafId = window.requestAnimationFrame(() => {
+          this._dragRafId = 0;
+          this._updateViewport();
+        });
+      }
     };
 
     this._onWindowUp = () => {
@@ -198,6 +218,10 @@ export class WorldMapView {
       } else if (this.rootId !== null && this.rootId !== undefined) {
         params.set("root_id", String(this.rootId));
       }
+      const prevOnlineTiles = this.onlineTiles;
+      const prevTileStyle = this.tileStyle;
+      const prevGeoInstalled = this.offlineGeojsonInstalled;
+      const prevGeotagged = this.totalGeotagged;
       const data = await this.apiFetch(`/api/library/map?${params.toString()}`);
       this.totalGeotagged = Number(data?.total_geotagged ?? 0);
       this.clusters = Array.isArray(data?.clusters) ? data.clusters : [];
@@ -209,7 +233,18 @@ export class WorldMapView {
       if (!this.onlineTiles && this.offlineGeojsonInstalled && this.geojsonPaths === null) {
         await this._ensureGeojsonLoaded();
       }
-      this.render();
+      const canFastRefresh =
+        Boolean(this._stageEl && this._stageEl.isConnected) &&
+        this.totalGeotagged > 0 &&
+        prevGeotagged > 0 &&
+        this.onlineTiles === prevOnlineTiles &&
+        this.tileStyle === prevTileStyle &&
+        this.offlineGeojsonInstalled === prevGeoInstalled;
+      if (canFastRefresh) {
+        this._refreshPinsDom();
+      } else {
+        this.render();
+      }
     } catch (err) {
       this.containerEl.innerHTML = `<div class="empty-state"><h3>World Map Unavailable</h3><p>${escHtml(err.message)}</p></div>`;
     }
@@ -370,12 +405,11 @@ export class WorldMapView {
       const originX = stageW / 2 - this.centerX * worldPx;
       const originY = stageH / 2 - this.centerY * worldPx;
 
-      const txMin = Math.floor(-originX / tilePx) - 1;
-      const txMax = Math.ceil((stageW - originX) / tilePx);
-      const tyMin = Math.max(0, Math.floor(-originY / tilePx) - 1);
-      const tyMax = Math.min(numTiles - 1, Math.ceil((stageH - originY) / tilePx));
+      const txMin = Math.floor(-originX / tilePx);
+      const txMax = Math.ceil((stageW - originX) / tilePx) - 1;
+      const tyMin = Math.max(0, Math.floor(-originY / tilePx));
+      const tyMax = Math.min(numTiles - 1, Math.ceil((stageH - originY) / tilePx) - 1);
 
-      const style = encodeURIComponent(this.tileStyle || "dark");
       const wantedKeys = new Set();
       const existingByKey = new Map();
       tilesLayer.querySelectorAll("img.map-tile-img").forEach((img) => {
@@ -384,6 +418,10 @@ export class WorldMapView {
 
       const frag = document.createDocumentFragment();
       const sizeCss = `${Math.ceil(tilePx) + 1}px`;
+      let pendingNewCount = 0;
+      const cleanupStale = () => {
+        tilesLayer.querySelectorAll("img.map-tile-img[data-stale='1']").forEach((el) => el.remove());
+      };
       for (let ty = tyMin; ty <= tyMax; ty++) {
         for (let tx = txMin; tx <= txMax; tx++) {
           const txWrapped = ((tx % numTiles) + numTiles) % numTiles;
@@ -396,14 +434,30 @@ export class WorldMapView {
             img = document.createElement("img");
             img.className = "map-tile-img";
             img.dataset.tileKey = key;
+            img.dataset.tz = String(tz);
             img.alt = "";
             img.draggable = false;
             img.decoding = "async";
+            img.style.zIndex = "2";
+            pendingNewCount += 1;
+            const onSettled = () => {
+              pendingNewCount = Math.max(0, pendingNewCount - 1);
+              if (pendingNewCount === 0) cleanupStale();
+            };
+            img.addEventListener("load", onSettled, { once: true });
+            img.addEventListener(
+              "error",
+              () => {
+                img.style.opacity = "0";
+                onSettled();
+              },
+              { once: true }
+            );
             img.src = `/api/map/tile/osm/${tz}/${txWrapped}/${ty}?v=2`;
-            img.addEventListener("error", () => {
-              img.style.opacity = "0";
-            });
             frag.appendChild(img);
+          } else {
+            img.removeAttribute("data-stale");
+            img.style.zIndex = "2";
           }
           img.style.left = `${leftPx}px`;
           img.style.top = `${topPx}px`;
@@ -412,7 +466,18 @@ export class WorldMapView {
         }
       }
       for (const [key, img] of existingByKey.entries()) {
-        if (!wantedKeys.has(key)) img.remove();
+        if (!wantedKeys.has(key)) {
+          if (pendingNewCount > 0 && img.complete && img.naturalWidth > 0) {
+            img.dataset.stale = "1";
+            img.style.zIndex = "1";
+          } else {
+            img.remove();
+          }
+        }
+      }
+      if (pendingNewCount > 0) {
+        clearTimeout(this._staleTileTimer);
+        this._staleTileTimer = setTimeout(cleanupStale, 900);
       }
       tilesLayer.appendChild(frag);
     }
@@ -433,6 +498,347 @@ export class WorldMapView {
         }
       });
     }
+
+    // 4. Draw Active Trip Chronological Route Polyline & Day Markers (v9.29.1)
+    this._renderTripRouteSvg(worldPx, stageW, stageH);
+  }
+
+  _getActiveTrip() {
+    if (!this.activeTripId || !Array.isArray(this.trips)) return null;
+    return this.trips.find((t) => t.trip_id === this.activeTripId) || null;
+  }
+
+  _renderTripRouteSvg(worldPx, stageW, stageH) {
+    const svg = this._stageEl?.querySelector("#lib-map-route-svg");
+    if (!svg) return;
+    const trip = this._getActiveTrip();
+    if (!trip || !Array.isArray(trip.route_points) || trip.route_points.length < 1) {
+      svg.innerHTML = "";
+      return;
+    }
+    const pts = trip.route_points.map((pt) => {
+      const [mx, my] = lonLatToMercator(pt.lon, pt.lat);
+      const px = (mx - this.centerX) * worldPx + stageW / 2;
+      const py = (my - this.centerY) * worldPx + stageH / 2;
+      return { px, py, day: pt.day, place: pt.place || "" };
+    });
+    const poly = pts.map((p) => `${p.px.toFixed(1)},${p.py.toFixed(1)}`).join(" ");
+    const daySeen = new Set();
+    const markers = [];
+    for (const p of pts) {
+      if (daySeen.has(p.day)) continue;
+      daySeen.add(p.day);
+      const isFocusedDay = this.activeDayNum === p.day;
+      markers.push(`
+        <g class="map-route-day-node ${isFocusedDay ? "is-active" : ""}">
+          <circle cx="${p.px.toFixed(1)}" cy="${p.py.toFixed(1)}" r="${isFocusedDay ? 12 : 10}" />
+          <text x="${p.px.toFixed(1)}" y="${(p.py + 3.5).toFixed(1)}" text-anchor="middle">D${p.day}</text>
+        </g>
+      `);
+    }
+    svg.innerHTML = `
+      ${pts.length >= 2 ? `<polyline class="map-route-line" points="${poly}" />` : ""}
+      ${markers.join("")}
+    `;
+  }
+
+  _fitRoutePoints(points) {
+    if (!Array.isArray(points) || !points.length || !this._stageEl) return;
+    let minX = 1, maxX = 0, minY = 1, maxY = 0;
+    for (const pt of points) {
+      const [mx, my] = lonLatToMercator(pt.lon, pt.lat);
+      if (mx < minX) minX = mx;
+      if (mx > maxX) maxX = mx;
+      if (my < minY) minY = my;
+      if (my > maxY) maxY = my;
+    }
+    this.centerX = clamp((minX + maxX) / 2, 0, 1);
+    this.centerY = clamp((minY + maxY) / 2, 0, 1);
+    const span = Math.max(maxX - minX, maxY - minY, 0.002);
+    const rect = this._stageEl.getBoundingClientRect();
+    const baseSize = Math.max(256, Math.min(rect.width || 640, rect.height || 420));
+    const targetZoom = Math.log2((baseSize * 0.65) / (span * 256));
+    this.zoom = clamp(targetZoom, 1.5, 13.0);
+    const zLbl = this.containerEl?.querySelector("#lib-map-zoom-label");
+    if (zLbl) zLbl.textContent = `Z${this.zoom.toFixed(1)}`;
+    this._updateViewport();
+  }
+
+  async toggleTripsPanel() {
+    this.tripsOpen = !this.tripsOpen;
+    if (this.tripsOpen && !this.trips.length && typeof this.apiFetch === "function") {
+      this.tripsLoading = true;
+      this.render();
+      try {
+        const res = await this.apiFetch("/api/library/trips?min_photos=2&max_trips=40");
+        this.trips = Array.isArray(res?.trips) ? res.trips : [];
+        if (this.trips.length && !this.activeTripId) {
+          this.activeTripId = this.trips[0].trip_id;
+        }
+      } catch (err) {
+        this.showToast(`Could not load trips: ${err?.message || err}`, "error");
+      } finally {
+        this.tripsLoading = false;
+      }
+    }
+    this.render();
+    const active = this._getActiveTrip();
+    if (this.tripsOpen && active?.route_points?.length) {
+      this._fitRoutePoints(active.route_points);
+    }
+  }
+
+  _getTripHighlightPaths(trip) {
+    if (!trip || !Array.isArray(trip.chapters)) return [];
+    const seen = new Set();
+    const out = [];
+    for (const ch of trip.chapters) {
+      for (const hi of ch.highlights || []) {
+        const p = String(hi?.path || "").trim();
+        if (p && !seen.has(p)) {
+          seen.add(p);
+          out.push(p);
+        }
+      }
+    }
+    return out;
+  }
+
+  _getTripAllPaths(trip) {
+    if (!trip || !Array.isArray(trip.chapters)) return [];
+    const seen = new Set();
+    const out = [];
+    for (const ch of trip.chapters) {
+      for (const raw of ch.paths || []) {
+        const p = String(raw || "").trim();
+        if (p && !seen.has(p)) {
+          seen.add(p);
+          out.push(p);
+        }
+      }
+    }
+    return out.length ? out : this._getTripHighlightPaths(trip);
+  }
+
+  async openTripInProofing() {
+    const active = this._getActiveTrip();
+    if (!active || typeof this.apiFetch !== "function") return;
+    const paths = this._getTripHighlightPaths(active);
+    if (!paths.length) {
+      this.showToast("No highlight photos available for this trip.", "warning");
+      return;
+    }
+    try {
+      const res = await this.apiFetch("/api/proofing/sessions", {
+        method: "POST",
+        body: {
+          title: String(active.title || "Trip Proofing").slice(0, 120),
+          paths,
+        },
+      });
+      const sess = res?.session || res || {};
+      const token = String(sess.token || "").trim();
+      const relUrl = token ? `/proofing/${encodeURIComponent(token)}` : "";
+      const fullUrl = relUrl ? `${window.location.origin}${relUrl}` : "";
+      this.lastProofingSession = token
+        ? { token, url: fullUrl, relUrl, title: String(active.title || "Trip Proofing"), count: paths.length }
+        : null;
+      this.showToast(`Proofing session created (${paths.length} trip highlights).`, "success");
+      this.render();
+    } catch (err) {
+      this.showToast(`Could not create proofing session: ${err?.message || err}`, "error");
+    }
+  }
+
+  async openStoryPreview() {
+    if (!this.activeTripId || typeof this.apiFetch !== "function") return;
+    try {
+      const res = await this.apiFetch("/api/library/trips/preview-story", {
+        method: "POST",
+        body: {
+          trip_id: this.activeTripId,
+          max_photos_per_day: this.storyPreviewPerDay,
+        },
+      });
+      this.storyPreview = res;
+      this.lastExportedStory = null;
+      this.render();
+    } catch (err) {
+      this.showToast(`Could not load story preview: ${err?.message || err}`, "error");
+    }
+  }
+
+  _buildStoryPreviewModalHtml() {
+    const pv = this.storyPreview;
+    if (!pv) return "";
+    const chapters = Array.isArray(pv.chapters) ? pv.chapters : [];
+    const totalHighlights = chapters.reduce(
+      (acc, ch) => acc + Math.min(this.storyPreviewPerDay, (ch.highlights || []).length),
+      0
+    );
+    const metaParts = [
+      `${pv.day_count || chapters.length} days`,
+      `${totalHighlights} highlight photos`,
+    ];
+    if (pv.distance_km > 0) metaParts.push(`${pv.distance_km} km`);
+    if (pv.people?.length) metaParts.push(`With: ${pv.people.slice(0, 5).join(", ")}`);
+
+    const chaptersHtml = chapters
+      .map((ch) => {
+        const imgs = (ch.highlights || [])
+          .slice(0, this.storyPreviewPerDay)
+          .map((hi) => {
+            const url = `/api/thumbnail?path=${encodeURIComponent(hi.path || "")}&size=256`;
+            return `<figure class="trip-pv-card"><img src="${url}" alt="${escHtml(hi.filename || "")}" loading="lazy"/><figcaption>${escHtml(hi.filename || "")}</figcaption></figure>`;
+          })
+          .join("");
+        return `<div class="trip-pv-chapter"><div class="trip-pv-ch-title">${escHtml(ch.title || "")}</div><div class="trip-pv-grid">${imgs}</div></div>`;
+      })
+      .join("");
+
+    const resultHtml = this.lastExportedStory?.path
+      ? `<div class="trip-pv-result">
+           <span class="map-trip-export-name" title="${escHtml(this.lastExportedStory.path)}">${escHtml(this.lastExportedStory.filename || "story.html")}</span>
+           <div class="map-trip-export-actions">
+             <button type="button" class="btn btn-primary btn-xs" id="btn-pv-story-open" title="Open exported Travel Story in your browser">Open in Browser</button>
+             <button type="button" class="btn btn-secondary btn-xs" id="btn-pv-story-folder" title="Show exported Travel Story in Explorer">Show in Folder</button>
+           </div>
+         </div>`
+      : "";
+
+    return `
+      <div class="trip-story-modal-backdrop" id="trip-story-preview-modal" role="dialog" aria-modal="true" aria-label="Travel Story Preview">
+        <div class="trip-story-modal-card">
+          <div class="trip-pv-hdr">
+            <div>
+              <strong>Travel Story Preview</strong>
+              <span class="trip-pv-meta">${escHtml(metaParts.join(" · "))}</span>
+            </div>
+            <button type="button" class="icon-btn icon-btn-sm" id="btn-pv-story-close" title="Close Travel Story Preview" aria-label="Close">&times;</button>
+          </div>
+          <div class="trip-pv-controls">
+            <label class="trip-pv-field trip-pv-field-grow">
+              <span>Story Title</span>
+              <input type="text" class="input-text" id="input-pv-story-title" title="Custom title for the exported HTML Travel Story" value="${escHtml(pv.title || "")}" maxlength="140" />
+            </label>
+            <label class="trip-pv-field">
+              <span>Image Size</span>
+              <select class="input-select" id="select-pv-story-dim" title="Maximum embedded photo dimension (larger = sharper, bigger file)">
+                <option value="640" ${this.storyPreviewMaxDim === 640 ? "selected" : ""}>640px (Compact)</option>
+                <option value="960" ${this.storyPreviewMaxDim === 960 ? "selected" : ""}>960px (Balanced)</option>
+                <option value="1400" ${this.storyPreviewMaxDim === 1400 ? "selected" : ""}>1400px (High)</option>
+              </select>
+            </label>
+            <label class="trip-pv-field">
+              <span>Photos / Day</span>
+              <select class="input-select" id="select-pv-story-perday" title="Maximum highlight photos included per day chapter">
+                <option value="4" ${this.storyPreviewPerDay === 4 ? "selected" : ""}>4 / day</option>
+                <option value="6" ${this.storyPreviewPerDay === 6 ? "selected" : ""}>6 / day</option>
+                <option value="9" ${this.storyPreviewPerDay === 9 ? "selected" : ""}>9 / day</option>
+                <option value="12" ${this.storyPreviewPerDay === 12 ? "selected" : ""}>12 / day</option>
+              </select>
+            </label>
+          </div>
+          <div class="trip-pv-body">
+            ${pv.route_svg ? `<div class="trip-pv-map">${pv.route_svg}</div>` : ""}
+            ${chaptersHtml}
+          </div>
+          ${resultHtml}
+          <div class="trip-pv-footer">
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-pv-story-cancel" title="Close without exporting">Cancel</button>
+            <button type="button" class="btn btn-primary btn-sm" id="btn-pv-story-export" title="Generate and save a self-contained offline HTML Travel Story" ${this.storyExporting ? "disabled" : ""}>${this.storyExporting ? "Exporting…" : "Export Travel Story (.html)"}</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  _buildTripsDrawerHtml() {
+    if (!this.tripsOpen) return "";
+    if (this.tripsLoading) {
+      return `<aside class="map-trips-drawer" id="lib-map-trips-drawer"><div class="map-trips-empty">Clustering trips&hellip;</div></aside>`;
+    }
+    if (!this.trips.length) {
+      return `<aside class="map-trips-drawer" id="lib-map-trips-drawer"><div class="map-trips-empty">No multi-photo trips detected yet.</div></aside>`;
+    }
+    const listHtml = this.trips
+      .map((trip) => {
+        const isActive = trip.trip_id === this.activeTripId;
+        const peopleHtml = trip.people?.length ? `<span class="map-trip-meta">With: ${escHtml(trip.people.slice(0, 4).join(", "))}</span>` : "";
+        const distHtml = trip.distance_km > 0 ? ` &middot; ${trip.distance_km} km` : "";
+        const chaptersHtml = isActive
+          ? `<div class="map-trip-chapters">${(trip.chapters || [])
+              .map((ch) => {
+                const isDayActive = this.activeDayNum === ch.day_number;
+                const thumbsHtml = (ch.highlights || [])
+                  .slice(0, 4)
+                  .map(
+                    (h) =>
+                      `<img class="map-trip-hi-thumb" src="/api/thumbnail?path=${encodeURIComponent(h.path)}&size=120" alt="${escHtml(h.filename)}" loading="lazy" />`
+                  )
+                  .join("");
+                return `
+                  <button type="button" class="map-trip-day-btn ${isDayActive ? "is-active" : ""}" data-trip-day="${ch.day_number}" title="Zoom map to this day's stops">
+                    <div class="map-trip-day-title">${escHtml(ch.title)}</div>
+                    ${thumbsHtml ? `<div class="map-trip-hi-strip">${thumbsHtml}</div>` : ""}
+                  </button>
+                `;
+              })
+              .join("")}</div>`
+          : "";
+        return `
+          <div class="map-trip-card ${isActive ? "is-active" : ""}">
+            <button type="button" class="map-trip-head" data-trip-id="${escHtml(trip.trip_id)}" title="Focus this trip's route and day chapters on the map">
+              <strong>${escHtml(trip.title)}</strong>
+              <span class="map-trip-meta">${trip.day_count}d &middot; ${trip.photo_count} photos${distHtml}</span>
+              ${peopleHtml}
+            </button>
+            ${chaptersHtml}
+          </div>
+        `;
+      })
+      .join("");
+    const exportBannerHtml = this.lastExportedStory?.path
+      ? `<div class="map-trip-export-banner">
+           <span class="map-trip-export-name" title="${escHtml(this.lastExportedStory.path)}">${escHtml(this.lastExportedStory.filename || "story.html")}</span>
+           <div class="map-trip-export-actions">
+             <button type="button" class="btn btn-primary btn-xs" id="btn-map-story-open" title="Open exported Travel Story in your browser">Open</button>
+             <button type="button" class="btn btn-secondary btn-xs" id="btn-map-story-folder" title="Show exported Travel Story in Explorer">Folder</button>
+           </div>
+         </div>`
+      : "";
+    const proofingBannerHtml = this.lastProofingSession?.url
+      ? `<div class="map-trip-export-banner">
+           <span class="map-trip-export-name" title="${escHtml(this.lastProofingSession.url)}">Proofing Ready (${this.lastProofingSession.count} photos)</span>
+           <div class="map-trip-export-actions">
+             <button type="button" class="btn btn-primary btn-xs" id="btn-map-proofing-open" title="Open read-only Client Proofing Gallery in a new tab">Open</button>
+             <button type="button" class="btn btn-secondary btn-xs" id="btn-map-proofing-qr" title="Show offline scannable QR code for phone or tablet">QR</button>
+             <button type="button" class="btn btn-secondary btn-xs" id="btn-map-proofing-copy" title="Copy local Client Proofing URL to clipboard">Copy URL</button>
+           </div>
+         </div>
+         ${
+           this.lastProofingSession.showQr
+             ? `<div style="display:flex;justify-content:center;padding:8px;background:#fff;border-bottom:1px solid var(--border);"><img src="/api/proofing/sessions/${encodeURIComponent(this.lastProofingSession.token)}/qr.svg" alt="Proofing QR Code" style="width:140px;height:140px;" /></div>`
+             : ""
+         }`
+      : "";
+    return `
+      <aside class="map-trips-drawer" id="lib-map-trips-drawer" aria-label="Trip Chapters">
+        <div class="map-trips-drawer-hdr">
+          <strong>Trip Chapters (${this.trips.length})</strong>
+          <div style="display:flex;gap:4px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-accent-soft btn-xs" id="btn-map-trip-export" ${this.activeTripId ? "" : "disabled"} title="Preview and export active trip as a 100% offline HTML Travel Story">Export Story</button>
+            <button type="button" class="btn btn-secondary btn-xs" id="btn-map-trip-photobook" ${this.activeTripId ? "" : "disabled"} title="Send active trip highlights directly to the Photobook &amp; 300 DPI Builder">Photobook</button>
+            <button type="button" class="btn btn-secondary btn-xs" id="btn-map-trip-proofing" ${this.activeTripId ? "" : "disabled"} title="Create a read-only local Client / Family Proofing Portal session for this trip">Proofing</button>
+            <button type="button" class="btn btn-secondary btn-xs" id="btn-map-trip-gpx" ${this.activeTripId ? "" : "disabled"} title="Assign GPS coordinates or match a .gpx Track Log to all photos in this trip">+ GPS / GPX</button>
+            <button type="button" class="btn btn-ghost btn-xs" id="btn-map-trips-clear" title="Clear active trip selection and route overlay">Clear</button>
+          </div>
+        </div>
+        ${exportBannerHtml}
+        ${proofingBannerHtml}
+        <div class="map-trips-list">${listHtml}</div>
+      </aside>
+    `;
   }
 
   _buildPinsHtml() {
@@ -449,6 +855,7 @@ export class WorldMapView {
                   data-mx="${mx.toFixed(9)}"
                   data-my="${my.toFixed(9)}"
                   style="width:${size}px;height:${size}px;"
+                  title="${escHtml(c.label || "Cluster")}: ${cnt.toLocaleString()} photo${cnt === 1 ? "" : "s"} — click to filter, right-click for Spot Time Travel"
                   aria-label="${escHtml(c.label || "Cluster")}: ${cnt} photos">
             <span>${escHtml(countStr)}</span>
           </button>
@@ -553,6 +960,7 @@ export class WorldMapView {
           ${downloadBtnHtml}
         </div>
         <div class="lib-map-controls">
+          <button type="button" class="btn ${this.tripsOpen ? "btn-primary" : "btn-secondary"} btn-xs" id="btn-map-trips" aria-pressed="${this.tripsOpen ? "true" : "false"}" title="Explore Automatic Trip Chapters & Chronological Travel Routes">Trips</button>
           <select class="input-select select-compact map-style-select" id="select-map-mode" aria-label="Map Layer Style" title="Switch between 100% Offline Vector and Opt-in Street Map Tiles">
             <option value="offline" ${activeMode === "offline" ? "selected" : ""}>Offline Vector</option>
             <option value="dark" ${activeMode === "dark" ? "selected" : ""}>Street Map (Dark)</option>
@@ -567,7 +975,10 @@ export class WorldMapView {
       </div>
       <div class="lib-map-stage">
         ${baseLayerHtml}
+        <svg class="map-route-layer" id="lib-map-route-svg" aria-hidden="true"></svg>
         <div class="map-pins-layer">${pinsHtml}</div>
+        ${this._buildTripsDrawerHtml()}
+        ${this._buildStoryPreviewModalHtml()}
         <div class="map-tooltip hidden" id="lib-map-tooltip" aria-hidden="true"></div>
       </div>
     `;
@@ -581,6 +992,195 @@ export class WorldMapView {
   _bindMapEvents() {
     if (!this._stageEl) return;
 
+    this.containerEl.querySelector("#btn-map-trips")?.addEventListener("click", () => {
+      this.toggleTripsPanel();
+    });
+    this.containerEl.querySelector("#btn-map-trips-clear")?.addEventListener("click", () => {
+      this.activeTripId = null;
+      this.activeDayNum = null;
+      this.render();
+    });
+    this.containerEl.querySelector("#btn-map-trip-export")?.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      await this.openStoryPreview();
+    });
+    this.containerEl.querySelector("#btn-map-trip-photobook")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const active = this._getActiveTrip();
+      const paths = this._getTripHighlightPaths(active);
+      if (!paths.length) {
+        this.showToast("No highlight photos available for Photobook.", "warning");
+        return;
+      }
+      if (typeof this.onOpenPhotobook === "function") {
+        this.onOpenPhotobook(paths);
+      }
+    });
+    this.containerEl.querySelector("#btn-map-trip-proofing")?.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      await this.openTripInProofing();
+    });
+    this.containerEl.querySelector("#btn-map-trip-gpx")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const active = this._getActiveTrip();
+      const paths = this._getTripAllPaths(active);
+      if (!paths.length) {
+        this.showToast("No photos found in this trip for GPS/GPX tagging.", "warning");
+        return;
+      }
+      if (typeof this.onOpenGpsAssign === "function") {
+        this.onOpenGpsAssign(paths);
+      }
+    });
+    this.containerEl.querySelector("#btn-map-proofing-open")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (this.lastProofingSession?.relUrl) {
+        window.open(this.lastProofingSession.relUrl, "_blank", "noopener,noreferrer");
+      }
+    });
+    this.containerEl.querySelector("#btn-map-proofing-qr")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (this.lastProofingSession) {
+        this.lastProofingSession.showQr = !this.lastProofingSession.showQr;
+        this.render();
+      }
+    });
+    this.containerEl.querySelector("#btn-map-proofing-copy")?.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      if (!this.lastProofingSession?.url) return;
+      try {
+        await navigator.clipboard.writeText(this.lastProofingSession.url);
+        this.showToast("Proofing link copied to clipboard.", "success");
+      } catch {
+        this.showToast(this.lastProofingSession.url, "info");
+      }
+    });
+    this.containerEl.querySelector("#btn-pv-story-close")?.addEventListener("click", () => {
+      this.storyPreview = null;
+      this.render();
+    });
+    this.containerEl.querySelector("#btn-pv-story-cancel")?.addEventListener("click", () => {
+      this.storyPreview = null;
+      this.render();
+    });
+    this.containerEl.querySelector("#trip-story-preview-modal")?.addEventListener("click", (e) => {
+      if (e.target.id === "trip-story-preview-modal") {
+        this.storyPreview = null;
+        this.render();
+      }
+    });
+    this.containerEl.querySelector("#select-pv-story-dim")?.addEventListener("change", (e) => {
+      this.storyPreviewMaxDim = Number(e.target.value || 960);
+    });
+    this.containerEl.querySelector("#select-pv-story-perday")?.addEventListener("change", async (e) => {
+      this.storyPreviewPerDay = Number(e.target.value || 6);
+      const curTitle = this.containerEl.querySelector("#input-pv-story-title")?.value;
+      await this.openStoryPreview();
+      if (curTitle && this.storyPreview) {
+        this.storyPreview.title = curTitle;
+        this.render();
+      }
+    });
+    this.containerEl.querySelector("#btn-pv-story-export")?.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      if (!this.activeTripId || this.storyExporting || typeof this.apiFetch !== "function") return;
+      const customTitle = String(
+        this.containerEl.querySelector("#input-pv-story-title")?.value || this.storyPreview?.title || ""
+      ).trim();
+      this.storyExporting = true;
+      this.render();
+      try {
+        const res = await this.apiFetch("/api/library/trips/export-story", {
+          method: "POST",
+          body: {
+            trip_id: this.activeTripId,
+            title: customTitle,
+            max_dim: this.storyPreviewMaxDim,
+            max_photos_per_day: this.storyPreviewPerDay,
+          },
+        });
+        this.lastExportedStory = res?.path
+          ? { path: String(res.path), filename: String(res.filename || "story.html") }
+          : null;
+        this.showToast(`Travel Story exported: ${res?.filename || "story.html"} (${res?.photo_count || 0} highlights)`, "success");
+      } catch (err) {
+        this.showToast(`Travel Story export failed: ${err?.message || err}`, "error");
+      } finally {
+        this.storyExporting = false;
+        this.render();
+      }
+    });
+    this.containerEl.querySelector("#btn-pv-story-open")?.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      if (!this.lastExportedStory?.path || typeof this.apiFetch !== "function") return;
+      try {
+        await this.apiFetch("/api/actions/open", {
+          method: "POST",
+          body: { path: this.lastExportedStory.path, target: "file" },
+        });
+      } catch (err) {
+        this.showToast(`Could not open story: ${err?.message || err}`, "error");
+      }
+    });
+    this.containerEl.querySelector("#btn-pv-story-folder")?.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      if (!this.lastExportedStory?.path || typeof this.apiFetch !== "function") return;
+      try {
+        await this.apiFetch("/api/actions/open", {
+          method: "POST",
+          body: { path: this.lastExportedStory.path, target: "folder" },
+        });
+      } catch (err) {
+        this.showToast(`Could not open folder: ${err?.message || err}`, "error");
+      }
+    });
+    this.containerEl.querySelector("#btn-map-story-open")?.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      if (!this.lastExportedStory?.path || typeof this.apiFetch !== "function") return;
+      try {
+        await this.apiFetch("/api/actions/open", {
+          method: "POST",
+          body: { path: this.lastExportedStory.path, target: "file" },
+        });
+      } catch (err) {
+        this.showToast(`Could not open story: ${err?.message || err}`, "error");
+      }
+    });
+    this.containerEl.querySelector("#btn-map-story-folder")?.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      if (!this.lastExportedStory?.path || typeof this.apiFetch !== "function") return;
+      try {
+        await this.apiFetch("/api/actions/open", {
+          method: "POST",
+          body: { path: this.lastExportedStory.path, target: "folder" },
+        });
+      } catch (err) {
+        this.showToast(`Could not open folder: ${err?.message || err}`, "error");
+      }
+    });
+    this.containerEl.querySelectorAll("[data-trip-id]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        this.activeTripId = btn.dataset.tripId || null;
+        this.activeDayNum = null;
+        this.render();
+        const active = this._getActiveTrip();
+        if (active?.route_points?.length) {
+          this._fitRoutePoints(active.route_points);
+        }
+      });
+    });
+    this.containerEl.querySelectorAll("[data-trip-day]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const dayNum = Number(btn.dataset.tripDay || 0);
+        this.activeDayNum = dayNum || null;
+        const active = this._getActiveTrip();
+        const dayPts = (active?.route_points || []).filter((p) => p.day === dayNum);
+        this.render();
+        if (dayPts.length) {
+          this._fitRoutePoints(dayPts);
+        }
+      });
+    });
     this.containerEl.querySelector("#select-map-mode")?.addEventListener("change", (e) => {
       this.setMapMode(e.target.value);
     });
@@ -594,6 +1194,7 @@ export class WorldMapView {
     this._stageEl.addEventListener(
       "wheel",
       (e) => {
+        if (e.target.closest(".map-trips-drawer, .trip-story-modal-backdrop")) return;
         e.preventDefault();
         this.zoomDelta(e.deltaY < 0 ? 0.55 : -0.55, e.clientX, e.clientY);
       },
@@ -601,7 +1202,7 @@ export class WorldMapView {
     );
 
     this._stageEl.addEventListener("mousedown", (e) => {
-      if (e.button !== 0 || e.target.closest(".map-pin-btn")) return;
+      if (e.button !== 0 || e.target.closest(".map-pin-btn, .map-trips-drawer, .trip-story-modal-backdrop")) return;
       this.dragging = true;
       this.dragMoved = false;
       this.dragStartClientX = e.clientX;
@@ -620,5 +1221,17 @@ export class WorldMapView {
     window.addEventListener("resize", this._onWindowResize);
 
     this._bindPinEvents(this._stageEl.querySelector(".map-pins-layer"));
+  }
+
+  destroy() {
+    clearTimeout(this.zoomDebounceTimer);
+    clearTimeout(this._staleTileTimer);
+    if (this._dragRafId) {
+      window.cancelAnimationFrame(this._dragRafId);
+      this._dragRafId = 0;
+    }
+    window.removeEventListener("mousemove", this._onWindowMove);
+    window.removeEventListener("mouseup", this._onWindowUp);
+    window.removeEventListener("resize", this._onWindowResize);
   }
 }

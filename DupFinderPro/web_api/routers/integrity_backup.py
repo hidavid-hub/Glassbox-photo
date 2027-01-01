@@ -1,5 +1,6 @@
 """Silent Bit-Rot Integrity Watch & Offline 3-2-1 Backup Auditor routes."""
 
+from contextlib import closing
 import csv
 from datetime import datetime, timezone
 import json
@@ -545,7 +546,7 @@ def build_integrity_backup_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
         if res.get("repaired"):
             try:
                 store = ctx.get_library_store()
-                with store._connect() as conn:
+                with closing(store._connect()) as conn:
                     conn.execute(
                         "UPDATE media_items SET integrity_status = 'ok' WHERE canonical_path = ? COLLATE NOCASE",
                         (res["corrupt_path"],),

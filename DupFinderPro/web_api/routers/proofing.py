@@ -114,6 +114,12 @@ def build_proofing_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
 
     @router.post("/api/proofing/sessions")
     def proofing_create_session(req: ProofingCreateRequest, request: Request) -> dict[str, Any]:
+        req_allowed = deps.get("require_allowed_path")
+        if callable(req_allowed):
+            for raw_p in req.paths:
+                p_str = str(raw_p or "").strip()
+                if p_str:
+                    req_allowed(p_str, allow_vault=False, allow_reference=True)
         mgr = ctx.get_proofing_portal()
         base_url = str(request.base_url).rstrip("/")
         try:
@@ -152,6 +158,24 @@ def build_proofing_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
             raise HTTPException(status_code=404, detail="Proofing session not found.")
         return {"status": "ok", **res}
 
+    @router.get("/api/proofing/sessions/{token}/qr.svg")
+    def proofing_session_qr_svg(token: str, request: Request) -> Response:
+        """100% Offline SVG QR Code for scanning a Client Proofing session on phone/tablet."""
+        from backend.qr_svg import render_qr_svg
+
+        mgr = ctx.get_proofing_portal()
+        sess = mgr.get_session(token)
+        if sess is None or getattr(sess, "revoked", False):
+            raise HTTPException(status_code=404, detail="Proofing session not found.")
+        base = str(request.base_url).rstrip("/")
+        url = f"{base}/proofing/{token}"
+        svg = render_qr_svg(url, border=2)
+        return Response(
+            content=svg,
+            media_type="image/svg+xml",
+            headers={"Cache-Control": "no-store"},
+        )
+
     @router.post("/api/proofing/sessions/{token}/export-offline")
     def proofing_export_offline(token: str, req: ProofingExportOfflineRequest) -> dict[str, Any]:
         mgr = ctx.get_proofing_portal()
@@ -187,7 +211,10 @@ def build_proofing_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
         fb = mgr.get_feedback_for_desktop(token)
         if fb is None:
             raise HTTPException(status_code=404, detail="Proofing session not found.")
-        min_rating = int(payload.get("min_rating") or 4)
+        try:
+            min_rating = max(1, min(5, int(payload.get("min_rating") or 4)))
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail="Invalid min_rating value.") from exc
         fav_paths = [
             str(it["path"])
             for it in (fb.get("items") or [])
@@ -198,24 +225,31 @@ def build_proofing_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
             raise HTTPException(status_code=400, detail="No favorites or high-rated photos in this proofing session yet.")
 
         out_dir = str(payload.get("output_dir") or "").strip()
+        if "\x00" in out_dir:
+            raise HTTPException(status_code=400, detail="Invalid output_dir path.")
+        if out_dir and hasattr(ctx, "is_path_protected") and ctx.is_path_protected(out_dir):
+            raise HTTPException(status_code=403, detail="Cannot export into a protected reference folder.")
         if not out_dir:
             get_exports = deps.get("get_exports_dir")
             exports_root = Path(get_exports()) if callable(get_exports) else (Path.home() / ".GlassBoxPhoto" / "exports")
             out_dir = str(exports_root / f"proofing_favorites_{token[:8]}_{time.strftime('%Y%m%d_%H%M%S')}")
 
-        opts = PrivacyExportOptions(
-            output_dir=out_dir,
-            fmt=str(payload.get("format") or "jpeg"),
-            quality=int(payload.get("quality") or 88),
-            max_edge=int(payload.get("max_edge") if payload.get("max_edge") is not None else 2048),
-            convert_srgb=bool(payload.get("convert_srgb", True)),
-            strip_all_exif=bool(payload.get("strip_all_exif", True)),
-            strip_gps=bool(payload.get("strip_gps", True)),
-            strip_serials=bool(payload.get("strip_serials", True)),
-            copyright_notice=str(payload.get("copyright_notice") or ""),
-            dry_run=bool(payload.get("dry_run", False)),
-        )
-        res = export_privacy_safe_batch(fav_paths, opts)
+        try:
+            opts = PrivacyExportOptions(
+                output_dir=out_dir,
+                fmt=str(payload.get("format") or "jpeg"),
+                quality=int(payload.get("quality") or 88),
+                max_edge=int(payload.get("max_edge") if payload.get("max_edge") is not None else 2048),
+                convert_srgb=bool(payload.get("convert_srgb", True)),
+                strip_all_exif=bool(payload.get("strip_all_exif", True)),
+                strip_gps=bool(payload.get("strip_gps", True)),
+                strip_serials=bool(payload.get("strip_serials", True)),
+                copyright_notice=str(payload.get("copyright_notice") or ""),
+                dry_run=bool(payload.get("dry_run", False)),
+            )
+            res = export_privacy_safe_batch(fav_paths, opts)
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         return {"status": "ok", "token": token, **res}
 
     @router.delete("/api/proofing/sessions/{token}")
@@ -252,7 +286,10 @@ def build_proofing_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
         mgr = ctx.get_proofing_portal()
         sess = _require_accessible_session(mgr, token)
         content_type = (request.headers.get("content-type") or "").lower()
-        raw_body = (await request.body()).decode("utf-8", errors="ignore")
+        body_bytes = await request.body()
+        if len(body_bytes) > 4096:
+            raise HTTPException(status_code=413, detail="Unlock payload too large.")
+        raw_body = body_bytes.decode("utf-8", errors="ignore")
         is_form = "application/x-www-form-urlencoded" in content_type
         candidate = ""
         if is_form:

@@ -125,6 +125,7 @@ export class LibraryView {
     this.onOpenReverseFace = options.onOpenReverseFace || null;
     this.onOpenAlbumModal = options.onOpenAlbumModal || null;
     this.onOpenPhotobook = options.onOpenPhotobook || null;
+    this.onOpenGpsAssign = options.onOpenGpsAssign || null;
     this.onOpenGalleryExport = options.onOpenGalleryExport || null;
     this.onOpenVlmFilter = options.onOpenVlmFilter || null;
     this.onOpenHighlightsModal = options.onOpenHighlightsModal || null;
@@ -429,6 +430,16 @@ export class LibraryView {
         if (!spot) return;
         this.openLocationTimeTravel(spot.lat, spot.lon, spot.label || "Location");
       },
+      onOpenPhotobook: (paths) => {
+        if (Array.isArray(paths) && paths.length > 0) {
+          this.onOpenPhotobook?.({ paths, collectionId: null });
+        }
+      },
+      onOpenGpsAssign: (paths) => {
+        if (Array.isArray(paths) && paths.length > 0) {
+          this.onOpenGpsAssign?.(paths);
+        }
+      },
     });
 
     this._bindStaticEvents();
@@ -677,15 +688,19 @@ export class LibraryView {
     this._initInspectorResizer();
     this._ensureGridDelegatedEvents();
 
-    this.el.grid?.addEventListener("scroll", () => {
-      if (!this.showAllMode || this.highlightsMode || this.loadingMore || this.loadingQuery) return;
-      if (this._hasPendingGridChunks()) return;
-      if (this.items.length >= this.total) return;
-      const g = this.el.grid;
-      if (g.scrollTop + g.clientHeight >= g.scrollHeight - 480) {
-        this.loadMoreShowAll();
-      }
-    });
+    this.el.grid?.addEventListener(
+      "scroll",
+      () => {
+        if (!this.showAllMode || this.highlightsMode || this.loadingMore || this.loadingQuery) return;
+        if (this._hasPendingGridChunks()) return;
+        if (this.items.length >= this.total) return;
+        const g = this.el.grid;
+        if (g.scrollTop + g.clientHeight >= g.scrollHeight - 480) {
+          this.loadMoreShowAll();
+        }
+      },
+      { passive: true }
+    );
 
     document.removeEventListener("keydown", this._onKeyDownBound);
     document.addEventListener("keydown", this._onKeyDownBound);

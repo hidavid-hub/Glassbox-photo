@@ -63,7 +63,74 @@ from web_api.schemas import (
     VideoSceneIndexRequest,
 )
 
+from collections import OrderedDict
+
 logger = logging.getLogger(__name__)
+
+_MAP_TILE_MEM_MAX = 256
+_MAP_TILE_MEM_LOCK = threading.Lock()
+_MAP_TILE_MEM_CACHE: OrderedDict[tuple[str, int, int, int], bytes] = OrderedDict()
+_MAP_TILE_INFLIGHT: dict[tuple[str, int, int, int], threading.Event] = {}
+_MAP_TILE_PRUNE_LOCK = threading.Lock()
+_MAP_TILE_LAST_PRUNE_TS = 0.0
+_MAP_TILE_HTTP_LOCK = threading.Lock()
+_MAP_TILE_HTTP_CLIENT: Any = None
+
+
+def _get_map_tile_http_client(user_agent: str) -> Any:
+    """Returns a shared keep-alive httpx.Client for fast concurrent map tile fetches."""
+    global _MAP_TILE_HTTP_CLIENT
+    with _MAP_TILE_HTTP_LOCK:
+        if _MAP_TILE_HTTP_CLIENT is not None:
+            return _MAP_TILE_HTTP_CLIENT
+        try:
+            import httpx as _httpx
+
+            logging.getLogger("httpx").setLevel(logging.WARNING)
+            logging.getLogger("httpcore").setLevel(logging.WARNING)
+            _MAP_TILE_HTTP_CLIENT = _httpx.Client(
+                timeout=_httpx.Timeout(6.0, connect=3.5),
+                limits=_httpx.Limits(max_connections=16, max_keepalive_connections=12),
+                headers={"User-Agent": user_agent},
+                follow_redirects=True,
+            )
+            return _MAP_TILE_HTTP_CLIENT
+        except Exception:
+            return None
+
+
+def _map_tile_mem_get(key: tuple[str, int, int, int]) -> Optional[bytes]:
+    with _MAP_TILE_MEM_LOCK:
+        data = _MAP_TILE_MEM_CACHE.get(key)
+        if data is not None:
+            _MAP_TILE_MEM_CACHE.move_to_end(key)
+        return data
+
+
+def _map_tile_mem_put(key: tuple[str, int, int, int], data: bytes) -> None:
+    if not data:
+        return
+    with _MAP_TILE_MEM_LOCK:
+        _MAP_TILE_MEM_CACHE[key] = data
+        _MAP_TILE_MEM_CACHE.move_to_end(key)
+        while len(_MAP_TILE_MEM_CACHE) > _MAP_TILE_MEM_MAX:
+            _MAP_TILE_MEM_CACHE.popitem(last=False)
+
+
+def _schedule_map_tile_prune(cache_root: str, min_interval_s: float = 120.0) -> None:
+    """Runs cache pruning asynchronously at most once per `min_interval_s`."""
+    global _MAP_TILE_LAST_PRUNE_TS
+    now = time.monotonic()
+    with _MAP_TILE_PRUNE_LOCK:
+        if now - _MAP_TILE_LAST_PRUNE_TS < min_interval_s:
+            return
+        _MAP_TILE_LAST_PRUNE_TS = now
+    threading.Thread(
+        target=_prune_map_tile_cache,
+        args=(cache_root,),
+        daemon=True,
+        name="map-tile-prune",
+    ).start()
 
 
 def _prune_map_tile_cache(cache_root: str, max_bytes: int = 64 * 1024 * 1024) -> None:
@@ -759,6 +826,15 @@ def build_creative_media_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
             raise HTTPException(status_code=400, detail="Tile coordinates x, y out of range for zoom level")
 
         cache_root = os.path.join(_get_app_dir(), "map_tiles")
+        mem_key = (clean_style, z, x, y)
+        cached_mem = _map_tile_mem_get(mem_key) or _map_tile_mem_get(("osm", z, x, y))
+        if cached_mem is not None:
+            return Response(
+                content=cached_mem,
+                media_type="image/png",
+                headers={"Cache-Control": "public, max-age=604800, immutable"},
+            )
+
         # All 3 street styles share free OpenStreetMap tiles (dark/light are styled client-side
         # via CSS filters so zero paid API keys are ever required!). Check legacy style-specific
         # cache path first for test compatibility, then unified `osm` cache path.
@@ -768,10 +844,13 @@ def build_creative_media_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
             if os.path.isfile(candidate_path):
                 try:
                     with open(candidate_path, "rb") as fh:
+                        disk_bytes = fh.read()
+                    if disk_bytes:
+                        _map_tile_mem_put(mem_key, disk_bytes)
                         return Response(
-                            content=fh.read(),
+                            content=disk_bytes,
                             media_type="image/png",
-                            headers={"Cache-Control": "public, max-age=86400"},
+                            headers={"Cache-Control": "public, max-age=604800, immutable"},
                         )
                 except OSError:
                     pass
@@ -779,23 +858,54 @@ def build_creative_media_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
         if os.environ.get("PYTEST_CURRENT_TEST"):
             raise HTTPException(status_code=503, detail="Online tile fetch disabled during tests")
 
+        # Deduplicate concurrent requests for the same uncached tile
+        osm_key = ("osm", z, x, y)
+        wait_event: Optional[threading.Event] = None
+        is_owner = False
+        with _MAP_TILE_MEM_LOCK:
+            existing_ev = _MAP_TILE_INFLIGHT.get(osm_key)
+            if existing_ev is not None:
+                wait_event = existing_ev
+            else:
+                wait_event = threading.Event()
+                _MAP_TILE_INFLIGHT[osm_key] = wait_event
+                is_owner = True
+
+        if not is_owner and wait_event is not None:
+            wait_event.wait(timeout=7.0)
+            after_mem = _map_tile_mem_get(osm_key)
+            if after_mem is not None:
+                return Response(
+                    content=after_mem,
+                    media_type="image/png",
+                    headers={"Cache-Control": "public, max-age=604800, immutable"},
+                )
+
         tile_url = f"https://tile.openstreetmap.org/{z}/{x}/{y}.png"
         tile_path = shared_osm_path
+        user_agent = f"{APP_SLUG}/{_get_app_version()} (Local Desktop Photo Organizer)"
 
         try:
-            import ssl as _ssl
-            import urllib.request as _urlreq
+            png_bytes = b""
+            http_client = _get_map_tile_http_client(user_agent)
+            if http_client is not None:
+                resp = http_client.get(tile_url)
+                if resp.status_code == 200:
+                    png_bytes = resp.content
+                else:
+                    raise HTTPException(status_code=502, detail=f"Tile upstream HTTP {resp.status_code}")
+            else:
+                import ssl as _ssl
+                import urllib.request as _urlreq
 
-            req_obj = _urlreq.Request(
-                tile_url,
-                headers={"User-Agent": f"{APP_SLUG}/{_get_app_version()} (Local Desktop Photo Organizer)"},
-            )
-            ssl_ctx = _ssl.create_default_context()
-            with _urlreq.urlopen(req_obj, timeout=8, context=ssl_ctx) as resp:  # nosec B310 - allowlisted HTTPS tile URLs only
-                png_bytes = resp.read()
+                req_obj = _urlreq.Request(tile_url, headers={"User-Agent": user_agent})
+                ssl_ctx = _ssl.create_default_context()
+                with _urlreq.urlopen(req_obj, timeout=6, context=ssl_ctx) as resp:  # nosec B310 - allowlisted HTTPS tile URLs only
+                    png_bytes = resp.read()
             if not png_bytes:
                 raise HTTPException(status_code=502, detail="Empty tile response")
 
+            _map_tile_mem_put(osm_key, png_bytes)
             os.makedirs(os.path.dirname(tile_path), exist_ok=True)
             part_path = f"{tile_path}.{os.getpid()}.{threading.get_ident()}.part"
             try:
@@ -808,17 +918,22 @@ def build_creative_media_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
                         os.remove(part_path)
                     except OSError:
                         pass
-            _prune_map_tile_cache(cache_root)
+            _schedule_map_tile_prune(cache_root)
             return Response(
                 content=png_bytes,
                 media_type="image/png",
-                headers={"Cache-Control": "public, max-age=86400"},
+                headers={"Cache-Control": "public, max-age=604800, immutable"},
             )
         except HTTPException:
             raise
         except Exception as e:
             logger.debug("Online map tile fetch failed (%s): %s", tile_url, e)
             raise HTTPException(status_code=502, detail="Failed to fetch map tile") from e
+        finally:
+            if is_owner and wait_event is not None:
+                with _MAP_TILE_MEM_LOCK:
+                    _MAP_TILE_INFLIGHT.pop(osm_key, None)
+                wait_event.set()
 
     @router.get("/api/library/map")
     def get_library_map(
@@ -1628,6 +1743,10 @@ def build_creative_media_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
 
         preset = resolve_export_preset(str(payload.get("preset_id") or "")) or {}
         out_dir = str(payload.get("output_dir") or "").strip()
+        if "\x00" in out_dir:
+            raise HTTPException(status_code=400, detail="Invalid output_dir path.")
+        if out_dir and ctx.is_path_protected(out_dir):
+            raise HTTPException(status_code=403, detail="Cannot export into a protected reference folder.")
         if not out_dir:
             get_exports = deps.get("get_exports_dir")
             out_dir = os.path.join(
@@ -1635,25 +1754,25 @@ def build_creative_media_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
                 f"web_export_{time.strftime('%Y%m%d_%H%M%S')}",
             )
 
-        opts = PrivacyExportOptions(
-            output_dir=out_dir,
-            fmt=str(payload.get("format") or preset.get("fmt") or "jpeg"),
-            quality=int(payload.get("quality") if payload.get("quality") is not None else preset.get("quality", 88)),
-            max_edge=int(payload.get("max_edge") if payload.get("max_edge") is not None else preset.get("max_edge", 2048)),
-            convert_srgb=bool(payload.get("convert_srgb", preset.get("convert_srgb", True))),
-            strip_all_exif=bool(payload.get("strip_all_exif", preset.get("strip_all_exif", True))),
-            strip_gps=bool(payload.get("strip_gps", preset.get("strip_gps", True))),
-            strip_serials=bool(payload.get("strip_serials", preset.get("strip_serials", True))),
-            copyright_notice=str(payload.get("copyright_notice") or ""),
-            watermark_enabled=bool(payload.get("watermark_enabled", preset.get("watermark_enabled", False))),
-            watermark_text=str(payload.get("watermark_text") or ""),
-            watermark_position=str(payload.get("watermark_position") or preset.get("watermark_position") or "bottom_right"),
-            watermark_opacity=float(payload.get("watermark_opacity") if payload.get("watermark_opacity") is not None else preset.get("watermark_opacity", 0.45)),
-            dry_run=bool(payload.get("dry_run", False)),
-        )
         try:
+            opts = PrivacyExportOptions(
+                output_dir=out_dir,
+                fmt=str(payload.get("format") or preset.get("fmt") or "jpeg"),
+                quality=int(payload.get("quality") if payload.get("quality") is not None else preset.get("quality", 88)),
+                max_edge=int(payload.get("max_edge") if payload.get("max_edge") is not None else preset.get("max_edge", 2048)),
+                convert_srgb=bool(payload.get("convert_srgb", preset.get("convert_srgb", True))),
+                strip_all_exif=bool(payload.get("strip_all_exif", preset.get("strip_all_exif", True))),
+                strip_gps=bool(payload.get("strip_gps", preset.get("strip_gps", True))),
+                strip_serials=bool(payload.get("strip_serials", preset.get("strip_serials", True))),
+                copyright_notice=str(payload.get("copyright_notice") or ""),
+                watermark_enabled=bool(payload.get("watermark_enabled", preset.get("watermark_enabled", False))),
+                watermark_text=str(payload.get("watermark_text") or ""),
+                watermark_position=str(payload.get("watermark_position") or preset.get("watermark_position") or "bottom_right"),
+                watermark_opacity=float(payload.get("watermark_opacity") if payload.get("watermark_opacity") is not None else preset.get("watermark_opacity", 0.45)),
+                dry_run=bool(payload.get("dry_run", False)),
+            )
             res = export_privacy_safe_batch(clean_paths, opts)
-        except ValueError as exc:
+        except (TypeError, ValueError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return {"ok": True, **res}
 
@@ -1690,14 +1809,15 @@ def build_creative_media_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
             raise HTTPException(status_code=400, detail="No photos provided for print DPI check.")
 
         try:
+            bleed_val = float(payload.get("bleed_mm") if payload.get("bleed_mm") is not None else 3.0)
             res = check_photos_print_readiness(
                 clean_paths,
                 preset_id=str(payload.get("preset_id") or "20x30"),
                 width_cm=payload.get("width_cm"),
                 height_cm=payload.get("height_cm"),
-                bleed_mm=float(payload.get("bleed_mm") if payload.get("bleed_mm") is not None else 3.0),
+                bleed_mm=bleed_val,
             )
-        except ValueError as exc:
+        except (TypeError, ValueError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return {"ok": True, **res}
 

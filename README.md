@@ -1,4 +1,4 @@
-# GlassBox Photo v9.28.2
+# GlassBox Photo v9.30.13
 
 [![Latest Release](https://img.shields.io/github/v/release/hidavid-hub/Glassbox-photo?style=flat-square)](https://github.com/hidavid-hub/Glassbox-photo/releases/latest)
 [[User Manual]](https://hidavid-hub.github.io/Glassbox-photo/DupFinderPro/USER_MANUAL.html)
@@ -32,8 +32,8 @@ Built on multi-core Python engines (`ONNX Runtime`, `PyAV`, `LibRaw`, `SQLite WA
 
 ## Documentation
 
-- **[Complete Illustrated User Manual (`DupFinderPro/USER_MANUAL.md`)](DupFinderPro/USER_MANUAL.md)** — Full step-by-step guide with 50 annotated full & partial UI screenshots rendered inline on GitHub.
-- **[Interactive Offline HTML Manual (`DupFinderPro/USER_MANUAL.html`)](DupFinderPro/USER_MANUAL.html)** — 100% offline browser manual (included in standalone `.zip` releases & repo) featuring live `Ctrl+K` search, a 6-goal Workflow Wizard, clickable UI Hotspot Maps, Shortcut Explorer, Dark/Light mode, and a 1-click **Print / Save as PDF** button.
+- **[Complete Illustrated User Manual (`DupFinderPro/USER_MANUAL.md`)](DupFinderPro/USER_MANUAL.md)** — Full step-by-step guide with 55 annotated full & partial UI screenshots rendered inline on GitHub.
+- **[Interactive Offline HTML Manual (`DupFinderPro/USER_MANUAL.html`)](DupFinderPro/USER_MANUAL.html)** — 100% offline browser manual (included in standalone `.zip` releases & repo) featuring live `Ctrl+K` search, a 9-goal Workflow Wizard, clickable UI Hotspot Maps, Shortcut Explorer, Dark/Light mode, and a 1-click **Print / Save as PDF** button.
 - **[Full Feature Overview (`DupFinderPro/README.md`)](DupFinderPro/README.md)**
 - **[Release Notes (`DupFinderPro/RELEASE_NOTES.txt`)](DupFinderPro/RELEASE_NOTES.txt)**
 - **[License (`LICENSE`, MIT)](LICENSE)** & **[Third-Party Licenses (`DupFinderPro/THIRD_PARTY_LICENSES.txt`)](DupFinderPro/THIRD_PARTY_LICENSES.txt)**

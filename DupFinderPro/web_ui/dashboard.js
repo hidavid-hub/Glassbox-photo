@@ -260,14 +260,14 @@ function buildArchiveIntegrityCardHtml(integrityState) {
         <div class="integrity-card-actions">
           ${
             running
-              ? `<button type="button" class="btn btn-danger btn-xs" data-integrity-cancel="1">Cancel Scrub</button>`
+              ? `<button type="button" class="btn btn-danger btn-xs" data-integrity-cancel="1" title="Stop the running integrity scrub">Cancel Scrub</button>`
               : `
-                <button type="button" class="btn btn-primary btn-xs" data-integrity-run="all" ${totalOnline === 0 ? "disabled" : ""}>Run Integrity Scrub</button>
+                <button type="button" class="btn btn-primary btn-xs" data-integrity-run="all" ${totalOnline === 0 ? "disabled" : ""} title="Re-hash all online Library files with xxHash64 to detect bit-rot or unreadable files">Run Integrity Scrub</button>
                 <button type="button" class="btn btn-secondary btn-xs" data-integrity-run="unscrubbed" ${unscrubbed === 0 ? "disabled" : ""} title="Verify only Library files not scrubbed yet">Unchecked (${unscrubbed.toLocaleString()})</button>
               `
           }
-          <button type="button" class="btn btn-ghost btn-xs" data-integrity-export="csv" ${scrubbed === 0 && issues.length === 0 ? "disabled" : ""}>CSV</button>
-          <button type="button" class="btn btn-ghost btn-xs" data-integrity-export="json" ${scrubbed === 0 && issues.length === 0 ? "disabled" : ""}>JSON</button>
+          <button type="button" class="btn btn-ghost btn-xs" data-integrity-export="csv" ${scrubbed === 0 && issues.length === 0 ? "disabled" : ""} title="Export integrity scrub report as CSV">CSV</button>
+          <button type="button" class="btn btn-ghost btn-xs" data-integrity-export="json" ${scrubbed === 0 && issues.length === 0 ? "disabled" : ""} title="Export integrity scrub report as JSON">JSON</button>
         </div>
         <div class="integrity-kpi-strip">
           <span class="pill pill-meta">Verified OK: <strong>${okCnt.toLocaleString()}</strong></span>
@@ -335,6 +335,7 @@ function buildBackupAuditorCardHtml(backupState, activeScope = "important", sync
               class="seg-btn ${scope === s.key ? "active" : ""}"
               data-backup-scope="${escapeHtml(s.key)}"
               aria-pressed="${scope === s.key}"
+              title="Audit 3-2-1 backup redundancy for ${escapeHtml(s.label)}"
             >${escapeHtml(s.label)}</button>
           `
         )
@@ -506,13 +507,13 @@ function buildBackupAuditorCardHtml(backupState, activeScope = "important", sync
               syncRunning
                 ? `
                   <span class="pill pill-sim">${escapeHtml(syncProgressText)}</span>
-                  <button type="button" class="btn btn-danger btn-xs" data-backup-cancel-sync="1">Cancel Sync</button>
+                  <button type="button" class="btn btn-danger btn-xs" data-backup-cancel-sync="1" title="Stop copying missing backup files">Cancel Sync</button>
                 `
                 : `
-                  <button type="button" class="btn btn-primary btn-xs" data-backup-sync="1" ${spofCount === 0 ? "disabled" : ""}>Sync Missing to Backup Drive…</button>
-                  <button type="button" class="btn btn-secondary btn-xs" data-backup-refresh="1">Refresh</button>
-                  <button type="button" class="btn btn-ghost btn-xs" data-backup-export="csv">Export CSV</button>
-                  <button type="button" class="btn btn-ghost btn-xs" data-backup-export="json">Export JSON</button>
+                  <button type="button" class="btn btn-primary btn-xs" data-backup-sync="1" ${spofCount === 0 ? "disabled" : ""} title="Copy single-drive risk photos to a secondary backup drive">Sync Missing to Backup Drive…</button>
+                  <button type="button" class="btn btn-secondary btn-xs" data-backup-refresh="1" title="Recalculate 3-2-1 backup redundancy across indexed drives">Refresh</button>
+                  <button type="button" class="btn btn-ghost btn-xs" data-backup-export="csv" title="Export single-drive risk report as CSV">Export CSV</button>
+                  <button type="button" class="btn btn-ghost btn-xs" data-backup-export="json" title="Export single-drive risk report as JSON">Export JSON</button>
                 `
             }
           </div>
@@ -557,8 +558,8 @@ export function renderDashboard(
         <div class="optlab-source-bar">
           <span class="optlab-source-label">Overview Source</span>
           <div class="segmented-control segmented-sm" role="radiogroup" aria-label="Dashboard Overview Source">
-            <button type="button" class="seg-btn ${source === "session" ? "active" : ""}" data-dash-overview-source="session" aria-pressed="${source === "session"}">Current Scan</button>
-            <button type="button" class="seg-btn ${source === "library" ? "active" : ""}" data-dash-overview-source="library" aria-pressed="${source === "library"}">Full Library Archive</button>
+            <button type="button" class="seg-btn ${source === "session" ? "active" : ""}" data-dash-overview-source="session" aria-pressed="${source === "session"}" title="Show analytics for the active Session duplicate scan">Current Scan</button>
+            <button type="button" class="seg-btn ${source === "library" ? "active" : ""}" data-dash-overview-source="library" aria-pressed="${source === "library"}" title="Show analytics across your entire persistent Library archive">Full Library Archive</button>
           </div>
         </div>
       `
@@ -1388,8 +1389,8 @@ function renderOpticalLabV2Html(v2, selectedIdx = 0) {
       .map((c) => {
         const isSweet = c.p.aperture === activeLens.sweet_spot_aperture;
         return `
-          <circle cx="${c.x}" cy="${c.y}" r="${isSweet ? 5.5 : 3.8}" class="optlab-v2-dot ${isSweet ? "is-sweet" : ""}">
-            <title>${escapeHtml(c.p.label)}: Trimmed Mean S:${c.p.trimmed_mean_sharpness} · Median S:${c.p.median_sharpness} · ${c.p.sample_count} shots · Keepers ${c.p.keeper_rate_pct}%</title>
+          <circle cx="${c.x}" cy="${c.y}" r="${isSweet ? 5.5 : 3.8}" class="optlab-v2-dot ${isSweet ? "is-sweet" : ""}" data-optlab-filter-lens="${escapeHtml(activeLens.lens)}" data-optlab-filter-aperture="${escapeHtml(c.p.label)}" style="cursor:pointer;">
+            <title>${escapeHtml(c.p.label)}: Trimmed Mean S:${c.p.trimmed_mean_sharpness} · Median S:${c.p.median_sharpness} · ${c.p.sample_count} shots · Keepers ${c.p.keeper_rate_pct}% (Click to view in Library)</title>
           </circle>
           <text x="${c.x}" y="${H - 4}" text-anchor="middle" class="optlab-v2-axis">${escapeHtml(c.p.label)}</text>
         `;
@@ -1400,8 +1401,8 @@ function renderOpticalLabV2Html(v2, selectedIdx = 0) {
       .join("");
     curveHtml = `
       <div class="optlab-v2-toolbar">
-        <select class="input-select select-compact" id="optlab-v2-lens-select" aria-label="Select Lens">${optionsHtml}</select>
-        <span class="pill pill-best">Sweet Spot: ${escapeHtml(activeLens.sweet_spot_label)} &middot; S:${activeLens.peak_sharpness}</span>
+        <select class="input-select select-compact" id="optlab-v2-lens-select" aria-label="Select Lens" title="Choose a lens to inspect its outlier-trimmed sharpness vs. aperture curve">${optionsHtml}</select>
+        <button type="button" class="pill pill-best" id="btn-optlab-v2-filter-sweet" data-optlab-filter-lens="${escapeHtml(activeLens.lens)}" title="Filter Library to shots taken with ${escapeHtml(activeLens.lens)} (Sweet Spot ${escapeHtml(activeLens.sweet_spot_label)})" style="cursor:pointer;border:none;">Sweet Spot: ${escapeHtml(activeLens.sweet_spot_label)} &middot; S:${activeLens.peak_sharpness}</button>
       </div>
       <svg viewBox="0 0 ${W} ${H}" class="optlab-v2-svg" role="img" aria-label="Lens Sharpness vs Aperture Curve">
         <polyline fill="none" stroke="var(--accent)" stroke-width="2.5" points="${polyPts}" />
@@ -1429,7 +1430,7 @@ function renderOpticalLabV2Html(v2, selectedIdx = 0) {
     .join("");
   const afSummary = hm.matched_photos > 0
     ? `Center: <strong>${hm.center_hit_rate_pct ?? "—"}%</strong> &middot; Mid: <strong>${hm.mid_hit_rate_pct ?? "—"}%</strong> &middot; Edge: <strong>${hm.edge_hit_rate_pct ?? "—"}%</strong> (${hm.matched_photos} AF shots)`
-    : `No AF-point headers sampled yet. <button type="button" class="btn btn-xs btn-secondary" id="btn-optlab-v2-sample-af">Sample AF Points (80 shots)</button>`;
+    : `No AF-point headers sampled yet. <button type="button" class="btn btn-xs btn-secondary" id="btn-optlab-v2-sample-af" title="Sample EXIF autofocus point headers from up to 80 photos to build the 3×3 AF heatmap">Sample AF Points (80 shots)</button>`;
 
   // 3. Focal-Length Usage Advisor
   const buckets = Array.isArray(fa.buckets) ? fa.buckets : [];
@@ -1485,7 +1486,7 @@ export function renderGearAnalytics(
   const sourceSwitcherHtml = `
     <div class="optlab-source-bar">
       <div class="optlab-source-pills" role="tablist" aria-label="Analytics data source">
-        <button type="button" class="btn btn-xs ${activeSource === "session" ? "btn-primary" : "btn-secondary"}" data-gear-source="session">Current Scan</button>
+        <button type="button" class="btn btn-xs ${activeSource === "session" ? "btn-primary" : "btn-secondary"}" data-gear-source="session" title="Analyze gear and lens telemetry for the active Session scan">Current Scan</button>
         <button type="button" class="btn btn-xs ${activeSource === "library" ? "btn-primary" : "btn-secondary"}" data-gear-source="library" ${libraryAvailable ? "" : "disabled"} title="${libraryAvailable ? "Run Gear & Optical Lab across your entire persistent Library archive" : "Index folders in Library Mode first to enable archive-wide Optical Lab"}">Full Library Archive</button>
         <button type="button" class="btn btn-xs btn-secondary" data-gear-refresh="1" data-help-title="Refresh Statistics" data-help-body="Recalculates all Gear, Lens, People &amp; Optical Lab statistics fresh from your Library or Session.">&#8635; Refresh</button>
       </div>
@@ -1718,13 +1719,13 @@ export function renderGearAnalytics(
         <table class="gear-table">
           <thead>
             <tr>
-              <th><button type="button" class="gear-sort-btn" data-gear-sort="name">Lens${arrow("name")}</button></th>
-              <th class="gear-th-num"><button type="button" class="gear-sort-btn" data-gear-sort="photo_count">Shots${arrow("photo_count")}</button></th>
-              <th class="gear-th-num"><button type="button" class="gear-sort-btn" data-gear-sort="median_sharpness">Med. Sharp${arrow("median_sharpness")}</button></th>
-              <th class="gear-th-num"><button type="button" class="gear-sort-btn" data-gear-sort="blurry_rate_pct">Blurry %${arrow("blurry_rate_pct")}</button></th>
-              <th class="gear-th-num"><button type="button" class="gear-sort-btn" data-gear-sort="blink_rate_pct">Blink %${arrow("blink_rate_pct")}</button></th>
-              <th class="gear-th-num"><button type="button" class="gear-sort-btn" data-gear-sort="best_keeper_rate_pct">Keeper %${arrow("best_keeper_rate_pct")}</button></th>
-              <th class="gear-th-num"><button type="button" class="gear-sort-btn" data-gear-sort="total_bytes">Size${arrow("total_bytes")}</button></th>
+              <th><button type="button" class="gear-sort-btn" data-gear-sort="name" title="Sort lenses alphabetically">Lens${arrow("name")}</button></th>
+              <th class="gear-th-num"><button type="button" class="gear-sort-btn" data-gear-sort="photo_count" title="Sort by total shot count">Shots${arrow("photo_count")}</button></th>
+              <th class="gear-th-num"><button type="button" class="gear-sort-btn" data-gear-sort="median_sharpness" title="Sort by median sharpness score">Med. Sharp${arrow("median_sharpness")}</button></th>
+              <th class="gear-th-num"><button type="button" class="gear-sort-btn" data-gear-sort="blurry_rate_pct" title="Sort by percentage of blurry shots">Blurry %${arrow("blurry_rate_pct")}</button></th>
+              <th class="gear-th-num"><button type="button" class="gear-sort-btn" data-gear-sort="blink_rate_pct" title="Sort by percentage of blink shots">Blink %${arrow("blink_rate_pct")}</button></th>
+              <th class="gear-th-num"><button type="button" class="gear-sort-btn" data-gear-sort="best_keeper_rate_pct" title="Sort by keeper / winner rate">Keeper %${arrow("best_keeper_rate_pct")}</button></th>
+              <th class="gear-th-num"><button type="button" class="gear-sort-btn" data-gear-sort="total_bytes" title="Sort by total storage size">Size${arrow("total_bytes")}</button></th>
             </tr>
           </thead>
           <tbody>${lensRowsHtml}</tbody>
@@ -1781,6 +1782,15 @@ export function renderGearAnalytics(
 
   container.querySelector("#btn-optlab-v2-sample-af")?.addEventListener("click", () => {
     opticalLabOptions?.onSampleAfHeatmap?.();
+  });
+
+  container.querySelectorAll("[data-optlab-filter-lens]").forEach((node) => {
+    node.addEventListener("click", () => {
+      const lensName = String(node.getAttribute("data-optlab-filter-lens") || "").trim();
+      if (lensName && typeof onGearFilter === "function") {
+        onGearFilter({ kind: "lens", value: lensName });
+      }
+    });
   });
 
   container.querySelectorAll("[data-optlab-sample-idx]").forEach((btn) => {

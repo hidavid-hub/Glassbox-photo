@@ -21,6 +21,7 @@ def test_gpu_composited_zoom_and_overlay_contrast_tokens() -> None:
     assert '[data-theme="light"] #btn-lib-insp-blinkies.active' in styles_css
     assert '[data-theme="light"] #btn-review-grid.active' in styles_css
     assert '[data-theme="light"] #btn-compare-grid.active' in styles_css
-    assert "--bg-app: #dde2ea;" in tokens_css
-    assert "--bg-surface: #eef1f6;" in tokens_css
-    assert "--border: #bfc8d6;" in tokens_css
+    # Light theme was intentionally darkened to #cfd6e0 for comfortable daytime contrast (v9.25.2+)
+    assert "--bg-app: #cfd6e0;" in tokens_css
+    assert "--bg-surface: #dfe5ee;" in tokens_css
+    assert "--border: #aeb8c7;" in tokens_css

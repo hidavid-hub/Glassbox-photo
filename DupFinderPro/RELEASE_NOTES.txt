@@ -1,9 +1,203 @@
 ================================================================================
 GLASSBOX PHOTO — RELEASE NOTES
-Version: 9.28.2
+Version: 9.30.13
 Date:    2027-01-01
 ================================================================================
 
+v9.30.13 — MULTI-SCENE VIDEO CLIPS IN TRIP CHAPTERS
+--------------------------------------------------------------------------------
+- Extended `backend/trip_chapters.py` to include timestamped video clips
+  (`m.media_type IN ('image', 'video')`), exposing `video_count` per day and per
+  trip plus `media_type` on highlights.
+
+================================================================================
+v9.30.12 — OFFLINE SVG QR CODE FOR CLIENT PROOFING PORTAL
+--------------------------------------------------------------------------------
+- Added `GET /api/proofing/sessions/{token}/qr.svg` (`web_api/routers/proofing.py`)
+  and a 1-click **`QR`** toggle inside the World Map `Trips` Proofing banner
+  (`web_ui/map.js`) so family/clients can scan the local Proofing Gallery right
+  from a phone or tablet without typing URLs.
+
+================================================================================
+v9.30.11 — SD-CARD INGEST (`Import Card…`) × AUTO-APPLY CULLING RULE
+--------------------------------------------------------------------------------
+- Added optional **`Auto-Run Culling Rule After Import`** selector inside
+  `Import Card…` (`web_ui/index.html`, `web_ui/ingest_modal.js`) to run any
+  preset or custom Culling Rule automatically right after SD-card ingest
+  finishes (`Ctrl+Z` undoable).
+
+================================================================================
+v9.30.10 — OFFLINE OCR × CULLING RULES & BATCH RENAME `{ocr}` TOKEN
+--------------------------------------------------------------------------------
+- Added `has_ocr_text` and `ocr_text` fields + **`Tag Scanned Documents &
+  Receipts (OCR)`** starter preset (`GlassBox|Document`) in
+  `backend/culling_rules.py`, plus sanitized `{ocr}` / `{text}` filename tokens
+  in `backend/batch_rename.py`.
+
+================================================================================
+v9.30.9 — PERSONAL TASTE MODEL (`taste_score`) × TRIP HIGHLIGHTS RANKING
+--------------------------------------------------------------------------------
+- Blended trained `taste_score` directly into `_highlight_score()` in
+  `backend/trip_chapters.py` (`0.45 aesthetic + 0.30 taste + 0.25 quality`) so
+  Trip Chapters & Travel Stories prioritize photos matching your personal style.
+
+================================================================================
+v9.30.8 — AUTOMATIC PRE-UPGRADE SNAPSHOT SAFETY FEATURE
+--------------------------------------------------------------------------------
+- Added `backend/upgrade_safety.py`, startup hook in `web_api/server.py`, and
+  `GET /api/system/upgrade-backups`: automatically creates an atomic ZIP backup
+  of `library.db`, `people.db`, `settings.json`, `culling_rules.json`,
+  `hooks.json`, `filters.json`, and `vault/metadata.json` into
+  `~/.GlassBoxPhoto/upgrade_backups/` before any version upgrade runs (retains
+  latest 5 snapshots automatically).
+
+================================================================================
+v9.30.7 — OPTICAL LAB 2.0 INTERACTIVE LIBRARY FILTER & SWEET-SPOT SYNERGY
+--------------------------------------------------------------------------------
+- Made Optical Lab 2.0 **Sweet Spot** badge and every **Sharpness vs. Aperture**
+  curve point clickable (`web_ui/dashboard.js`) to jump directly into the
+  Library filtered to that lens.
+
+================================================================================
+v9.30.6 — CULLING RULES × AUTO PRIVACY-SAFE EXPORT ACTION & LOCAL HOOKS
+--------------------------------------------------------------------------------
+- Added `export_preset` action type (`web_2048_no_gps`, `web_webp_compact`,
+  `client_preview_watermark`, `print_full_srgb`) and starter preset
+  **`Auto-Export 5★ Winners (Web 2048px No-GPS)`** in `backend/culling_rules.py`
+  and `web_api/routers/library.py`, automatically firing `export.completed`
+  local hooks while keeping originals 100% read-only.
+
+================================================================================
+v9.30.5 — HEADLESS CLI `nightly` PIPELINE & AUTOMATIC LOCAL HOOK DISPATCH
+--------------------------------------------------------------------------------
+- Added `python glassbox_cli.py nightly` (`Sync -> Integrity Scrub -> 3-2-1
+  Backup Audit`) with deterministic exit codes (`0` clean, `2` bit-rot or SPOF
+  findings) and automatic `library.sync.completed` / `scrub.completed` local
+  hook notifications.
+
+================================================================================
+v9.30.4 — TRIP CHAPTERS × 1-CLICK GPX TRACK LOG & GPS ASSIGNMENT
+--------------------------------------------------------------------------------
+- Added **`+ GPS / GPX`** button in the World Map `Trips` drawer (`web_ui/map.js`,
+  `web_ui/library.js`, `web_ui/app.js`) pre-populating the GPS/GPX Assignment
+  Modal with all photos of the selected trip (ideal for geotag-free shoots).
+
+================================================================================
+v9.30.3 — TRIP CHAPTERS × PHOTOBOOK & CLIENT PROOFING PORTAL SYNERGY
+--------------------------------------------------------------------------------
+- Added 1-click **`Photobook`** and **`Proofing`** buttons inside the World Map
+  `Trips` drawer (`web_ui/map.js`, `web_ui/library.js`) to launch the color-
+  harmonized 300 DPI Photobook Builder or create a live read-only LAN Client
+  Proofing session with `Open` / `Copy URL` banner directly from any trip.
+
+================================================================================
+v9.30.2 — FINAL v9.x MASTER AUDIT, TRAVEL STORY PREVIEW & v10.0 READINESS
+--------------------------------------------------------------------------------
+1. Travel Story Pre-Export Preview Modal & Offline SVG Vector Map (`web_ui/map.js`,
+   `backend/trip_chapters.py`, `web_api/routers/library.py`):
+   - Added `POST /api/library/trips/preview-story` and an opaque pre-export
+     **Travel Story Preview** modal allowing editable Story Title, Image Size
+     (`640`/`960`/`1400px`), `Photos / Day` (`4`–`12`), live day-by-day highlight
+     thumbnails, and a real offline SVG vector map (country borders from
+     `world_countries_110m.geojson`, lat/lon graticule, centered single-city pin,
+     and distance/coordinate badge).
+
+2. Final `v9.x` Master Audit & `v10.0` Readiness:
+   - Full contract audit across all 8 version-locked files, Bandit security scan
+     (`0` findings), 52/52 manual screenshots verified, and complete pytest suite
+     passing.
+
+================================================================================
+v9.30.1 — OPT-IN LOCAL HOOKS / PLUGIN API & /api/v1 CONTRACT STABILIZATION
+--------------------------------------------------------------------------------
+1. Opt-In Local Automation Hooks (`backend/local_hooks.py`,
+   `web_api/routers/maintenance.py`, `build_exe.py`):
+   - Added `LocalHookManager` (`hooks.json`, off by default) supporting strictly
+     local loopback webhooks (`127.0.0.1` / `localhost` / `::1`, remote SSRF
+     blocked) and verified local scripts (`shell=False`, bounded timeout `<= 15s`)
+     on allowlisted lifecycle events (`library.sync.completed`, `export.completed`,
+     `proofing.synced`, `scrub.completed`, `trip.exported`).
+
+2. Versioned `/api/v1` Contract Metadata:
+   - Added `GET /api/v1/schema/meta`, `GET/POST /api/v1/hooks`,
+     `DELETE /api/v1/hooks/{hook_id}`, and `POST /api/v1/hooks/test`.
+
+================================================================================
+v9.30.0 — HEADLESS AUTOMATION CLI (`glassbox_cli.py`) FOR NAS & LINUX
+--------------------------------------------------------------------------------
+1. Zero-GUI Scriptable CLI (`glassbox_cli.py`):
+   - Added standalone headless CLI with `--json`, `--db`, and deterministic exit
+     codes (`0` clean, `1` error, `2` audit findings) for Synology / Unraid NAS,
+     Linux cron, and systemd automation:
+     `status`, `sync`, `scrub`, `backup-audit`, `xmp-conflicts`, `gpx-tag`,
+     `export`, `trips`, and `hooks`.
+
+================================================================================
+v9.29.2 — OFFLINE TRAVEL STORY HTML EXPORTER, WEB EXPORT UI TAB & EXPLORER FIX
+--------------------------------------------------------------------------------
+1. Standalone 100% Offline HTML Travel Story Exporter (`backend/trip_chapters.py`,
+   `web_api/routers/library.py`, `web_ui/map.js`):
+   - Added `export_trip_story_html()` and `POST /api/library/trips/export-story`
+     plus a 1-click **`Export Story`** button inside the World Map `Trips` drawer
+     generating a single self-contained offline HTML travel story with embedded
+     SVG route polyline, day chapters, people, and base64 highlight photos
+     (zero host filesystem paths, XSS-escaped, `@media print`-ready).
+
+2. Unified 3-Tab `Export` Modal, Clear 3-Language Labels & Live Print DPI Preview
+   (`web_ui/index.html`, `web_ui/gallery_export_ui.js`, `web_ui/utils.js`,
+   `web_ui/styles_modals.css`):
+   - Renamed toolbar/context triggers to **`Export Photos & Galleries…`** (DE:
+     *Fotos & Galerien exportieren…*, FR: *Exporter photos & galeries…*) with 3
+     goal-oriented tabs: **`Photo Files (Web / Print)`** (default), **`Offline
+     Web Gallery (.html)`**, and **`Print Contact Sheet (A4)`**.
+   - Added a live, flicker-free **Print DPI & Aspect-Ratio Crop Preview** inside
+     `Photo Files (Web / Print)` displaying the actual photo with darkened
+     cropped-off edges, color-coded Trim border, dashed 3 mm Safe-Bleed frame,
+     DPI/crop/pixel metrics, and preloaded `◀ / ▶` multi-photo stepping.
+
+3. Accelerated World Map Street Tile Loading (`web_api/routers/creative_media.py`,
+   `web_ui/map.js`):
+   - Added a 256-tile thread-safe RAM LRU cache, persistent HTTP/HTTPS
+     keep-alive connection pooling (`httpx.Client`), in-flight tile request
+     deduplication, throttled background cache pruning (every 120s instead of
+     synchronous `os.walk` on every tile), 7-day immutable browser cache headers,
+     and non-blanking zoom transitions in `map.js`.
+
+4. Windows `Show in Folder` Fix (`utils/helpers.py`):
+   - Fixed `reveal_path_in_file_manager()` on Windows to pass `["explorer",
+     "/select,", norm]` (separate argument for `/select,`) and `["explorer",
+     norm]` for directories so `Show in Folder` always opens the exact export
+     directory and highlights the exported file even when paths contain spaces.
+
+================================================================================
+v9.29.1 — WORLD MAP ROUTE POLYLINE & CLICKABLE TRIP DAY CHAPTERS
+--------------------------------------------------------------------------------
+1. Interactive Trip Chapters & Route Polyline on World Map (`web_ui/map.js`,
+   `web_ui/styles.css`):
+   - Added a **`Trips`** toggle button in the World Map toolbar that loads
+     `GET /api/library/trips` into a sleek collapsible **Trip Chapters Drawer**
+     displaying trip dates, stops, recognized people, distance (`km`), and
+     daily highlight thumbnail strips.
+   - Selecting any trip draws its chronological dashed **Route Polyline** and
+     numbered day markers (`D1`, `D2`, …) directly on the Web-Mercator map
+     (works across both Offline Vector and Street Map layers) and auto-fits
+     the viewport; clicking a Day Chapter zooms smoothly to that day's route.
+
+================================================================================
+v9.29.0 — AUTOMATIC TRIP CHAPTERS & DAY-BY-DAY CLUSTERING ENGINE
+--------------------------------------------------------------------------------
+1. Spatio-Temporal Trip & Day-Chapter Engine (`backend/trip_chapters.py`,
+   `web_api/routers/library.py`, `build_exe.py`):
+   - Added `cluster_trips_and_days()` and `detect_library_trips()` exposed via
+     `GET /api/library/trips` (`gap_hours`, `min_photos`, `year`,
+     `include_offline`, `max_highlights`, `max_trips`).
+   - Segments shoots into logical Trips and chronological Day Chapters with
+     ordered stop labels (e.g. `Day 1 · Zürich → Zermatt · 142 photos`),
+     recognized people summary, great-circle `distance_km`, downsampled
+     chronological `route_points`, and ranked daily Highlights (`★ Winner` >
+     `xmp_rating` > `aesthetic_score` > `quality_score`).
+
+================================================================================
 v9.28.2 — TOGGLEABLE SUBTLE WATERMARK & REUSABLE BATCH EXPORT PRESETS
 --------------------------------------------------------------------------------
 1. Toggleable Subtle Watermark (`backend/export_pipeline.py`):

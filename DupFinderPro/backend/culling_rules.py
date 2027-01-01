@@ -35,6 +35,8 @@ BOOL_FIELDS: frozenset[str] = frozenset(
         "has_gps",
         "has_develop_edits",
         "is_stack_loser",
+        "is_winner",
+        "has_ocr_text",
     }
 )
 
@@ -57,13 +59,17 @@ STRING_FIELDS: frozenset[str] = frozenset(
         "camera",
         "lens",
         "media_type",
+        "ocr_text",
     }
 )
 
 VALID_FIELDS: frozenset[str] = BOOL_FIELDS | NUMERIC_FIELDS | STRING_FIELDS
 VALID_OPS: frozenset[str] = frozenset({"eq", "neq", "lt", "lte", "gt", "gte", "contains", "in"})
 VALID_ACTION_TYPES: frozenset[str] = frozenset(
-    {"mark_reject", "mark_winner", "set_rating", "set_label", "add_tag", "queue_darktable"}
+    {"mark_reject", "mark_winner", "set_rating", "set_label", "add_tag", "queue_darktable", "export_preset"}
+)
+VALID_EXPORT_PRESETS: frozenset[str] = frozenset(
+    {"web_2048_no_gps", "web_webp_compact", "client_preview_watermark", "print_full_srgb"}
 )
 VALID_LABELS: frozenset[str] = frozenset({"", "Red", "Yellow", "Green", "Blue", "Purple"})
 _LABEL_CANON: dict[str, str] = {lbl.lower(): lbl for lbl in VALID_LABELS}
@@ -153,6 +159,37 @@ STARTER_CULLING_PRESETS: tuple[dict[str, Any], ...] = (
         ],
         "actions": [
             {"type": "add_tag", "value": "GlassBox|NeedsGPS"},
+        ],
+    },
+    {
+        "id": "preset-export-5star-winners-web",
+        "name": "Auto-Export 5★ Winners (Web 2048px No-GPS)",
+        "description": "Exports all 5-star ★ Winners as privacy-safe sRGB 2048px JPEGs with GPS & serial numbers stripped (originals 100% read-only).",
+        "match": "all",
+        "protect_edited": False,
+        "protect_winners": False,
+        "builtin": True,
+        "conditions": [
+            {"field": "xmp_rating", "op": "gte", "value": 5},
+            {"field": "is_winner", "op": "eq", "value": True},
+        ],
+        "actions": [
+            {"type": "export_preset", "value": "web_2048_no_gps"},
+        ],
+    },
+    {
+        "id": "preset-tag-ocr-documents",
+        "name": "Tag Scanned Documents & Receipts (OCR)",
+        "description": "Finds photos with extracted offline OCR text and tags them GlassBox|Document for quick separation from family photos.",
+        "match": "all",
+        "protect_edited": False,
+        "protect_winners": False,
+        "builtin": True,
+        "conditions": [
+            {"field": "has_ocr_text", "op": "eq", "value": True},
+        ],
+        "actions": [
+            {"type": "add_tag", "value": "GlassBox|Document"},
         ],
     },
 )
@@ -258,6 +295,11 @@ def validate_culling_rule(raw: Mapping[str, Any]) -> dict[str, Any]:
             if not tag_val or len(tag_val) > 80:
                 raise ValueError("add_tag requires a non-empty tag (<= 80 chars).")
             norm_actions.append({"type": atype, "value": tag_val})
+        elif atype == "export_preset":
+            preset_val = str(act.get("value") or "web_2048_no_gps").strip().lower()
+            if preset_val not in VALID_EXPORT_PRESETS:
+                raise ValueError(f"Unsupported export_preset: {preset_val!r}")
+            norm_actions.append({"type": atype, "value": preset_val})
         else:
             norm_actions.append({"type": atype})
 
@@ -288,6 +330,10 @@ def _extract_field_value(item: Mapping[str, Any], field: str) -> Any:
         return bool(item.get("any_eye_contact"))
     if field == "is_stack_loser":
         return bool(item.get("is_stack_loser"))
+    if field == "is_winner":
+        return bool(item.get("is_winner")) or str(item.get("survey_status") or "").strip().lower() == "winner"
+    if field == "has_ocr_text":
+        return bool(str(item.get("ocr_text") or "").strip())
     if field in NUMERIC_FIELDS:
         raw = item.get(field)
         if raw is None:

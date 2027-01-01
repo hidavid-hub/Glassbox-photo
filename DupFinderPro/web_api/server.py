@@ -914,7 +914,24 @@ class AppContext:
             "result": None,
             "error": None,
         }
+        if not os.environ.get("PYTEST_CURRENT_TEST"):
+            try:
+                from backend.upgrade_safety import ensure_pre_upgrade_snapshot_if_needed
+
+                ensure_pre_upgrade_snapshot_if_needed(
+                    os.path.dirname(SETTINGS_FILE),
+                    APP_VERSION,
+                    settings_file=SETTINGS_FILE,
+                )
+            except Exception as _up_exc:
+                logger.debug("Pre-upgrade snapshot check skipped: %s", _up_exc)
         self._load_settings()
+        if not os.environ.get("PYTEST_CURRENT_TEST") and self.settings.get("last_launched_version") != APP_VERSION:
+            self.settings["last_launched_version"] = APP_VERSION
+            try:
+                self._save_settings()
+            except Exception:
+                pass
         self.initial_folders: list[str] = [
             os.path.normpath(f.strip()) for f in (initial_folders or []) if f and f.strip()
         ]

@@ -883,8 +883,8 @@ export class SurveyOverlay {
           <h3>All Photos in This Batch Knocked Out</h3>
           <p>Press <kbd>U</kbd> to undo, or switch to another batch of 9 photos.</p>
           <div class="quickstart-actions">
-            <button type="button" class="btn btn-primary btn-sm" id="btn-survey-empty-undo">Undo Last Knockout (U)</button>
-            ${this.page < totalPages - 1 ? `<button type="button" class="btn btn-secondary btn-sm" id="btn-survey-empty-next">Next 9 Photos &rarr;</button>` : ""}
+            <button type="button" class="btn btn-primary btn-sm" id="btn-survey-empty-undo" title="Restore the last knocked-out photo (U)">Undo Last Knockout (U)</button>
+            ${this.page < totalPages - 1 ? `<button type="button" class="btn btn-secondary btn-sm" id="btn-survey-empty-next" title="Advance to the next batch of 9 photos">Next 9 Photos &rarr;</button>` : ""}
           </div>
         </div>
       `;
