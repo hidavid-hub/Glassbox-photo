@@ -43,6 +43,7 @@ NS_XML = "http://www.w3.org/XML/1998/namespace"
 NS_CRS = "http://ns.adobe.com/camera-raw-settings/1.0/"
 NS_DARKTABLE = "http://darktable.sf.net/"
 NS_EXIF = "http://ns.adobe.com/exif/1.0/"
+NS_XMP_RIGHTS = "http://ns.adobe.com/xap/1.0/rights/"
 _NS_EXIF = NS_EXIF
 
 _CRS_DEVELOP_KEYS: frozenset[str] = frozenset(
@@ -122,6 +123,7 @@ _DEFAULT_NAMESPACES: dict[str, str] = {
     "Iptc4xmpCore": NS_IPTC_CORE,
     "darktable": NS_DARKTABLE,
     "exif": NS_EXIF,
+    "xmpRights": NS_XMP_RIGHTS,
 }
 
 _XPACKET_BEGIN_DEFAULT = '<?xpacket begin="\ufeff" id="W5M0MpCehiHzreSzNTczkc9d"?>'
@@ -856,6 +858,48 @@ def parse_xmp_gps_coord(raw: str, ref: Optional[str] = None) -> Optional[float]:
     return round(result, 7)
 
 
+_GPS_ALT_RATIONAL_RE = re.compile(r"^\s*([+-]?\d+(?:\.\d+)?)\s*/\s*(\d+(?:\.\d+)?)\s*$")
+_GPS_ALT_NUM_RE = re.compile(r"^\s*([+-]?\d+(?:\.\d+)?)\s*(?:m|meters?)?\s*$", re.IGNORECASE)
+
+
+def parse_xmp_gps_altitude(raw_alt: Optional[str], raw_ref: Optional[str] = None) -> Optional[float]:
+    """Parses EXIF/XMP `exif:GPSAltitude` (`16205/10` or decimal) + `exif:GPSAltitudeRef` (`0`/`1`) into meters."""
+    if raw_alt is None or not isinstance(raw_alt, str):
+        return None
+    text = raw_alt.strip()
+    if not text:
+        return None
+
+    val: Optional[float] = None
+    m_rat = _GPS_ALT_RATIONAL_RE.match(text)
+    if m_rat:
+        try:
+            num = float(m_rat.group(1))
+            den = float(m_rat.group(2))
+            if den > 0.0:
+                val = num / den
+        except ValueError:
+            return None
+    else:
+        m_num = _GPS_ALT_NUM_RE.match(text)
+        if m_num:
+            try:
+                val = float(m_num.group(1))
+            except ValueError:
+                return None
+
+    if val is None or not math.isfinite(val):
+        return None
+
+    ref_str = str(raw_ref or "").strip()
+    if ref_str == "1" and val > 0.0:
+        val = -val
+
+    if not (-1000.0 <= val <= 15000.0):
+        return None
+    return round(val, 2)
+
+
 def _extract_desc_text(desc: ET.Element, qname: str) -> Optional[str]:
     val = desc.get(qname)
     if val is None:
@@ -877,6 +921,8 @@ def _extract_xmp_metadata_from_root(root: ET.Element) -> dict[str, Any]:
     gps_lon_q = f"{{{NS_EXIF}}}GPSLongitude"
     gps_lat_ref_q = f"{{{NS_EXIF}}}GPSLatitudeRef"
     gps_lon_ref_q = f"{{{NS_EXIF}}}GPSLongitudeRef"
+    gps_alt_q = f"{{{NS_EXIF}}}GPSAltitude"
+    gps_alt_ref_q = f"{{{NS_EXIF}}}GPSAltitudeRef"
 
     rating_val: Optional[int] = None
     label_val: str = ""
@@ -885,6 +931,8 @@ def _extract_xmp_metadata_from_root(root: ET.Element) -> dict[str, Any]:
     raw_gps_lon: Optional[str] = None
     raw_gps_lat_ref: Optional[str] = None
     raw_gps_lon_ref: Optional[str] = None
+    raw_gps_alt: Optional[str] = None
+    raw_gps_alt_ref: Optional[str] = None
 
     for desc in root.iter(desc_tag):
         if rating_val is None:
@@ -922,6 +970,10 @@ def _extract_xmp_metadata_from_root(root: ET.Element) -> dict[str, Any]:
             raw_gps_lat_ref = _extract_desc_text(desc, gps_lat_ref_q)
         if raw_gps_lon_ref is None:
             raw_gps_lon_ref = _extract_desc_text(desc, gps_lon_ref_q)
+        if raw_gps_alt is None:
+            raw_gps_alt = _extract_desc_text(desc, gps_alt_q)
+        if raw_gps_alt_ref is None:
+            raw_gps_alt_ref = _extract_desc_text(desc, gps_alt_ref_q)
 
     if not label_val:
         label_val = _extract_darktable_colorlabel(root)
@@ -932,17 +984,25 @@ def _extract_xmp_metadata_from_root(root: ET.Element) -> dict[str, Any]:
     gps_lon = parse_xmp_gps_coord(raw_gps_lon, ref=raw_gps_lon_ref) if raw_gps_lon else None
     if gps_lon is not None and not (-180.0 <= gps_lon <= 180.0):
         gps_lon = None
+    gps_alt = parse_xmp_gps_altitude(raw_gps_alt, raw_gps_alt_ref) if raw_gps_alt else None
 
     title_val = _extract_alt_text(root, f"{{{NS_DC}}}title")
     desc_val = _extract_alt_text(root, f"{{{NS_DC}}}description")
+    creator_val = _extract_seq_first_text(root, f"{{{NS_DC}}}creator")
+    rights_val = _extract_alt_text(root, f"{{{NS_DC}}}rights")
+    usage_terms_val = _extract_alt_text(root, f"{{{NS_XMP_RIGHTS}}}UsageTerms")
     return {
         "rating": rating_val,
         "label": label_val,
         "title": title_val,
         "description": desc_val,
         "location": location_val,
+        "creator": creator_val,
+        "rights": rights_val,
+        "usage_terms": usage_terms_val,
         "gps_lat": gps_lat,
         "gps_lon": gps_lon,
+        "gps_alt": gps_alt,
     }
 
 
@@ -1036,8 +1096,12 @@ def read_xmp_metadata(
         "title": "",
         "description": "",
         "location": "",
+        "creator": "",
+        "rights": "",
+        "usage_terms": "",
         "gps_lat": None,
         "gps_lon": None,
+        "gps_alt": None,
         "sidecar_path": None,
         "xmp_edited": False,
         "edit_source": "",
@@ -1089,8 +1153,12 @@ def read_xmp_bundle(
         "title": "",
         "description": "",
         "location": "",
+        "creator": "",
+        "rights": "",
+        "usage_terms": "",
         "gps_lat": None,
         "gps_lon": None,
+        "gps_alt": None,
         "sidecar_path": None,
         "xmp_edited": False,
         "edit_source": "",
@@ -1176,13 +1244,43 @@ def read_xmp_bundle(
         "title": meta["title"],
         "description": meta["description"],
         "location": meta["location"],
+        "creator": meta["creator"],
+        "rights": meta["rights"],
+        "usage_terms": meta["usage_terms"],
         "gps_lat": meta["gps_lat"],
         "gps_lon": meta["gps_lon"],
+        "gps_alt": meta["gps_alt"],
         "sidecar_path": sidecar,
         "xmp_edited": bool(edit_info["xmp_edited"]),
         "edit_source": str(edit_info["edit_source"]),
         "xmp_mtime": mtime,
     }
+
+
+def _extract_seq_first_text(root: ET.Element, prop_qname: str) -> str:
+    """Extracts the first `<rdf:li>` text inside `<dc:creator><rdf:Seq>` (or direct text)."""
+    li_tag = f"{{{NS_RDF}}}li"
+    for prop in root.iter(prop_qname):
+        for li in prop.iter(li_tag):
+            if li.text and li.text.strip():
+                return li.text.strip()
+        if prop.text and prop.text.strip():
+            return prop.text.strip()
+    return ""
+
+
+def _set_seq_single_text(root: ET.Element, default_desc: ET.Element, prop_qname: str, text: str) -> None:
+    desc_tag = f"{{{NS_RDF}}}Description"
+    for desc in root.iter(desc_tag):
+        for existing in list(desc.findall(prop_qname)):
+            desc.remove(existing)
+    clean = _sanitize_xml_text(str(text or "")).strip()
+    if not clean:
+        return
+    prop_el = ET.SubElement(default_desc, prop_qname)
+    seq_el = ET.SubElement(prop_el, f"{{{NS_RDF}}}Seq")
+    li_el = ET.SubElement(seq_el, f"{{{NS_RDF}}}li")
+    li_el.text = clean
 
 
 def _set_alt_text(root: ET.Element, default_desc: ET.Element, prop_qname: str, text: str) -> None:
@@ -1440,6 +1538,8 @@ _EXIF_GPS_QNAMES: tuple[str, ...] = (
     f"{{{NS_EXIF}}}GPSLongitude",
     f"{{{NS_EXIF}}}GPSLatitudeRef",
     f"{{{NS_EXIF}}}GPSLongitudeRef",
+    f"{{{NS_EXIF}}}GPSAltitude",
+    f"{{{NS_EXIF}}}GPSAltitudeRef",
 )
 
 
@@ -1449,13 +1549,17 @@ def write_xmp_gps(
     gps_lon: Optional[float],
     preferred_naming: str = "filename",
     clear: bool = False,
+    gps_alt: Optional[float] = None,
 ) -> dict[str, Any]:
-    """Atomically writes or clears standard Adobe/darktable `exif:GPS*` coordinates in `.xmp` sidecar.
+    """Atomically writes or clears standard Adobe/darktable `exif:GPS*` coordinates (and optional altitude) in `.xmp` sidecar.
 
     Preserves all existing XMP tags, ratings, color labels, `darktable:history`, and `crs:` develop edits.
     """
     lat_f: Optional[float] = None
     lon_f: Optional[float] = None
+    alt_f: Optional[float] = None
+    alt_str = ""
+    alt_ref = ""
     if not clear:
         if gps_lat is None or gps_lon is None:
             raise ValueError("Both gps_lat and gps_lon are required when clear=False.")
@@ -1466,6 +1570,15 @@ def write_xmp_gps(
         lon_f = float(gps_lon)
         lat_ref = "N" if lat_f >= 0.0 else "S"
         lon_ref = "E" if lon_f >= 0.0 else "W"
+        if gps_alt is not None and not isinstance(gps_alt, bool):
+            try:
+                cand_alt = float(gps_alt)
+                if math.isfinite(cand_alt) and -1000.0 <= cand_alt <= 15000.0:
+                    alt_f = round(cand_alt, 2)
+                    alt_str = f"{int(round(abs(cand_alt) * 10))}/10"
+                    alt_ref = "0" if cand_alt >= 0.0 else "1"
+            except (TypeError, ValueError):
+                alt_f = None
     else:
         lat_str = ""
         lon_str = ""
@@ -1479,6 +1592,7 @@ def write_xmp_gps(
             "sidecar_path": "",
             "gps_lat": None,
             "gps_lon": None,
+            "gps_alt": None,
             "cleared": True,
         }
 
@@ -1500,6 +1614,7 @@ def write_xmp_gps(
                 "sidecar_path": "",
                 "gps_lat": None,
                 "gps_lon": None,
+                "gps_alt": None,
                 "cleared": True,
             }
 
@@ -1549,6 +1664,9 @@ def write_xmp_gps(
             desc_el.set(f"{{{NS_EXIF}}}GPSLongitude", lon_str)
             desc_el.set(f"{{{NS_EXIF}}}GPSLatitudeRef", lat_ref)
             desc_el.set(f"{{{NS_EXIF}}}GPSLongitudeRef", lon_ref)
+            if alt_f is not None and alt_str:
+                desc_el.set(f"{{{NS_EXIF}}}GPSAltitude", alt_str)
+                desc_el.set(f"{{{NS_EXIF}}}GPSAltitudeRef", alt_ref)
 
         with _NS_LOCK:
             _register_namespaces_locked(discovered_ns)
@@ -1573,7 +1691,148 @@ def write_xmp_gps(
         "sidecar_path": xmp_path,
         "gps_lat": None if clear else lat_f,
         "gps_lon": None if clear else lon_f,
+        "gps_alt": None if clear else alt_f,
         "cleared": bool(clear),
+    }
+
+
+def write_xmp_template_fields(
+    image_path: str,
+    *,
+    creator: Optional[str] = None,
+    rights: Optional[str] = None,
+    usage_terms: Optional[str] = None,
+    location: Optional[str] = None,
+    tags: Optional[list[str]] = None,
+    preferred_naming: str = "filename",
+    overwrite_existing: bool = False,
+) -> dict[str, Any]:
+    """Non-destructively merges IPTC/XMP copyright & template fields into `.xmp` sidecar (v9.18.0).
+
+    - Preserves `darktable:history`, `crs:*`, `xmp:Rating`, `xmp:Label`, `exif:GPS*`, and existing tags.
+    - When `overwrite_existing=False` (default), only populates empty `creator`, `rights`,
+      `usage_terms`, and `location` fields, while unioning `tags` with existing tags.
+    """
+    clean_creator = _sanitize_xml_text(str(creator or "")).strip()
+    clean_rights = _sanitize_xml_text(str(rights or "")).strip()
+    clean_usage = _sanitize_xml_text(str(usage_terms or "")).strip()
+    clean_location = _sanitize_xml_text(str(location or "")).strip()
+    clean_tags: list[str] = []
+    if isinstance(tags, (list, tuple)):
+        seen_t: set[str] = set()
+        for raw_t in tags:
+            t_str = _sanitize_xml_text(str(raw_t or "")).strip()
+            if t_str and t_str not in seen_t:
+                seen_t.add(t_str)
+                clean_tags.append(t_str)
+
+    all_sidecars = find_all_existing_xmp_sidecars(image_path, preferred_naming=preferred_naming)
+    xmp_path = (
+        all_sidecars[0]
+        if all_sidecars
+        else resolve_xmp_sidecar_path(image_path, naming=preferred_naming)
+    )
+
+    fields_applied: list[str] = []
+    with _get_xmp_write_lock(xmp_path):
+        existing_bytes: Optional[bytes] = None
+        lp_xmp = win_long_path(xmp_path)
+        if os.path.isfile(lp_xmp):
+            with open(lp_xmp, "rb") as fh:
+                existing_bytes = fh.read()
+
+        begin_pi = _XPACKET_BEGIN_DEFAULT
+        end_pi = _XPACKET_END_DEFAULT
+        discovered_ns: dict[str, str] = {}
+
+        if existing_bytes is not None and existing_bytes.strip():
+            _reject_xxe(existing_bytes)
+            begin_pi, xml_body, end_pi = _strip_xpacket_wrappers(existing_bytes)
+            if xml_body:
+                try:
+                    discovered_ns = _collect_namespaces(xml_body)
+                    root = ET.fromstring(xml_body)  # nosec B314
+                except ET.ParseError:
+                    _backup_corrupt_xmp(xmp_path, existing_bytes)
+                    begin_pi = _XPACKET_BEGIN_DEFAULT
+                    end_pi = _XPACKET_END_DEFAULT
+                    discovered_ns = {}
+                    existing_bytes = None
+                    root = ET.Element(f"{{{NS_X}}}xmpmeta")
+                    root.set(f"{{{NS_X}}}xmptk", APP_NAME)
+            else:
+                root = ET.Element(f"{{{NS_X}}}xmpmeta")
+                root.set(f"{{{NS_X}}}xmptk", APP_NAME)
+        else:
+            root = ET.Element(f"{{{NS_X}}}xmpmeta")
+            root.set(f"{{{NS_X}}}xmptk", APP_NAME)
+
+        desc_el = _ensure_rdf_description(root)
+        if existing_bytes is None or not existing_bytes.strip():
+            creator_tool_q = f"{{{NS_XMP}}}CreatorTool"
+            if creator_tool_q not in desc_el.attrib and desc_el.find(creator_tool_q) is None:
+                desc_el.set(creator_tool_q, f"{APP_NAME} {APP_VERSION}")
+
+        existing_meta = _extract_xmp_metadata_from_root(root)
+
+        if clean_creator and (overwrite_existing or not existing_meta.get("creator")):
+            _set_seq_single_text(root, desc_el, f"{{{NS_DC}}}creator", clean_creator)
+            fields_applied.append("creator")
+
+        if clean_rights and (overwrite_existing or not existing_meta.get("rights")):
+            _set_alt_text(root, desc_el, f"{{{NS_DC}}}rights", clean_rights)
+            fields_applied.append("rights")
+
+        if clean_usage and (overwrite_existing or not existing_meta.get("usage_terms")):
+            _set_alt_text(root, desc_el, f"{{{NS_XMP_RIGHTS}}}UsageTerms", clean_usage)
+            fields_applied.append("usage_terms")
+
+        if clean_location and (overwrite_existing or not existing_meta.get("location")):
+            loc_q = f"{{{NS_IPTC_CORE}}}Location"
+            for d in root.iter(f"{{{NS_RDF}}}Description"):
+                for child in list(d.findall(loc_q)):
+                    d.remove(child)
+                if loc_q in d.attrib:
+                    del d.attrib[loc_q]
+            desc_el.set(loc_q, clean_location)
+            fields_applied.append("location")
+
+        merged_tags = _extract_xmp_tags_from_root(root)
+        if clean_tags:
+            existing_set = set(merged_tags)
+            added_any = False
+            for t in clean_tags:
+                if t not in existing_set:
+                    merged_tags.append(t)
+                    existing_set.add(t)
+                    added_any = True
+            if added_any:
+                _replace_xmp_tags_in_root(root, desc_el, merged_tags)
+                fields_applied.append("tags")
+
+        with _NS_LOCK:
+            _register_namespaces_locked(discovered_ns)
+            try:
+                ET.indent(root, space=" ")
+            except AttributeError:
+                pass
+            serialized = ET.tostring(root, encoding="utf-8")
+
+        new_bytes = (
+            begin_pi.encode("utf-8")
+            + b"\n"
+            + serialized
+            + b"\n"
+            + end_pi.encode("utf-8")
+            + b"\n"
+        )
+        _atomic_write_xmp_bytes(xmp_path, new_bytes)
+
+    return {
+        "ok": True,
+        "sidecar_path": xmp_path,
+        "fields_applied": fields_applied,
+        "tags": merged_tags,
     }
 
 

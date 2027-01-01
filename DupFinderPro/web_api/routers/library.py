@@ -32,6 +32,8 @@ from typing import Any, Optional
 from fastapi import APIRouter, HTTPException, Query
 import numpy as np
 
+from backend.bracket_detector import detect_bracket_sets
+from backend.catalog_bridge import export_catalog_actions
 from backend.highlight_picker import select_highlights_mmr as _default_select_highlights_mmr
 from backend.library_stacks import cluster_library_stacks
 from backend.raw_jpeg_pairing import (
@@ -49,6 +51,8 @@ from web_api.schemas import (
     CollectionCreateRequest,
     CollectionItemsRequest,
     CollectionUpdateRequest,
+    LibraryBracketsExportRequest,
+    LibraryBracketsRequest,
     LibraryHighlightsRequest,
     LibraryRootAddRequest,
     LibraryStacksRequest,
@@ -1303,6 +1307,121 @@ def build_library_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
             "ok": True,
             "cleared": cleared_count,
             "excluded_count": store.count_stack_exclusions(),
+        }
+
+    @router.post("/api/library/brackets/detect")
+    def post_library_brackets_detect(req: LibraryBracketsRequest) -> dict[str, Any]:
+        """Detects HDR/AEB, Focus-Stack, and Panorama Sweep sets across the Library (v9.17.0)."""
+        t0 = time.perf_counter()
+        store = ctx.get_library_store()
+        res = store.query_items(
+            root_id=req.root_id,
+            root_ids=req.root_ids,
+            media_type="image",
+            include_offline=bool(req.include_offline),
+            sort="date_asc",
+            limit=int(req.limit),
+            offset=0,
+        )
+        items = res.get("items") or []
+        detected = detect_bracket_sets(
+            items,
+            hdr_max_gap_sec=float(req.hdr_max_gap_sec),
+            focus_max_gap_sec=float(req.focus_max_gap_sec),
+            pano_max_gap_sec=float(req.pano_max_gap_sec),
+            min_hdr_ev_span=float(req.min_hdr_ev_span),
+            enrich_exif=bool(req.enrich_exif),
+        )
+        took_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+        return {
+            "ok": True,
+            **detected,
+            "scanned_items": len(items),
+            "took_ms": took_ms,
+        }
+
+    @router.post("/api/library/brackets/export-catalog")
+    def post_library_brackets_export_catalog(
+        req: LibraryBracketsExportRequest,
+    ) -> dict[str, Any]:
+        """Exports detected HDR / Focus-Stack / Pano sets as named groups & tags to darktable / Lightroom (v9.17.2)."""
+        store = ctx.get_library_store()
+        res = store.query_items(
+            root_id=req.root_id,
+            root_ids=req.root_ids,
+            media_type="image",
+            include_offline=bool(req.include_offline),
+            sort="date_asc",
+            limit=int(req.limit),
+            offset=0,
+        )
+        items = res.get("items") or []
+        detected = detect_bracket_sets(items)
+        allowed_kinds = {str(k).strip().lower() for k in (req.kinds or []) if str(k).strip()}
+        if not allowed_kinds:
+            allowed_kinds = {"hdr", "focus_stack", "pano"}
+
+        selected_sets = [
+            s for s in (detected.get("sets") or []) if str(s.get("kind") or "").lower() in allowed_kinds
+        ]
+        if not selected_sets:
+            return {
+                "ok": True,
+                "exported_sets": 0,
+                "exported_frames": 0,
+                "provider": req.provider or "darktable",
+                "actions_file": "",
+                "message": "No HDR / Focus-Stack / Panorama sets detected to export.",
+            }
+
+        with ctx.lock:
+            default_prov = str(ctx.settings.get("catalog_provider") or "darktable").strip().lower()
+        provider = str(req.provider or default_prov or "darktable").strip().lower()
+        if provider not in ("darktable", "lightroom"):
+            provider = "darktable"
+
+        tag_map = {
+            "hdr": "GlassBox|HDR",
+            "focus_stack": "GlassBox|FocusStack",
+            "pano": "GlassBox|Pano",
+        }
+        groups_payload: list[dict[str, Any]] = []
+        paths_by_tag: dict[str, list[str]] = {}
+        total_frames = 0
+        for idx, s in enumerate(selected_sets, start=1):
+            kind = str(s.get("kind") or "hdr").lower()
+            label = str(s.get("label") or kind.upper())
+            paths = [str(p) for p in (s.get("paths") or []) if str(p).strip()]
+            if len(paths) < 2:
+                continue
+            groups_payload.append(
+                {
+                    "leader": paths[0],
+                    "members": paths[1:],
+                    "label": f"GlassBox {label} #{idx} ({len(paths)} frames)",
+                }
+            )
+            tag_name = tag_map.get(kind, "GlassBox|Bracket")
+            paths_by_tag.setdefault(tag_name, []).extend(paths)
+            total_frames += len(paths)
+
+        tags_payload = [{"tag": t, "paths": ps} for t, ps in paths_by_tag.items() if ps]
+        get_actions_file = deps.get("get_catalog_actions_file")
+        out_file = get_actions_file() if callable(get_actions_file) else None
+
+        export_res = export_catalog_actions(
+            provider=provider,
+            groups=groups_payload,
+            tags=tags_payload,
+            output_file=out_file,
+        )
+        return {
+            "ok": True,
+            "provider": provider,
+            "exported_sets": len(groups_payload),
+            "exported_frames": total_frames,
+            "groups": groups_payload,
+            "actions_file": export_res.get("actions_file") or "",
         }
 
     @router.get("/api/library/dashboard")

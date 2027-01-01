@@ -1,7 +1,240 @@
 ================================================================================
 GLASSBOX PHOTO — RELEASE NOTES
-Version: 9.15.7
-Date:    2026-12-31
+Version: 9.19.2
+Date:    2027-01-01
+================================================================================
+
+v9.19.2 — 60-FPS GPU ZOOM COMPOSITING, UI CONTRAST AUDIT & DOCS SYNC
+--------------------------------------------------------------------------------
+1. 60-FPS GPU-Composited Pan/Zoom (`web_ui/compare.js`, `web_ui/styles.css`):
+   - Upgraded `_applyZoomTransform()` to GPU-accelerated `translate3d(...)`
+     paired with `will-change: transform` on `.peaking-overlay`,
+     `.clipping-overlay`, and `.composition-overlay` for zero-lag panning and
+     zooming across Loupe & Compare A/B without redundant canvas redraws.
+
+2. Dark & Light Contrast Audit & Documentation (`README.md`, `USER_MANUAL.md`,
+   `USER_MANUAL.html`, `tests/test_v9192_overlay_perf_and_contrast.py`):
+   - Verified Dark & Studio-Gray Light theme contrast for Blinkies, Composition
+     Guides, and Focus Peaking 2.0, and synced all manuals to `v9.19.2`.
+
+================================================================================
+v9.19.1 — COMPOSITION GUIDES (3×3 / GOLDEN RATIO / CROSSHAIR) & FOCUS PEAKING 2.0
+--------------------------------------------------------------------------------
+1. Vector Composition Overlays (`web_ui/compare.js`, `web_ui/review.js`,
+   `web_ui/index.html`, `web_ui/styles.css`):
+   - Press **`G`** (or click **`Grid`**) in Photo Review Loupe or Compare A/B
+     to cycle crisp non-scaling SVG guides: **Rule of Thirds (`3×3`)** →
+     **Golden Ratio (`φ`)** → **Center Crosshair (`+`)** → **Off**.
+   - High-contrast drop-shadowed strokes stay legible over both bright skies
+     and dark shadows and stay locked to zoom & pan.
+
+2. Focus Peaking 2.0 (`web_ui/compare.js`):
+   - Added multi-color Focus Peaking palette (`green`, `red`, `yellow`, `cyan`);
+     Shift-click **`Peaking`** when active to cycle peaking color for foliage or
+     high-saturation scenes.
+
+================================================================================
+v9.19.0 — LIVE HIGHLIGHT/SHADOW CLIPPING OVERLAY ("BLINKIES")
+--------------------------------------------------------------------------------
+1. Real-Time Clipping Blinkies Overlay (`web_ui/compare.js`, `web_ui/review.js`,
+   `web_ui/library_inspector.js`, `web_ui/index.html`, `web_ui/styles.css`):
+   - Added canvas-based `renderClippingBlinkies()` highlighting blown highlights
+     (Red, `RGB >= 253`) and crushed shadows (Blue, `RGB <= 2`) in real time,
+     pixel-locked with zoom and pan transforms.
+   - Available across **Photo Review Loupe** (`Blinkies` button & **`Shift+H`**
+     shortcut), **Compare A/B** (`Blinkies` button across Side-by-Side, Wipe &
+     Single modes), and **Library Inspector** (`Blinkies` button).
+
+================================================================================
+v9.18.2 — XMP TEMPLATE UNDO/REDO, UTF-8/XML AUDIT & DOCS SYNC
+--------------------------------------------------------------------------------
+1. 1-Click Undo/Redo for XMP Templates (`backend/commands.py`,
+   `web_api/routers/xmp.py`, `web_ui/xmp_editor.js`):
+   - Added `WriteXmpTemplateBatchCommand` with byte-exact `.xmp` sidecar
+     snapshots so applying any XMP/IPTC copyright template via
+     `POST /api/xmp/templates/apply` is 100% undoable (`Ctrl+Z`) and redoable
+     (`Ctrl+Y`).
+
+2. UTF-8 / XML-1.0 Sanitization Audit & Documentation (`README.md`,
+   `USER_MANUAL.md`, `USER_MANUAL.html`,
+   `tests/test_v9182_xmp_template_undo_and_audit.py`):
+   - Verified Umlauts, CJK, XML entities (`& < > " '`), and illegal XML-1.0
+     control-char stripping (`\x00`..`\x1f`) across template round-trips.
+   - Synced README & User Manuals to `v9.18.2`.
+
+================================================================================
+v9.18.1 — XMP TEMPLATE MANAGER UI & SD-CARD INGEST COPYRIGHT HOOK
+--------------------------------------------------------------------------------
+1. XMP Template Manager in Edit XMP Modal (`web_ui/index.html`,
+   `web_ui/xmp_editor.js`):
+   - Added a compact **Metadata / Copyright Template (IPTC)** bar at the top of
+     the XMP Editor modal to select, apply, create, update, or delete reusable
+     presets (`dc:creator`, `dc:rights`, `xmpRights:UsageTerms`, Location, Tags).
+
+2. Automatic Copyright/Template Apply on SD-Card Ingest (`web_ui/index.html`,
+   `web_ui/ingest_modal.js`, `web_api/routers/workflow_tools.py`):
+   - Added an optional **Apply XMP / Copyright Template on Import** selector in
+     the `💾 Import Card…` modal (`CardIngestRunRequest.xmp_template_id`).
+   - Automatically writes `.xmp` copyright/template sidecars for every newly
+     imported photo in the destination archive while keeping the SD card 100%
+     read-only.
+
+================================================================================
+v9.18.0 — XMP/IPTC METADATA TEMPLATES & COPYRIGHT PRESETS ENGINE
+--------------------------------------------------------------------------------
+1. Atomic IPTC/XMP Copyright & Template Writer (`backend/xmp_writer.py`):
+   - Added `NS_XMP_RIGHTS` (`xmpRights:UsageTerms`), `dc:creator` (`rdf:Seq`),
+     and `dc:rights` (`rdf:Alt`) reading & writing via `write_xmp_template_fields()`.
+   - Strictly non-destructive: preserves `darktable:history`, `crs:*`, ratings,
+     color labels, `exif:GPS*`, and existing tags; defaults to fill-in-blanks
+     (`overwrite_existing=False`) with optional explicit overwrite.
+
+2. Reusable Template Store & REST API (`backend/xmp_templates.py`,
+   `web_api/routers/xmp.py`, `web_api/schemas.py`, `build_exe.py`):
+   - Thread-safe, atomic `~/.GlassBoxPhoto/xmp_templates.json` persistence with
+     XML-1.0 control-char sanitization (`XmpTemplateStore`).
+   - Added `GET /api/xmp/templates`, `POST /api/xmp/templates`,
+     `DELETE /api/xmp/templates/{id}`, and `POST /api/xmp/templates/apply`
+     (with `RAW+JPG` companion expansion and `403` protected-folder guard).
+
+================================================================================
+v9.17.2 — 1-CLICK DARKTABLE / LIGHTROOM BRACKET GROUP HANDOFF & AUDIT
+--------------------------------------------------------------------------------
+1. 1-Click Catalog Handoff for HDR / Focus-Stack / Pano Sets
+   (`web_api/routers/library.py`, `web_api/schemas.py`, `web_api/server.py`,
+   `web_ui/library_stacks_ui.js`, `web_ui/library.js`):
+   - Added `POST /api/library/brackets/export-catalog` (`LibraryBracketsExportRequest`)
+     to queue all detected HDR / Focus-Stack / Panorama sets as named groups
+     (`GlassBox HDR #1 (3 frames)`, etc.) and hierarchical tags (`GlassBox|HDR`,
+     `GlassBox|FocusStack`, `GlassBox|Pano`) directly into the darktable
+     (`dupfinder_bridge.lua`) or Lightroom Classic (`ImportRejects.lua`) bridge.
+   - Added a 1-click **`↗ Send Set to DT/LR`** button right on expanded
+     protected HDR / Focus-Stack / Pano stack headers.
+
+2. Synthetic Edge-Case & Performance Audit (`tests/test_v9172_bracket_catalog_handoff.py`):
+   - Verified both `darktable` and `lightroom` bridge exports, malformed EXIF
+     resilience, and 1,000-frame detection speed (`< 500 ms`), plus README &
+     User Manual updates.
+
+================================================================================
+v9.17.1 — HDR / FOCUS-STACK / PANO STACK PROTECTION & UI BADGES
+--------------------------------------------------------------------------------
+1. Automatic Bracket-Set Protection in Library Stacks (`backend/library_stacks.py`,
+   `web_ui/library_stacks_ui.js`):
+   - `cluster_library_stacks()` now annotates stacks containing detected HDR/AEB,
+     Focus-Stack, or Panorama sets with `bracket_protected=True`, `bracket_kind`,
+     `bracket_label`, and `bracket_reason` (plus `bracket_info` on member items).
+   - **Auto-Cull Protection:** Both **`★ Auto-Cull Stacks`** and per-stack
+     **`★ Pick Best (Reject Rest)`** automatically skip protected HDR / Focus
+     Stack / Panorama sets so frames needed for merging are never accidentally
+     marked Rejected.
+
+2. High-Contrast `HDR` / `Focus Stack` / `Pano` Badges (`web_ui/library.js`,
+   `web_ui/library_stacks_ui.js`, `web_ui/styles_library.css`):
+   - Added crisp opaque `HDR`, `Focus Stack`, and `Pano` badges on collapsed
+     stack cover cards, expanded stack headers (`🔒 HDR` / `🔒 Focus Stack` /
+     `🔒 Pano`), and individual member cards in both Dark and Light themes.
+
+================================================================================
+v9.17.0 — SMART HDR, FOCUS-STACK & PANORAMA SET DETECTOR ENGINE
+--------------------------------------------------------------------------------
+1. Pure-Python EXIF Bracketing & Sequence Detector (`backend/bracket_detector.py`,
+   `build_exe.py`):
+   - Detects **HDR / Auto-Exposure Bracketing (AEB)** sets (`≥ 0.65 EV` span
+     across rapid consecutive frames on the same camera & focal length, e.g.
+     3-shot / 5-shot `-2 / 0 / +2 EV`), **Focus-Stacking** sweeps (locked
+     exposure + monotonic `SubjectDistance` / focus shift), and **Panorama
+     Sweeps** (locked/manual exposure + panning cadence or overlap similarity).
+   - Pure-Python, 100% read-only, header-only EXIF reader (`extract_bracket_exif`)
+     with normalized ISO-100 EV calculation (`compute_ev`).
+
+2. Library Bracketing Detection API (`web_api/routers/library.py`,
+   `web_api/schemas.py`, `web_api/server.py`):
+   - Added `POST /api/library/brackets/detect` (`LibraryBracketsRequest`)
+     returning structured `sets`, `by_path` lookup map, and `counts`
+     (`hdr`, `focus_stack`, `pano`, `total_sets`, `total_frames`).
+
+3. Visual Timeline Year → Month Filter Polish (`web_ui/library.js`):
+   - Selecting a Year first (`Years` → `2024`) and then switching to `Months`
+     now scopes the 12 month bars to `2024` and filters `Jun 2024` instead of
+     resetting to `Jun (All Years)`; selecting a month directly without an
+     active year continues to show `Jun (All Years)`.
+
+================================================================================
+v9.16.2 — UNDOABLE GPX BATCH COMMAND, STUDIO-GRAY LIGHT MODE & MANUAL POLISH
+--------------------------------------------------------------------------------
+1. 1-Click Undo/Redo for GPX Geotagging (`backend/commands.py`,
+   `web_api/routers/xmp.py`):
+   - Added `WriteXmpGpsBatchCommand` with byte-exact `.xmp` sidecar snapshots
+     (restores exact pre-write `.xmp` bytes or removes newly created sidecars
+     on `Ctrl+Z`, and re-applies on `Ctrl+Y`, while mirroring restored GPS back
+     into `library.db`).
+   - Preserved embedded camera/smartphone EXIF GPS files remain outside the
+     undoable batch so their original geotag is never accidentally cleared.
+
+2. Studio-Gray Light Mode Contrast Polish (`web_ui/styles_tokens.css`,
+   `web_ui/styles.css`):
+   - Replaced glaring pure-white Light Mode surfaces with a balanced neutral
+     studio-gray palette (`#dde2ea` canvas, `#eef1f6` panels, `#f5f7fa` cards,
+     `#bfc8d6` borders) and fixed the `Stack Mode` segmented switch contrast in
+     Light Mode.
+
+3. Documentation & Tests (`USER_MANUAL.md`, `USER_MANUAL.html`,
+   `tests/test_v9162_gpx_undo_and_docs.py`):
+   - Documented GPX Track-Log Auto-Geotagging, Multi-Day `.gpx` Merging,
+     `exif:GPSAltitude`, and `Ctrl+Z` Undo in both Markdown & HTML manuals.
+
+================================================================================
+v9.16.1 — MULTI-DAY GPX MERGING, TRACK ELEVATION IN XMP & EDGE-CASE AUDIT
+--------------------------------------------------------------------------------
+1. Track Elevation (`exif:GPSAltitude` / `exif:GPSAltitudeRef`) in `.xmp`
+   (`backend/xmp_writer.py`, `web_api/routers/xmp.py`):
+   - `write_xmp_gps()` now optionally writes standard rational EXIF altitude
+     (`exif:GPSAltitude="16205/10"`, `exif:GPSAltitudeRef="0"` above sea level
+     or `"1"` below sea level) from interpolated GPX `<ele>` points, and clears
+     altitude tags cleanly on `clear=True`.
+   - `parse_xmp_gps_altitude()` and `read_xmp_metadata()` / `read_xmp_bundle()`
+     now parse and expose `gps_alt` in meters.
+
+2. Multi-Day GPX Track Merging (`backend/gpx_matcher.py`, `web_api/schemas.py`,
+   `web_api/routers/xmp.py`, `web_ui/geo_assign_modal.js`, `web_ui/index.html`):
+   - Added `parse_gpx_xml_list()` to merge multiple `.gpx` files chronologically
+     with combined 25 MB XXE-safe validation, duplicate-timestamp deduplication
+     (preserving elevation), and 400-point combined polyline downsampling.
+   - `GpxGeotagRequest` now accepts `gpx_xmls: list[str]` (up to 64 files)
+     alongside single-file `gpx_xml` for full backwards compatibility.
+   - `#geo-gpx-file-input` and drag-and-drop now support selecting or dropping
+     multiple `.gpx` tracks at once, showing track count and interpolated
+     altitude (`· 1,620 m`) in map dot hover tooltips.
+
+3. Edge-Case Audit & Fix (`web_ui/geo_assign_modal.js`):
+   - Fixed preserved-EXIF status check on GPX map markers to match backend
+     `status="preserved_exif"` so locked smartphone/GPS-camera markers always
+     display the `🔒` indicator.
+
+================================================================================
+v9.16.0 — GPX TRACK-LOG AUTO-GEOTAGGING & TIMEZONE MATCHING
+--------------------------------------------------------------------------------
+1. Pure-Python GPX Track-Log Engine (`backend/gpx_matcher.py`,
+   `web_api/routers/xmp.py`, `web_api/schemas.py`, `build_exe.py`):
+   - Zero-dependency, XXE-safe GPX 1.0 / 1.1 parser (25 MB size cap, strict
+     DOCTYPE/ENTITY rejection, coordinate validation, 400-point polyline
+     downsampling for smooth map rendering).
+   - O(log N) timestamp matching with linear interpolation (including elevation
+     and antimeridian-safe longitude), configurable camera timezone offset
+     (`±14h`), clock-drift seconds, and max-gap guard.
+   - `POST /api/geo/gpx/preview` & `POST /api/geo/gpx/apply` with atomic `.xmp`
+     GPS writes, `library.db` live mirroring, `RAW+JPG` companion pairing, and
+     automatic **Embedded-EXIF-GPS protection** (smartphone/GPS-camera EXIF GPS
+     is preserved and synced to `.xmp`, never overwritten).
+
+2. Interactive GPX Track Tab & Map Polyline Preview (`web_ui/geo_assign_modal.js`,
+   `web_ui/index.html`, `web_ui/styles.css`):
+   - Added `Pin on Map | GPX Track Log` mode tabs inside the GPS Assign Modal.
+   - Supports `.gpx` file picker & drag-and-drop, live auto-fit GPX track
+     polyline + matched/preserved photo dots on the Web-Mercator map, live
+     timezone/drift/max-gap re-preview, and 1-click **Apply GPX to XMP**.
+
 ================================================================================
 
 v9.15.7 — INTERACTIVE MAP GPS ASSIGNMENT TO XMP & PHOTO REVIEW XMP TAG POLISH

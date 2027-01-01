@@ -25,6 +25,7 @@ export function createCardIngestController(options = {}) {
   const btnBrowseDest = document.getElementById("btn-ingest-browse-dest");
   const inputEvent = document.getElementById("input-ingest-event");
   const selectPattern = document.getElementById("select-ingest-pattern");
+  const selectXmpTemplate = document.getElementById("select-ingest-xmp-template");
   const chkSkipDups = document.getElementById("chk-ingest-skip-dups");
   const chkVideos = document.getElementById("chk-ingest-videos");
   const chkAutoIndex = document.getElementById("chk-ingest-auto-index");
@@ -56,7 +57,8 @@ export function createCardIngestController(options = {}) {
   }
 
   function getPayload() {
-    return {
+    const tplId = String(selectXmpTemplate?.value || "").trim();
+    const out = {
       source_dir: cleanPath(inputSource?.value),
       dest_root: cleanPath(inputDest?.value),
       event_name: String(inputEvent?.value || "").trim(),
@@ -65,6 +67,31 @@ export function createCardIngestController(options = {}) {
       skip_duplicates: Boolean(chkSkipDups?.checked),
       auto_index: Boolean(chkAutoIndex?.checked),
     };
+    if (tplId) out.xmp_template_id = tplId;
+    return out;
+  }
+
+  async function loadXmpTemplates() {
+    if (!selectXmpTemplate) return;
+    const prevVal = String(selectXmpTemplate.value || "");
+    try {
+      const data = await apiFetch("/api/xmp/templates");
+      const list = Array.isArray(data?.templates) ? data.templates : [];
+      const opts = ['<option value="">None (no metadata template)</option>'];
+      for (const tpl of list) {
+        const id = String(tpl?.id || "");
+        const name = String(tpl?.name || id);
+        if (!id) continue;
+        const hint = tpl?.rights ? ` — ${tpl.rights}` : tpl?.creator ? ` — ${tpl.creator}` : "";
+        opts.push(`<option value="${escapeHtml(id)}">${escapeHtml(name + hint)}</option>`);
+      }
+      selectXmpTemplate.innerHTML = opts.join("");
+      if (prevVal && list.some((t) => String(t?.id || "") === prevVal)) {
+        selectXmpTemplate.value = prevVal;
+      }
+    } catch {
+      // Keep default None option if offline/unavailable
+    }
   }
 
   function syncDriveChipHighlight() {
@@ -86,6 +113,7 @@ export function createCardIngestController(options = {}) {
     if (inputDest) inputDest.disabled = running;
     if (inputEvent) inputEvent.disabled = running;
     if (selectPattern) selectPattern.disabled = running;
+    if (selectXmpTemplate) selectXmpTemplate.disabled = running;
     if (chkSkipDups) chkSkipDups.disabled = running;
     if (chkVideos) chkVideos.disabled = running;
     if (chkAutoIndex) chkAutoIndex.disabled = running;
@@ -298,11 +326,16 @@ export function createCardIngestController(options = {}) {
         : `Done — Imported ${copied} file${copied === 1 ? "" : "s"} (${skipped} duplicate${skipped === 1 ? "" : "s"} skipped).`;
     }
 
+    const tplApplied = Number(result.xmp_template_applied ?? 0);
+    const tplSuffix =
+      tplApplied > 0
+        ? ` · Applied "${String(result.xmp_template_name || "Template")}" to ${tplApplied} file${tplApplied === 1 ? "" : "s"}`
+        : "";
     if (cancelled) {
       showToast(`Import cancelled (${copied} copied, ${skipped} duplicates skipped).`, "warning");
     } else {
       showToast(
-        `Imported ${copied} file${copied === 1 ? "" : "s"} (${skipped} duplicate${skipped === 1 ? "" : "s"} skipped)`,
+        `Imported ${copied} file${copied === 1 ? "" : "s"} (${skipped} duplicate${skipped === 1 ? "" : "s"} skipped)${tplSuffix}`,
         "success"
       );
     }
@@ -414,6 +447,7 @@ export function createCardIngestController(options = {}) {
     modal.classList.remove("hidden");
     updateControlsState();
     loadDrives();
+    loadXmpTemplates();
     if (!cleanPath(inputSource?.value)) {
       inputSource?.focus();
     } else if (!cleanPath(inputDest?.value)) {

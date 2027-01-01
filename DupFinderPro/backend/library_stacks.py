@@ -12,6 +12,8 @@ from typing import Any, Optional
 
 import numpy as np
 
+from backend.bracket_detector import detect_bracket_sets
+
 VISUAL_THRESHOLDS: dict[str, float] = {
     "strict": 0.93,
     "balanced": 0.88,
@@ -289,37 +291,72 @@ def cluster_library_stacks(
                         raw_groups.append((member_orig, avg_sim))
                         stacked_orig_set.update(member_orig)
 
+    # v9.17.1: Detect HDR / Focus-Stack / Panorama sets across all items for stack protection & badges
+    bracket_result = detect_bracket_sets(items)
+    bracket_by_path: dict[str, dict[str, Any]] = bracket_result.get("by_path") or {}
+
     # Assemble entries preserving the caller's original sort order
     positioned_entries: list[tuple[int, dict[str, Any]]] = []
     stacked_items_total = 0
+    bracket_protected_stacks = 0
 
     for member_orig, avg_sim in raw_groups:
         pos = min(member_orig)
-        member_items = [items[i] for i in member_orig]
+        member_items = []
+        bracket_votes: dict[str, dict[str, Any]] = {}
+        bracket_counts_in_group: dict[str, int] = {}
+        for i in member_orig:
+            it_copy = dict(items[i])
+            p_key = str(it_copy.get("canonical_path") or it_copy.get("path") or "")
+            b_info = bracket_by_path.get(p_key)
+            if b_info is not None:
+                it_copy["bracket_info"] = b_info
+                sid = str(b_info["set_id"])
+                bracket_votes[sid] = b_info
+                bracket_counts_in_group[sid] = bracket_counts_in_group.get(sid, 0) + 1
+            member_items.append(it_copy)
+
         member_items.sort(key=_item_cover_rank, reverse=True)
         cover_item = member_items[0]
         cover_id = _safe_int(cover_item.get("id"), pos)
         stacked_items_total += len(member_items)
-        positioned_entries.append(
-            (
-                pos,
-                {
-                    "kind": "stack",
-                    "stack_id": f"stk_{cover_id}",
-                    "count": len(member_items),
-                    "avg_sim": round(max(0.0, min(1.0, avg_sim)), 4),
-                    "cover_id": cover_id,
-                    "items": member_items,
-                },
-            )
-        )
+
+        stack_entry: dict[str, Any] = {
+            "kind": "stack",
+            "stack_id": f"stk_{cover_id}",
+            "count": len(member_items),
+            "avg_sim": round(max(0.0, min(1.0, avg_sim)), 4),
+            "cover_id": cover_id,
+            "items": member_items,
+            "bracket_protected": False,
+            "bracket_kind": None,
+            "bracket_label": None,
+            "bracket_reason": None,
+        }
+
+        if bracket_counts_in_group:
+            top_sid, top_hits = max(bracket_counts_in_group.items(), key=lambda kv: kv[1])
+            if top_hits >= 2:
+                b_meta = bracket_votes[top_sid]
+                stack_entry["bracket_protected"] = True
+                stack_entry["bracket_kind"] = b_meta["kind"]
+                stack_entry["bracket_label"] = b_meta["label"]
+                stack_entry["bracket_reason"] = b_meta["reason"]
+                bracket_protected_stacks += 1
+
+        positioned_entries.append((pos, stack_entry))
 
     single_count = 0
     if not only_stacks:
         for i, item in enumerate(items):
             if i not in stacked_orig_set:
                 single_count += 1
-                positioned_entries.append((i, {"kind": "single", "item": item}))
+                it_copy = dict(item)
+                p_key = str(it_copy.get("canonical_path") or it_copy.get("path") or "")
+                b_info = bracket_by_path.get(p_key)
+                if b_info is not None:
+                    it_copy["bracket_info"] = b_info
+                positioned_entries.append((i, {"kind": "single", "item": it_copy}))
 
     positioned_entries.sort(key=lambda pair: pair[0])
     entries = [entry for _, entry in positioned_entries]
@@ -333,5 +370,7 @@ def cluster_library_stacks(
         "stack_count": len(raw_groups),
         "stacked_items": stacked_items_total,
         "single_count": single_count,
+        "bracket_protected_stacks": bracket_protected_stacks,
+        "bracket_counts": bracket_result.get("counts") or {},
         "entries": entries,
     }

@@ -2,7 +2,7 @@
  * GlassBox Photo — Library Mode Inspector & EXIF Panel Mixin (extracted from web_ui/library.js in v9.14.28)
  * Zero-Build Vanilla ES Module — Strict CSP compliant.
  */
-import { renderProHistogram, formatBytes, formatDate, formatAfBrandLabel, renderAfPointOverlay } from "./compare.js";
+import { renderProHistogram, renderClippingBlinkies, formatBytes, formatDate, formatAfBrandLabel, renderAfPointOverlay } from "./compare.js";
 
 export function applyLibraryInspectorMethods(
   LibraryViewClass,
@@ -490,6 +490,7 @@ export function applyLibraryInspectorMethods(
         <button type="button" class="btn btn-ghost btn-xs btn-raw-hold ${this._rawPreviewHeld ? "active" : ""}" id="btn-lib-insp-raw-hold" aria-pressed="${this._rawPreviewHeld}" title="Hold \ (or press &amp; hold) to preview Original / RAW vs. Edited">&#92; Raw</button>
         <button type="button" class="btn btn-ghost btn-xs ${this.inspectorShowHistogram ? "active" : ""}" id="btn-lib-insp-hist" aria-pressed="${this.inspectorShowHistogram}" title="Toggle RGB &amp; Luminance Histogram">Histogram</button>
         <button type="button" class="btn btn-ghost btn-xs ${this.inspectorShowPeaking ? "active" : ""}" id="btn-lib-insp-peaking" aria-pressed="${this.inspectorShowPeaking}" title="Toggle Neon-Green Focus Peaking overlay">Peaking</button>
+        <button type="button" class="btn btn-ghost btn-xs ${this.inspectorShowBlinkies ? "active" : ""}" id="btn-lib-insp-blinkies" aria-pressed="${Boolean(this.inspectorShowBlinkies)}" title="Toggle Highlight/Shadow Clipping Blinkies (Red = blown highlights, Blue = crushed shadows)">Blinkies</button>
         <button type="button" class="btn btn-ghost btn-xs ${afBtnActive ? "active" : ""}" id="btn-lib-insp-af-points" aria-pressed="${afBtnActive}" ${hasCachedAf ? "" : "disabled"} title="${escHtml(afBtnTitle)}">AF</button>
         <button type="button" class="btn btn-ghost btn-xs" id="btn-lib-insp-ocr" title="Extract OCR text from this photo">OCR</button>
         <button type="button" class="btn btn-ghost btn-xs" id="btn-lib-insp-xmp" title="Edit XMP Rating, Color Label, Title &amp; Description">XMP</button>
@@ -503,6 +504,7 @@ export function applyLibraryInspectorMethods(
           <img class="lib-insp-img" id="lib-insp-img" src="${escHtml(previewUrl)}" alt="${escHtml(name)}" />
           <span class="raw-preview-pill ${this._rawPreviewHeld ? "" : "hidden"}" id="lib-insp-raw-pill" aria-live="polite">ORIGINAL / RAW</span>
           <canvas class="lib-insp-peaking-canvas ${this.inspectorShowPeaking ? "" : "hidden"}" id="lib-insp-peaking-canvas"></canvas>
+          <canvas class="lib-insp-peaking-canvas ${this.inspectorShowBlinkies ? "" : "hidden"}" id="lib-insp-blinkies-canvas"></canvas>
           <div class="af-point-overlay hidden" id="lib-insp-af-overlay" aria-hidden="true"></div>
           <span class="lib-insp-enlarge-chip" aria-hidden="true">&#x26F6; Enlarge</span>
           <span class="lib-insp-img-fallback hidden" id="lib-insp-fallback">NO PREVIEW</span>
@@ -693,6 +695,20 @@ export function applyLibraryInspectorMethods(
         }
       }
     });
+    panel.querySelector("#btn-lib-insp-blinkies")?.addEventListener("click", () => {
+      this.inspectorShowBlinkies = !this.inspectorShowBlinkies;
+      const btn = panel.querySelector("#btn-lib-insp-blinkies");
+      const bCanvas = panel.querySelector("#lib-insp-blinkies-canvas");
+      btn?.classList.toggle("active", this.inspectorShowBlinkies);
+      btn?.setAttribute("aria-pressed", String(this.inspectorShowBlinkies));
+      bCanvas?.classList.toggle("hidden", !this.inspectorShowBlinkies);
+      if (this.inspectorShowBlinkies && bCanvas) {
+        const img = panel.querySelector("#lib-insp-img");
+        if (img && img.complete && img.naturalWidth > 0) {
+          renderClippingBlinkies(img, bCanvas);
+        }
+      }
+    });
     panel.querySelector("#btn-lib-insp-af-points")?.addEventListener("click", () => {
       this.toggleInspectorAfPoints();
     });
@@ -772,6 +788,7 @@ export function applyLibraryInspectorMethods(
     const histCanvas = panel.querySelector("#lib-insp-hist-canvas");
     const histBadge = panel.querySelector("#lib-insp-hist-badge");
     const peakingCanvas = panel.querySelector("#lib-insp-peaking-canvas");
+    const blinkiesCanvas = panel.querySelector("#lib-insp-blinkies-canvas");
 
     if (imgEl) {
       const onLoaded = () => {
@@ -781,6 +798,9 @@ export function applyLibraryInspectorMethods(
         }
         if (this.inspectorShowPeaking && peakingCanvas) {
           this._drawInspectorPeaking(imgEl, peakingCanvas);
+        }
+        if (this.inspectorShowBlinkies && blinkiesCanvas) {
+          renderClippingBlinkies(imgEl, blinkiesCanvas);
         }
         this._renderInspectorAfOverlay(this._exifCache.get(path) || null);
       };

@@ -37,6 +37,8 @@ from backend.raw_jpeg_pairing import (
     is_jpeg_path,
     is_raw_path,
 )
+from backend.xmp_templates import XmpTemplateStore
+from backend.xmp_writer import normalize_xmp_naming
 from utils.helpers import win_long_path
 
 logger = logging.getLogger(__name__)
@@ -65,6 +67,7 @@ class CardIngestPreviewRequest(BaseModel):
 class CardIngestRunRequest(CardIngestPreviewRequest):
     auto_index: bool = Field(default=True)
     sync: bool = Field(default=False)
+    xmp_template_id: Optional[str] = Field(default=None, max_length=64)
 
 
 def build_workflow_tools_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
@@ -385,6 +388,34 @@ def build_workflow_tools_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
                 },
             )
 
+        def _apply_ingest_xmp_template(res: dict[str, Any]) -> None:
+            tpl_id = str(req.xmp_template_id or "").strip()
+            imported = res.get("imported_paths") or []
+            if not tpl_id or not imported:
+                return
+            try:
+                get_app_dir = deps.get("get_app_dir")
+                if callable(get_app_dir):
+                    base_dir = str(get_app_dir())
+                else:
+                    from config import APP_DIR as _CFG_APP_DIR
+                    base_dir = str(_CFG_APP_DIR)
+                tpl_store = XmpTemplateStore(os.path.join(base_dir, "xmp_templates.json"))
+                tpl = tpl_store.get_template(tpl_id)
+                if tpl is None:
+                    return
+                with ctx.lock:
+                    naming = normalize_xmp_naming(ctx.settings.get("xmp_sidecar_naming", "filename"))
+                apply_res = tpl_store.apply_template_to_paths(
+                    tpl,
+                    [str(p) for p in imported if str(p).strip()],
+                    preferred_naming=naming,
+                )
+                res["xmp_template_applied"] = int(apply_res.get("updated", 0))
+                res["xmp_template_name"] = str(tpl.get("name") or "")
+            except Exception as exc:
+                logger.warning("Post-ingest XMP template apply skipped: %s", exc)
+
         if req.sync:
             try:
                 res = run_card_ingest(
@@ -399,6 +430,7 @@ def build_workflow_tools_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
                     cancel_event=ingest_cancel,
                     progress_cb=_on_progress,
                 )
+                _apply_ingest_xmp_template(res)
             except ValueError as exc:
                 with ingest_lock:
                     ingest_state["running"] = False
@@ -433,6 +465,7 @@ def build_workflow_tools_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
                     cancel_event=ingest_cancel,
                     progress_cb=_on_progress,
                 )
+                _apply_ingest_xmp_template(res)
                 with ingest_lock:
                     ingest_state["running"] = False
                     ingest_state["result"] = res

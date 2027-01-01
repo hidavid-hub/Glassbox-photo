@@ -614,6 +614,45 @@ class XmpGpsWriteRequest(BaseModel):
     xmp_sidecar_naming: Optional[str] = None
 
 
+class GpxGeotagRequest(BaseModel):
+    model_config = {"extra": "ignore"}
+
+    paths: list[str] = Field(default_factory=list, max_length=2000)
+    gpx_xml: str = Field(default="")
+    gpx_xmls: Optional[list[str]] = Field(default=None, max_length=64)
+    timezone_offset_min: int = Field(default=0, ge=-840, le=840)
+    clock_drift_sec: int = Field(default=0, ge=-86400, le=86400)
+    max_gap_sec: int = Field(default=1800, ge=0, le=86400)
+    xmp_sidecar_naming: Optional[str] = None
+
+
+class XmpTemplateUpsertRequest(BaseModel):
+    model_config = {"extra": "ignore"}
+
+    id: Optional[str] = Field(default=None, max_length=64)
+    name: str = Field(..., min_length=1, max_length=120)
+    creator: str = Field(default="", max_length=200)
+    rights: str = Field(default="", max_length=300)
+    usage_terms: str = Field(default="", max_length=400)
+    location: str = Field(default="", max_length=200)
+    tags: list[str] = Field(default_factory=list, max_length=64)
+    overwrite_existing: bool = False
+
+
+class XmpTemplateApplyRequest(BaseModel):
+    model_config = {"extra": "ignore"}
+
+    template_id: Optional[str] = Field(default=None, max_length=64)
+    paths: list[str] = Field(default_factory=list, max_length=2000)
+    creator: Optional[str] = Field(default=None, max_length=200)
+    rights: Optional[str] = Field(default=None, max_length=300)
+    usage_terms: Optional[str] = Field(default=None, max_length=400)
+    location: Optional[str] = Field(default=None, max_length=200)
+    tags: Optional[list[str]] = Field(default=None, max_length=64)
+    overwrite_existing: Optional[bool] = None
+    xmp_sidecar_naming: Optional[str] = None
+
+
 class XmpConflictCheckRequest(BaseModel):
     model_config = {"extra": "ignore"}
 
@@ -817,6 +856,31 @@ class LibraryStacksRequest(BaseModel):
     pair_raw_jpeg: Optional[bool] = None
 
 
+class LibraryBracketsRequest(BaseModel):
+    model_config = {"extra": "ignore"}
+
+    root_id: Optional[int] = None
+    root_ids: Optional[list[int]] = None
+    include_offline: bool = False
+    hdr_max_gap_sec: float = Field(default=5.0, ge=0.5, le=60.0)
+    focus_max_gap_sec: float = Field(default=3.0, ge=0.5, le=30.0)
+    pano_max_gap_sec: float = Field(default=8.0, ge=0.5, le=60.0)
+    min_hdr_ev_span: float = Field(default=0.65, ge=0.3, le=6.0)
+    enrich_exif: bool = False
+    limit: int = Field(default=5000, ge=10, le=50000)
+
+
+class LibraryBracketsExportRequest(BaseModel):
+    model_config = {"extra": "ignore"}
+
+    root_id: Optional[int] = None
+    root_ids: Optional[list[int]] = None
+    include_offline: bool = False
+    provider: Optional[str] = None
+    kinds: list[str] = Field(default_factory=lambda: ["hdr", "focus_stack", "pano"])
+    limit: int = Field(default=5000, ge=10, le=50000)
+
+
 class StackExclusionRequest(BaseModel):
     model_config = {"extra": "ignore"}
 
@@ -897,6 +961,9 @@ __all__ = [
     "CollectionItemsRequest",
     "XmpMetadataWriteRequest",
     "XmpGpsWriteRequest",
+    "GpxGeotagRequest",
+    "XmpTemplateUpsertRequest",
+    "XmpTemplateApplyRequest",
     "XmpEnrichItem",
     "XmpEnrichRequest",
     "XmpConflictCheckRequest",
@@ -918,6 +985,8 @@ __all__ = [
     "VlmFilterRequest",
     "LibraryHighlightsRequest",
     "LibraryStacksRequest",
+    "LibraryBracketsRequest",
+    "LibraryBracketsExportRequest",
     "StackExclusionRequest",
     "PeopleRematchUnnamedRequest",
     "OpenReleaseUrlRequest",

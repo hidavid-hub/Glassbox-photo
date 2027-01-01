@@ -1,6 +1,6 @@
-# GlassBox Photo v9.15.7 — Complete Illustrated User Manual
+# GlassBox Photo v9.19.2 — Complete Illustrated User Manual
 
-Welcome to **GlassBox Photo v9.15.7** — your **100% Local, Privacy-First Photo Archive, Glass-Box AI Culling & Integrity Suite** for Windows 10/11 (Standalone & Source) and Linux (Source & Ubuntu CI).
+Welcome to **GlassBox Photo v9.19.2** — your **100% Local, Privacy-First Photo Archive, Glass-Box AI Culling & Integrity Suite** for Windows 10/11 (Standalone & Source) and Linux (Source & Ubuntu CI).
 
 Whether you just returned from vacation with 2,000 burst shots on an SD card or you manage a 250,000-photo multi-drive family and client archive alongside **darktable** or **Adobe Lightroom Classic**, this guide walks you through every button, badge, and workflow step by step — in plain English, with zero intimidating jargon.
 
@@ -746,6 +746,24 @@ You can connect GlassBox Photo and darktable in under 60 seconds using the built
 - Writes standard Adobe/darktable/Lightroom EXIF-in-XMP GPS tags (`exif:GPSLatitude`, `exif:GPSLongitude`, `exif:GPSVersionID="2.2.0.0"`) atomically without touching `darktable:history`, and updates `library.db` + the **World Map** live (preserved across all future Library Syncs!).
 - **Automatic Embedded EXIF GPS Protection:** If a mixed selection includes smartphone `.JPG`/`.HEIC` or GPS-equipped camera RAWs that *already* contain embedded EXIF GPS, GlassBox **refuses to overwrite or clear** their original geotag — instead it preserves the original coordinates, syncs them safely into the `.xmp` sidecar, and notifies you clearly.
 
+#### GPX Track-Log Auto-Geotagging & Multi-Day Merging (`Pin on Map | GPX Track Log`) *(New in v9.16.x)*
+
+- Switch to the **`GPX Track Log`** tab inside the GPS Assignment Modal to load or drag-and-drop **one or multiple `.gpx` track files** (Garmin, Komoot, Strava, OsmAnd, GPX 1.0/1.1 — merged chronologically for multi-day trips).
+- GlassBox matches your photos' EXIF capture timestamps via O(log N) linear interpolation, renders the track polyline and matched photo dots live on the map, and offers **Timezone Offset (`±14h`)**, **Camera Clock Drift (seconds)**, and **Max Gap** controls.
+- Clicking **`Apply GPX to XMP`** writes standard `exif:GPSLatitude`, `exif:GPSLongitude`, and interpolated elevation (`exif:GPSAltitude` / `exif:GPSAltitudeRef`) atomically into `.xmp` sidecars (including `RAW+JPG` companions), while preserving existing embedded camera/smartphone EXIF GPS (`🔒`).
+- **1-Click Undo / Redo (`Ctrl+Z` / `Ctrl+Y`):** Every GPX batch run is wrapped in `WriteXmpGpsBatchCommand`, allowing instant byte-exact `.xmp` and `library.db` rollback.
+
+#### Smart HDR, Focus-Stack & Panorama Set Detection & Protection *(New in v9.17.x)*
+
+- In **Library Stacks** (`Stack Similar`), GlassBox automatically analyzes EXIF exposure values, `SubjectDistance`, and panning cadence to recognize **HDR / AEB** brackets (`≥ 0.65 EV` span), **Focus-Stack** sweeps, and **Panorama** sequences.
+- Detected sets display high-contrast **`HDR`**, **`Focus Stack`**, or **`Pano`** badges and are **automatically protected** against **`★ Auto-Cull Stacks`** and **`★ Pick Best (Reject Rest)`** so frames needed for merging are never accidentally rejected.
+- Expand any protected set and click **`↗ Send Set to DT/LR`** to queue the entire set as a named group and tag (`GlassBox|HDR`, `GlassBox|FocusStack`, `GlassBox|Pano`) for darktable or Lightroom Classic.
+
+#### XMP/IPTC Metadata Templates & Copyright Presets *(New in v9.18.x)*
+
+- Open **Edit XMP Metadata** on any photo or multi-selection to save reusable Copyright & IPTC presets (`dc:creator`, `dc:rights`, `xmpRights:UsageTerms`, default location, and base tags) stored in `~/.GlassBoxPhoto/xmp_templates.json`.
+- Templates merge **non-destructively** into `.xmp` sidecars (preserving `darktable:history`, `crs:*`, ratings, labels, and GPS) with full **`Ctrl+Z` / `Ctrl+Y`** Undo/Redo (`WriteXmpTemplateBatchCommand`), and can also be applied automatically during **`💾 Import Card…`** while keeping your SD card 100% read-only.
+
 ---
 
 ### Complete Step-by-Step Workflow for **Adobe Lightroom Classic**
@@ -1107,6 +1125,8 @@ Press **`?`** on your keyboard anywhere in GlassBox Photo (outside text inputs) 
 | **`A`** / **`Shift + A`** *(Loupe / Compare)* | Toggle **Camera AF-Point Overlay** (8 camera brands) / **`Shift+A`** jumps to **`1:1` zoom on active AF point** |
 | **`U`** *(Library Grid)* | Toggle **1-Click `Unreviewed Only`** culling filter |
 | **`H`** | Toggle live **RGB & Luminance Histogram + EXIF** overlay |
+| **`Shift+H`** | Toggle live **Highlight/Shadow Clipping „Blinkies“** (Red = blown highlights, Blue = crushed shadows) |
+| **`G`** | Cycle **Composition Guides** (`3×3` Rule of Thirds → `φ` Golden Ratio → `+` Center Crosshair → Off) |
 | **`\` *(Hold)*** | **Before / After Original RAW Preview** (`ORIGINAL / RAW` pill badge vs. Lightroom/darktable edited preview) |
 | **Right-Click** *(Photo / Pane A/B / Filmstrip)* | Open full **Context Menu** directly in Photo Review (**Assign GPS Location on Map…**, **Identify Faces**, Edit XMP, Auto-Tag, OCR, VLM, Rename, Albums) |
 | **`←` / `→`** *(or Mouse Wheel)* | Step backward / forward along the **Fixed Center-Playhead (`▼`) Filmstrip** |

@@ -2336,3 +2336,308 @@ class BatchRenameCommand(Command):
 
     def redo(self) -> bool:
         return self.execute()
+
+
+class WriteXmpGpsBatchCommand(Command):
+    """Undoable command that atomically writes or clears `exif:GPS*` coordinates & altitude in `.xmp` sidecars (v9.16.2).
+
+    - Snapshots exact pre-write `.xmp` bytes (`None` if newly created) ONCE per unique sidecar path.
+    - `undo()` atomically restores exact original `.xmp` bytes or removes newly created sidecars in 1 step.
+    - NEVER modifies original media files.
+    """
+
+    def __init__(
+        self,
+        items: List[Dict[str, Any]],
+        naming: str = "filename",
+        source_label: str = "GPX Track",
+        on_complete: Optional[Callable[[str, List[str]], None]] = None,
+    ) -> None:
+        from backend.xmp_writer import normalize_xmp_naming
+
+        self.naming: str = normalize_xmp_naming(naming)
+        self.source_label: str = str(source_label or "GPS").strip() or "GPS"
+        self.on_complete = on_complete
+
+        cleaned_items: List[Dict[str, Any]] = []
+        for raw_item in items or []:
+            if not isinstance(raw_item, dict):
+                continue
+            raw_path = raw_item.get("path")
+            if not isinstance(raw_path, str) or not raw_path.strip():
+                continue
+            cleaned_items.append(
+                {
+                    "path": os.path.normpath(raw_path.strip()),
+                    "gps_lat": raw_item.get("gps_lat"),
+                    "gps_lon": raw_item.get("gps_lon"),
+                    "gps_alt": raw_item.get("gps_alt"),
+                    "clear": bool(raw_item.get("clear", False)),
+                    "city": str(raw_item.get("city") or ""),
+                    "country": str(raw_item.get("country") or ""),
+                }
+            )
+
+        self.items: List[Dict[str, Any]] = cleaned_items
+        self._snapshots: Dict[str, Optional[bytes]] = {}
+        self._applied_sidecars: List[str] = []
+        self.applied_paths: List[str] = []
+        self.files_written: int = 0
+        self.errors: List[str] = []
+
+    @property
+    def description(self) -> str:
+        n = self.files_written or len(self.items)
+        return f"Geotag XMP ({self.source_label}: {n} photo{'s' if n != 1 else ''})"
+
+    @property
+    def label(self) -> str:
+        return self.description
+
+    @property
+    def undo_label(self) -> str:
+        return self.description
+
+    @property
+    def redo_label(self) -> str:
+        return self.description
+
+    def _notify_complete(self, action: str, paths: List[str]) -> None:
+        if self.on_complete is not None:
+            try:
+                self.on_complete(action, paths)
+            except Exception as exc:
+                logger.error("Error in WriteXmpGpsBatchCommand on_complete callback: %s", exc)
+
+    def _apply_writes(self, capture_snapshots: bool) -> bool:
+        from backend.xmp_writer import (
+            find_existing_xmp_sidecar,
+            resolve_xmp_sidecar_path,
+            write_xmp_gps,
+        )
+
+        self._applied_sidecars = []
+        self.applied_paths = []
+        self.files_written = 0
+        self.errors = []
+        seen_snap_keys: Set[str] = {os.path.normcase(k) for k in self._snapshots}
+
+        for item in self.items:
+            image_path = item["path"]
+            clear = bool(item.get("clear", False))
+            try:
+                existing_sc = find_existing_xmp_sidecar(
+                    image_path, preferred_naming=self.naming
+                )
+                xmp_path = existing_sc or resolve_xmp_sidecar_path(
+                    image_path, naming=self.naming
+                )
+                snap_key = os.path.normcase(xmp_path)
+
+                if capture_snapshots and snap_key not in seen_snap_keys:
+                    lp_xmp = win_long_path(xmp_path)
+                    if os.path.isfile(lp_xmp):
+                        with open(lp_xmp, "rb") as fh:
+                            self._snapshots[xmp_path] = fh.read()
+                    else:
+                        self._snapshots[xmp_path] = None
+                    seen_snap_keys.add(snap_key)
+
+                res = write_xmp_gps(
+                    image_path,
+                    item.get("gps_lat"),
+                    item.get("gps_lon"),
+                    preferred_naming=self.naming,
+                    clear=clear,
+                    gps_alt=item.get("gps_alt"),
+                )
+                sc_written = str(res.get("sidecar_path") or xmp_path)
+                if sc_written:
+                    self._applied_sidecars.append(sc_written)
+                self.applied_paths.append(image_path)
+                self.files_written += 1
+            except Exception as exc:
+                self.errors.append(f"{os.path.basename(image_path)}: {exc}")
+                logger.warning("Failed to write XMP GPS for %s: %s", image_path, exc)
+
+        return self.files_written > 0
+
+    def execute(self) -> bool:
+        self._snapshots.clear()
+        ok = self._apply_writes(capture_snapshots=True)
+        self._notify_complete("execute", list(self.applied_paths))
+        return ok
+
+    def undo(self) -> bool:
+        all_ok = True
+        for xmp_path, orig_bytes in list(self._snapshots.items()):
+            lp_xmp = win_long_path(xmp_path)
+            try:
+                if orig_bytes is None:
+                    if os.path.isfile(lp_xmp):
+                        os.remove(lp_xmp)
+                else:
+                    parent = os.path.dirname(xmp_path) or "."
+                    os.makedirs(win_long_path(parent), exist_ok=True)
+                    tmp_path = os.path.join(
+                        parent, f".dupfinder_gps_undo_{uuid.uuid4().hex[:8]}.tmp"
+                    )
+                    with open(win_long_path(tmp_path), "wb") as fh:
+                        fh.write(orig_bytes)
+                    os.replace(win_long_path(tmp_path), lp_xmp)
+            except OSError as exc:
+                logger.error("Failed to undo XMP GPS for %s: %s", xmp_path, exc)
+                all_ok = False
+
+        self._notify_complete("undo", list(self.applied_paths))
+        return all_ok
+
+    def redo(self) -> bool:
+        ok = self._apply_writes(capture_snapshots=False)
+        self._notify_complete("redo", list(self.applied_paths))
+        return ok
+
+
+class WriteXmpTemplateBatchCommand(Command):
+    """Undoable command that atomically applies an XMP/IPTC metadata template to `.xmp` sidecars (v9.18.2).
+
+    - Snapshots exact pre-write `.xmp` bytes (`None` if newly created) ONCE per unique sidecar path.
+    - `undo()` atomically restores exact original `.xmp` bytes or removes newly created sidecars in 1 step.
+    - NEVER modifies original media files.
+    """
+
+    def __init__(
+        self,
+        paths: List[str],
+        template: Dict[str, Any],
+        naming: str = "filename",
+        overwrite_existing: Optional[bool] = None,
+        on_complete: Optional[Callable[[str, List[str]], None]] = None,
+    ) -> None:
+        from backend.xmp_writer import normalize_xmp_naming
+
+        self.paths: List[str] = [
+            os.path.normpath(str(p).strip()) for p in (paths or []) if str(p or "").strip()
+        ]
+        self.template: Dict[str, Any] = dict(template or {})
+        self.naming: str = normalize_xmp_naming(naming)
+        self.overwrite_existing: bool = (
+            bool(overwrite_existing)
+            if overwrite_existing is not None
+            else bool(self.template.get("overwrite_existing", False))
+        )
+        self.on_complete = on_complete
+        self._snapshots: Dict[str, Optional[bytes]] = {}
+        self.applied_paths: List[str] = []
+        self.applied_sidecars: List[str] = []
+        self.files_written: int = 0
+        self.errors: List[str] = []
+
+    @property
+    def description(self) -> str:
+        tname = str(self.template.get("name") or "Template").strip() or "Template"
+        n = self.files_written or len(self.paths)
+        return f"Apply XMP Template '{tname}' ({n} photo{'s' if n != 1 else ''})"
+
+    @property
+    def label(self) -> str:
+        return self.description
+
+    @property
+    def undo_label(self) -> str:
+        return self.description
+
+    @property
+    def redo_label(self) -> str:
+        return self.description
+
+    def _notify_complete(self, action: str, paths: List[str]) -> None:
+        if self.on_complete is not None:
+            try:
+                self.on_complete(action, paths)
+            except Exception as exc:
+                logger.error("Error in WriteXmpTemplateBatchCommand on_complete callback: %s", exc)
+
+    def _apply_writes(self, capture_snapshots: bool) -> bool:
+        from backend.xmp_writer import (
+            find_existing_xmp_sidecar,
+            resolve_xmp_sidecar_path,
+            write_xmp_template_fields,
+        )
+
+        self.applied_paths = []
+        self.applied_sidecars = []
+        self.files_written = 0
+        self.errors = []
+        seen_snap_keys: Set[str] = {os.path.normcase(k) for k in self._snapshots}
+
+        for image_path in self.paths:
+            try:
+                existing_sc = find_existing_xmp_sidecar(image_path, preferred_naming=self.naming)
+                xmp_path = existing_sc or resolve_xmp_sidecar_path(image_path, naming=self.naming)
+                snap_key = os.path.normcase(xmp_path)
+
+                if capture_snapshots and snap_key not in seen_snap_keys:
+                    lp_xmp = win_long_path(xmp_path)
+                    if os.path.isfile(lp_xmp):
+                        with open(lp_xmp, "rb") as fh:
+                            self._snapshots[xmp_path] = fh.read()
+                    else:
+                        self._snapshots[xmp_path] = None
+                    seen_snap_keys.add(snap_key)
+
+                res = write_xmp_template_fields(
+                    image_path,
+                    creator=self.template.get("creator"),
+                    rights=self.template.get("rights"),
+                    usage_terms=self.template.get("usage_terms"),
+                    location=self.template.get("location"),
+                    tags=self.template.get("tags"),
+                    preferred_naming=self.naming,
+                    overwrite_existing=self.overwrite_existing,
+                )
+                sc_written = str(res.get("sidecar_path") or xmp_path)
+                if sc_written:
+                    self.applied_sidecars.append(sc_written)
+                self.applied_paths.append(image_path)
+                self.files_written += 1
+            except Exception as exc:
+                self.errors.append(f"{os.path.basename(image_path)}: {exc}")
+                logger.warning("Failed to apply XMP template to %s: %s", image_path, exc)
+
+        return self.files_written > 0
+
+    def execute(self) -> bool:
+        self._snapshots.clear()
+        ok = self._apply_writes(capture_snapshots=True)
+        self._notify_complete("execute", list(self.applied_paths))
+        return ok
+
+    def undo(self) -> bool:
+        all_ok = True
+        for xmp_path, orig_bytes in list(self._snapshots.items()):
+            lp_xmp = win_long_path(xmp_path)
+            try:
+                if orig_bytes is None:
+                    if os.path.isfile(lp_xmp):
+                        os.remove(lp_xmp)
+                else:
+                    parent = os.path.dirname(xmp_path) or "."
+                    os.makedirs(win_long_path(parent), exist_ok=True)
+                    tmp_path = os.path.join(
+                        parent, f".dupfinder_tpl_undo_{uuid.uuid4().hex[:8]}.tmp"
+                    )
+                    with open(win_long_path(tmp_path), "wb") as fh:
+                        fh.write(orig_bytes)
+                    os.replace(win_long_path(tmp_path), lp_xmp)
+            except OSError as exc:
+                logger.error("Failed to undo XMP template for %s: %s", xmp_path, exc)
+                all_ok = False
+
+        self._notify_complete("undo", list(self.applied_paths))
+        return all_ok
+
+    def redo(self) -> bool:
+        ok = self._apply_writes(capture_snapshots=False)
+        self._notify_complete("redo", list(self.applied_paths))
+        return ok

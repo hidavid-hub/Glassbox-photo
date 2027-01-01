@@ -1,6 +1,6 @@
 --[[
   GlassBox Photo — darktable Bridge (Lua Script)
-  Version: 9.15.7
+  Version: 9.19.2
 
   Reads primarily unified catalog actions (schema v2, provider == "darktable") from:
     Windows:     %USERPROFILE%\.GlassBoxPhoto\catalog_actions.json

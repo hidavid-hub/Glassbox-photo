@@ -48,7 +48,153 @@ export function createXmpEditorController({
     },
     saving: false,
     previousFocus: null,
+    templates: [],
   };
+
+  function _getTplEls() {
+    return {
+      select: document.getElementById("xmp-template-select"),
+      btnApply: document.getElementById("btn-xmp-template-apply"),
+      btnToggle: document.getElementById("btn-xmp-template-toggle"),
+      box: document.getElementById("xmp-template-editor-box"),
+      name: document.getElementById("xmp-tpl-name"),
+      creator: document.getElementById("xmp-tpl-creator"),
+      rights: document.getElementById("xmp-tpl-rights"),
+      usage: document.getElementById("xmp-tpl-usage"),
+      location: document.getElementById("xmp-tpl-location"),
+      tags: document.getElementById("xmp-tpl-tags"),
+      btnSave: document.getElementById("btn-xmp-template-save"),
+      btnDelete: document.getElementById("btn-xmp-template-delete"),
+    };
+  }
+
+  function _renderTemplateSelect(selectedId = "") {
+    const t = _getTplEls();
+    if (!t.select) return;
+    const opts = ['<option value="">Select a saved template…</option>'];
+    for (const tpl of _xmpState.templates) {
+      const id = String(tpl?.id || "");
+      const name = String(tpl?.name || id);
+      if (!id) continue;
+      opts.push(`<option value="${escapeHtml(id)}">${escapeHtml(name)}</option>`);
+    }
+    t.select.innerHTML = opts.join("");
+    if (selectedId && _xmpState.templates.some((x) => String(x?.id || "") === selectedId)) {
+      t.select.value = selectedId;
+    }
+    if (t.btnApply) t.btnApply.disabled = !t.select.value;
+    if (t.btnDelete) t.btnDelete.classList.toggle("hidden", !t.select.value);
+  }
+
+  async function _loadTemplates(selectedId = "") {
+    try {
+      const res = await apiFetch("/api/xmp/templates");
+      _xmpState.templates = Array.isArray(res?.templates) ? res.templates : [];
+      _renderTemplateSelect(selectedId);
+    } catch {
+      _xmpState.templates = [];
+      _renderTemplateSelect("");
+    }
+  }
+
+  function _populateTemplateFormFromSelected() {
+    const t = _getTplEls();
+    const selId = String(t.select?.value || "");
+    const tpl = _xmpState.templates.find((x) => String(x?.id || "") === selId) || null;
+    if (t.name) t.name.value = tpl ? String(tpl.name || "") : "";
+    if (t.creator) t.creator.value = tpl ? String(tpl.creator || "") : "";
+    if (t.rights) t.rights.value = tpl ? String(tpl.rights || "") : "";
+    if (t.usage) t.usage.value = tpl ? String(tpl.usage_terms || "") : "";
+    if (t.location) t.location.value = tpl ? String(tpl.location || "") : "";
+    if (t.tags) t.tags.value = tpl && Array.isArray(tpl.tags) ? tpl.tags.join(", ") : "";
+    if (t.btnApply) t.btnApply.disabled = !selId;
+    if (t.btnDelete) t.btnDelete.classList.toggle("hidden", !selId);
+  }
+
+  async function _applySelectedTemplate() {
+    const t = _getTplEls();
+    const selId = String(t.select?.value || "");
+    if (!selId || !_xmpState.paths.length) return;
+    if (t.btnApply) t.btnApply.disabled = true;
+    try {
+      const res = await apiFetch("/api/xmp/templates/apply", {
+        method: "POST",
+        body: { template_id: selId, paths: [..._xmpState.paths] },
+      });
+      const updated = Number(res?.updated ?? 0);
+      if (state) {
+        if (typeof res?.can_undo === "boolean") state.canUndo = res.can_undo;
+        if (typeof res?.undo_label === "string") state.undoLabel = res.undo_label;
+      }
+      if (typeof updateUndoRedoUI === "function") updateUndoRedoUI(res);
+      showToast(
+        `Applied template "${String(res?.template_name || "Preset")}" to ${updated} photo${updated === 1 ? "" : "s"} (Ctrl+Z to undo).`,
+        "success"
+      );
+      if (typeof onRefreshAfterSave === "function") {
+        await onRefreshAfterSave([..._xmpState.paths]);
+      }
+      await openXmpEditorModal([..._xmpState.paths]);
+    } catch (err) {
+      showToast(`Template apply failed: ${err?.message || "request failed"}`, "error");
+    } finally {
+      if (t.btnApply) t.btnApply.disabled = !String(t.select?.value || "");
+    }
+  }
+
+  async function _saveCurrentTemplate() {
+    const t = _getTplEls();
+    const name = String(t.name?.value || "").trim();
+    if (!name) {
+      showToast("Enter a preset name first.", "warning");
+      t.name?.focus();
+      return;
+    }
+    const selId = String(t.select?.value || "").trim();
+    const tags = String(t.tags?.value || "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    try {
+      const res = await apiFetch("/api/xmp/templates", {
+        method: "POST",
+        body: {
+          id: selId || undefined,
+          name,
+          creator: String(t.creator?.value || "").trim(),
+          rights: String(t.rights?.value || "").trim(),
+          usage_terms: String(t.usage?.value || "").trim(),
+          location: String(t.location?.value || "").trim(),
+          tags,
+        },
+      });
+      _xmpState.templates = Array.isArray(res?.templates) ? res.templates : _xmpState.templates;
+      const savedId = String(res?.template?.id || "");
+      _renderTemplateSelect(savedId);
+      t.box?.classList.add("hidden");
+      showToast(`Saved XMP template "${name}".`, "success");
+    } catch (err) {
+      showToast(`Failed to save template: ${err?.message || "request failed"}`, "error");
+    }
+  }
+
+  async function _deleteSelectedTemplate() {
+    const t = _getTplEls();
+    const selId = String(t.select?.value || "").trim();
+    if (!selId) return;
+    try {
+      const res = await apiFetch(`/api/xmp/templates/${encodeURIComponent(selId)}`, {
+        method: "DELETE",
+      });
+      _xmpState.templates = Array.isArray(res?.templates) ? res.templates : [];
+      _renderTemplateSelect("");
+      _populateTemplateFormFromSelected();
+      t.box?.classList.add("hidden");
+      showToast("Deleted XMP template.", "info");
+    } catch (err) {
+      showToast(`Failed to delete template: ${err?.message || "request failed"}`, "error");
+    }
+  }
 
   function closeXmpEditorModal() {
     const prev = _xmpState.previousFocus;
@@ -190,6 +336,7 @@ export function createXmpEditorController({
       location: false,
       description: false,
     };
+    _loadTemplates(String(_getTplEls().select?.value || ""));
 
     if (el.xmpEditorFilename) {
       el.xmpEditorFilename.textContent =
@@ -400,6 +547,23 @@ export function createXmpEditorController({
         el.xmpTagAddInput.value = "";
       }
     });
+
+    const t = _getTplEls();
+    t.select?.addEventListener("change", () => {
+      _populateTemplateFormFromSelected();
+    });
+    t.btnApply?.addEventListener("click", _applySelectedTemplate);
+    t.btnToggle?.addEventListener("click", () => {
+      if (!t.box) return;
+      const opening = t.box.classList.contains("hidden");
+      t.box.classList.toggle("hidden");
+      if (opening) {
+        _populateTemplateFormFromSelected();
+        t.name?.focus();
+      }
+    });
+    t.btnSave?.addEventListener("click", _saveCurrentTemplate);
+    t.btnDelete?.addEventListener("click", _deleteSelectedTemplate);
   }
 
   return {

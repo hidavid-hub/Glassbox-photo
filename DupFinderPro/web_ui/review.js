@@ -3,6 +3,9 @@
  * Fast keyboard-driven triage: 1=Keep Left, 2=Keep Right, D=Vault/Trash Marked, I=Ignore Set, W=Wipe, E=Eye 1:1 Jump, S/Right=Skip, Left=Prev, Esc=Close
  */
 import {
+  COMPOSITION_LABELS,
+  COMPOSITION_MODES,
+  PEAKING_COLOR_PALETTE,
   computeEyeFocusPoint,
   drawFaceOverlayOnCanvas,
   escapeHtml,
@@ -10,6 +13,8 @@ import {
   formatBytes,
   formatDuration,
   renderAfPointOverlay,
+  renderClippingBlinkies,
+  renderCompositionGrid,
   renderProHistogram,
 } from "./compare.js";
 import { renderCurationPillsHtml } from "./utils.js";
@@ -64,11 +69,20 @@ export class ReviewOverlay {
     this.eyeJumpIdx = 0;
     this._renderToken = 0;
     this._faceDrawnRoles = new Set();
+    this._peakingDrawnRoles = new Set();
+    this._blinkiesDrawnRoles = new Set();
+    this.showPeaking = false;
+    this.peakingColor = "green";
+    this.showBlinkies = false;
+    this.compositionMode = "off";
 
     this.reviewCompare = {
       jumpToEyeFocus: () => this.jumpToEyeFocus(),
       toggleFaceOverlay: () => this.toggleFaceOverlay(),
       hasFaces: () => this._hasAnyFaces(),
+      togglePeaking: () => this.togglePeaking(),
+      toggleBlinkies: () => this.toggleBlinkies(),
+      cycleCompositionGrid: () => this.cycleCompositionGrid(),
     };
 
     this._onKeyDown = this._handleKeyDown.bind(this);
@@ -241,6 +255,9 @@ export class ReviewOverlay {
           <button class="btn btn-ghost btn-xs" id="btn-review-eye-jump" type="button" disabled title="Jump to 1:1 Eye Focus (E) — click again to cycle faces">Eye 1:1</button>
           <button class="btn btn-ghost btn-xs" id="btn-review-face-overlay" type="button" aria-pressed="false" disabled title="Toggle Face &amp; Eye overlay">Faces</button>
           <button class="btn btn-ghost btn-xs" id="btn-review-af-points" type="button" aria-pressed="false" title="Toggle Camera AF Points (A) · Shift+A to zoom to AF point">AF Points</button>
+          <button class="btn btn-ghost btn-xs" id="btn-review-peaking" type="button" aria-pressed="false" title="Toggle Focus Peaking · Shift+Click to cycle color">Peaking</button>
+          <button class="btn btn-ghost btn-xs" id="btn-review-blinkies" type="button" aria-pressed="false" title="Toggle Highlight/Shadow Clipping Blinkies (Shift+H)">Blinkies</button>
+          <button class="btn btn-ghost btn-xs" id="btn-review-grid" type="button" aria-pressed="false" title="Cycle Composition Guide: 3×3 / Golden Ratio / Crosshair (G)">Grid</button>
         </div>
       </div>
     `;
@@ -486,6 +503,172 @@ export class ReviewOverlay {
     if (!this.isOpen) return;
     this.showInfoPanel = !this.showInfoPanel;
     this.render();
+  }
+
+  toggleBlinkies() {
+    if (!this.isOpen) return false;
+    this.showBlinkies = !this.showBlinkies;
+    const btn =
+      this.overlayEl?.querySelector("#btn-review-blinkies") ||
+      document.getElementById("btn-review-blinkies");
+    if (btn) {
+      btn.classList.toggle("active", this.showBlinkies);
+      btn.setAttribute("aria-pressed", String(this.showBlinkies));
+    }
+    this.overlayEl?.querySelectorAll(".clipping-overlay").forEach((canvas) => {
+      canvas.classList.toggle("hidden", !this.showBlinkies);
+    });
+    if (this.showBlinkies) {
+      this._scheduleBlinkiesOverlays(this._renderToken);
+    }
+    return this.showBlinkies;
+  }
+
+  togglePeaking(cycleColor = false) {
+    if (!this.isOpen) return false;
+    if (cycleColor && this.showPeaking) {
+      const colors = Object.keys(PEAKING_COLOR_PALETTE);
+      const idx = colors.indexOf(this.peakingColor);
+      this.peakingColor = colors[(idx + 1) % colors.length];
+      this._peakingDrawnRoles.clear();
+      this._schedulePeakingOverlays(this._renderToken);
+      return true;
+    }
+    this.showPeaking = !this.showPeaking;
+    const btn =
+      this.overlayEl?.querySelector("#btn-review-peaking") ||
+      document.getElementById("btn-review-peaking");
+    if (btn) {
+      btn.classList.toggle("active", this.showPeaking);
+      btn.setAttribute("aria-pressed", String(this.showPeaking));
+    }
+    this.overlayEl?.querySelectorAll(".peaking-overlay").forEach((canvas) => {
+      canvas.classList.toggle("hidden", !this.showPeaking);
+    });
+    if (this.showPeaking) {
+      this._schedulePeakingOverlays(this._renderToken);
+    }
+    return this.showPeaking;
+  }
+
+  cycleCompositionGrid() {
+    if (!this.isOpen) return "off";
+    const idx = COMPOSITION_MODES.indexOf(this.compositionMode);
+    this.compositionMode = COMPOSITION_MODES[(idx + 1) % COMPOSITION_MODES.length];
+    const active = this.compositionMode !== "off";
+    const btn =
+      this.overlayEl?.querySelector("#btn-review-grid") ||
+      document.getElementById("btn-review-grid");
+    if (btn) {
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-pressed", String(active));
+      btn.textContent = COMPOSITION_LABELS[this.compositionMode] || "Grid";
+    }
+    this._renderCompositionOverlays();
+    return this.compositionMode;
+  }
+
+  _renderCompositionOverlays() {
+    this.overlayEl?.querySelectorAll("svg.composition-overlay").forEach((svg) => {
+      renderCompositionGrid(svg, this.compositionMode);
+    });
+  }
+
+  _schedulePeakingOverlays(token) {
+    if (this._renderToken !== token || !this.showPeaking || !this.overlayEl) return;
+    const imgs = this.overlayEl.querySelectorAll("img[data-review-role]");
+    imgs.forEach((img) => {
+      const role = img.dataset.reviewRole;
+      if (!role || this._peakingDrawnRoles.has(role)) return;
+      const draw = () => {
+        if (this._renderToken !== token || !this.showPeaking) return;
+        this._drawReviewPeaking(role, img, token);
+      };
+      if (img.complete && img.naturalWidth > 0) {
+        draw();
+      } else {
+        img.addEventListener("load", draw, { once: true });
+      }
+    });
+  }
+
+  _drawReviewPeaking(role, img, token) {
+    if (this._renderToken !== token || !img || !img.naturalWidth || !img.naturalHeight) return;
+    const canvas = this.overlayEl?.querySelector(`canvas.peaking-overlay[data-peaking-role="${role}"]`);
+    if (!canvas) return;
+    const maxDim = 640;
+    const scale = Math.min(1, maxDim / Math.max(img.naturalWidth, img.naturalHeight));
+    const w = Math.max(3, Math.round(img.naturalWidth * scale));
+    const h = Math.max(3, Math.round(img.naturalHeight * scale));
+    const off = document.createElement("canvas");
+    off.width = w;
+    off.height = h;
+    const offCtx = off.getContext("2d", { willReadFrequently: true });
+    if (!offCtx) return;
+    let data;
+    try {
+      offCtx.drawImage(img, 0, 0, w, h);
+      data = offCtx.getImageData(0, 0, w, h).data;
+    } catch {
+      return;
+    }
+    const gray = new Uint8Array(w * h);
+    for (let i = 0, p = 0; i < data.length; i += 4, p++) {
+      gray[p] = (data[i] * 77 + data[i + 1] * 150 + data[i + 2] * 29) >> 8;
+    }
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    const outImg = ctx.createImageData(w, h);
+    const out = outImg.data;
+    const threshold = 115;
+    const [pkR, pkG, pkB] = PEAKING_COLOR_PALETTE[this.peakingColor] || PEAKING_COLOR_PALETTE.green;
+    for (let y = 1; y < h - 1; y++) {
+      const rowPrev = (y - 1) * w;
+      const rowCurr = y * w;
+      const rowNext = (y + 1) * w;
+      for (let x = 1; x < w - 1; x++) {
+        const gx =
+          -gray[rowPrev + x - 1] + gray[rowPrev + x + 1]
+          - 2 * gray[rowCurr + x - 1] + 2 * gray[rowCurr + x + 1]
+          - gray[rowNext + x - 1] + gray[rowNext + x + 1];
+        const gy =
+          -gray[rowPrev + x - 1] - 2 * gray[rowPrev + x] - gray[rowPrev + x + 1]
+          + gray[rowNext + x - 1] + 2 * gray[rowNext + x] + gray[rowNext + x + 1];
+        const mag = Math.abs(gx) + Math.abs(gy);
+        if (mag > threshold) {
+          const idx = (rowCurr + x) * 4;
+          out[idx] = pkR;
+          out[idx + 1] = pkG;
+          out[idx + 2] = pkB;
+          out[idx + 3] = Math.min(245, 130 + ((mag - threshold) >> 1));
+        }
+      }
+    }
+    ctx.putImageData(outImg, 0, 0);
+    this._peakingDrawnRoles.add(role);
+  }
+
+  _scheduleBlinkiesOverlays(token) {
+    if (this._renderToken !== token || !this.showBlinkies || !this.overlayEl) return;
+    const imgs = this.overlayEl.querySelectorAll("img[data-review-role]");
+    imgs.forEach((img) => {
+      const role = img.dataset.reviewRole;
+      if (!role || this._blinkiesDrawnRoles.has(role)) return;
+      const draw = () => {
+        if (this._renderToken !== token || !this.showBlinkies) return;
+        const canvas = this.overlayEl?.querySelector(`canvas.clipping-overlay[data-clipping-role="${role}"]`);
+        if (!canvas) return;
+        renderClippingBlinkies(img, canvas);
+        this._blinkiesDrawnRoles.add(role);
+      };
+      if (img.complete && img.naturalWidth > 0) {
+        draw();
+      } else {
+        img.addEventListener("load", draw, { once: true });
+      }
+    });
   }
 
   _disconnectAfObserver() {
@@ -1004,8 +1187,8 @@ export class ReviewOverlay {
   _applyZoomTransform() {
     const readout = this.overlayEl.querySelector("#rev-zoom-text");
     if (readout) readout.textContent = `${Math.round(this.zoom * 100)}%`;
-    const transform = `translate(${this.panX}px, ${this.panY}px) scale(${this.zoom})`;
-    this.overlayEl.querySelectorAll(".zoomable-img, .face-overlay, .af-point-overlay").forEach((elNode) => {
+    const transform = `translate3d(${this.panX}px, ${this.panY}px, 0) scale(${this.zoom})`;
+    this.overlayEl.querySelectorAll(".zoomable-img, .peaking-overlay, .clipping-overlay, .composition-overlay, .face-overlay, .af-point-overlay").forEach((elNode) => {
       elNode.style.transform = transform;
     });
     const zoomed = this.zoom > 1;
@@ -1399,10 +1582,14 @@ export class ReviewOverlay {
         const nextLabel = cur === chosen.toLowerCase() ? "" : chosen;
         this._applyQuickXmp(target, { label: nextLabel }, { advanceIfPositive: Boolean(nextLabel) });
       }
-    } else if (isSingle && (key === "p" || key === "P") && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    } else if ((key === "p" || key === "P") && !e.ctrlKey && !e.metaKey && !e.altKey) {
       e.preventDefault();
       e.stopPropagation();
-      this.togglePickCurrent();
+      if (e.shiftKey) {
+        this.togglePeaking();
+      } else if (isSingle) {
+        this.togglePickCurrent();
+      }
     } else if (isSingle && (key === "u" || key === "U") && !e.ctrlKey && !e.metaKey && !e.altKey) {
       e.preventDefault();
       e.stopPropagation();
@@ -1458,10 +1645,18 @@ export class ReviewOverlay {
       e.preventDefault();
       e.stopPropagation();
       this.reviewCompare.jumpToEyeFocus();
-    } else if (key === "h" || key === "H") {
+    } else if ((key === "h" || key === "H") && !e.ctrlKey && !e.metaKey && !e.altKey) {
       e.preventDefault();
       e.stopPropagation();
-      this.toggleInfoPanel();
+      if (e.shiftKey) {
+        this.toggleBlinkies();
+      } else {
+        this.toggleInfoPanel();
+      }
+    } else if ((key === "g" || key === "G") && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      e.stopPropagation();
+      this.cycleCompositionGrid();
     } else if (key === "s" || key === "S" || key === "ArrowRight" || key === "Enter") {
       e.preventDefault();
       e.stopPropagation();
@@ -1581,6 +1776,9 @@ export class ReviewOverlay {
             <div class="rev-img-stage">
               <img class="zoomable-img" data-review-role="A" src="${leftUrl}" alt="${escapeHtml(leftMeta.name)}" />
               <span class="raw-preview-pill ${this.rawPreviewHeld ? "" : "hidden"}" id="single-photo-raw-pill" aria-live="polite">ORIGINAL / RAW</span>
+              <canvas class="peaking-overlay zoomable-img ${this.showPeaking ? "" : "hidden"}" data-peaking-role="A" aria-hidden="true"></canvas>
+              <canvas class="clipping-overlay zoomable-img ${this.showBlinkies ? "" : "hidden"}" data-clipping-role="A" aria-hidden="true"></canvas>
+              <svg class="composition-overlay zoomable-img ${this.compositionMode === "off" ? "hidden" : ""}" data-grid-role="A" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"></svg>
               <canvas class="face-overlay zoomable-img ${faceOverlayVisible ? "" : "hidden"}" data-face-role="A" aria-hidden="true"></canvas>
               <div class="af-point-overlay hidden" data-af-role="A" aria-hidden="true"></div>
             </div>
@@ -1594,11 +1792,17 @@ export class ReviewOverlay {
           <span class="raw-preview-pill ${this.rawPreviewHeld ? "" : "hidden"}" id="single-photo-raw-pill" aria-live="polite">ORIGINAL / RAW</span>
           <div class="wipe-layer">
             <img class="zoomable-img" data-review-role="B" src="${rightUrl}" alt="${escapeHtml(rightMeta.name)}" />
+            <canvas class="peaking-overlay zoomable-img ${this.showPeaking ? "" : "hidden"}" data-peaking-role="B" aria-hidden="true"></canvas>
+            <canvas class="clipping-overlay zoomable-img ${this.showBlinkies ? "" : "hidden"}" data-clipping-role="B" aria-hidden="true"></canvas>
+            <svg class="composition-overlay zoomable-img ${this.compositionMode === "off" ? "hidden" : ""}" data-grid-role="B" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"></svg>
             <canvas class="face-overlay zoomable-img ${faceOverlayVisible ? "" : "hidden"}" data-face-role="B" aria-hidden="true"></canvas>
             <div class="af-point-overlay hidden" data-af-role="B" aria-hidden="true"></div>
           </div>
           <div class="wipe-layer" id="rev-wipe-top" style="clip-path: inset(0 ${100 - this.wipePercent}% 0 0);">
             <img class="zoomable-img" data-review-role="A" src="${leftUrl}" alt="${escapeHtml(leftMeta.name)}" />
+            <canvas class="peaking-overlay zoomable-img ${this.showPeaking ? "" : "hidden"}" data-peaking-role="A" aria-hidden="true"></canvas>
+            <canvas class="clipping-overlay zoomable-img ${this.showBlinkies ? "" : "hidden"}" data-clipping-role="A" aria-hidden="true"></canvas>
+            <svg class="composition-overlay zoomable-img ${this.compositionMode === "off" ? "hidden" : ""}" data-grid-role="A" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"></svg>
             <canvas class="face-overlay zoomable-img ${faceOverlayVisible ? "" : "hidden"}" data-face-role="A" aria-hidden="true"></canvas>
             <div class="af-point-overlay hidden" data-af-role="A" aria-hidden="true"></div>
           </div>
@@ -1632,6 +1836,9 @@ export class ReviewOverlay {
             <div class="rev-img-stage">
               <img class="zoomable-img" data-review-role="A" src="${leftUrl}" alt="${escapeHtml(leftMeta.name)}" />
               <span class="raw-preview-pill ${this.rawPreviewHeld ? "" : "hidden"}" id="single-photo-raw-pill" aria-live="polite">ORIGINAL / RAW</span>
+              <canvas class="peaking-overlay zoomable-img ${this.showPeaking ? "" : "hidden"}" data-peaking-role="A" aria-hidden="true"></canvas>
+              <canvas class="clipping-overlay zoomable-img ${this.showBlinkies ? "" : "hidden"}" data-clipping-role="A" aria-hidden="true"></canvas>
+              <svg class="composition-overlay zoomable-img ${this.compositionMode === "off" ? "hidden" : ""}" data-grid-role="A" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"></svg>
               <canvas class="face-overlay zoomable-img ${faceOverlayVisible ? "" : "hidden"}" data-face-role="A" aria-hidden="true"></canvas>
               <div class="af-point-overlay hidden" data-af-role="A" aria-hidden="true"></div>
             </div>
@@ -1651,6 +1858,9 @@ export class ReviewOverlay {
             </div>
             <div class="rev-img-stage">
               <img class="zoomable-img" data-review-role="B" src="${rightUrl}" alt="${escapeHtml(rightMeta.name)}" />
+              <canvas class="peaking-overlay zoomable-img ${this.showPeaking ? "" : "hidden"}" data-peaking-role="B" aria-hidden="true"></canvas>
+              <canvas class="clipping-overlay zoomable-img ${this.showBlinkies ? "" : "hidden"}" data-clipping-role="B" aria-hidden="true"></canvas>
+              <svg class="composition-overlay zoomable-img ${this.compositionMode === "off" ? "hidden" : ""}" data-grid-role="B" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"></svg>
               <canvas class="face-overlay zoomable-img ${faceOverlayVisible ? "" : "hidden"}" data-face-role="B" aria-hidden="true"></canvas>
               <div class="af-point-overlay hidden" data-af-role="B" aria-hidden="true"></div>
             </div>
@@ -1787,6 +1997,12 @@ export class ReviewOverlay {
       `
       : "";
 
+    const peakingActive = Boolean(this.showPeaking);
+    const blinkiesActive = Boolean(this.showBlinkies);
+    const compMode = String(this.compositionMode || "off");
+    const compActive = compMode !== "off";
+    const compLabel = COMPOSITION_LABELS[compMode] || "Grid";
+
     this.overlayEl.innerHTML = `
       <div class="rev-topbar">
         <div class="rev-title">
@@ -1803,6 +2019,9 @@ export class ReviewOverlay {
             <button class="btn btn-ghost btn-xs ${hasFaces && this.isOneToOne ? "active" : ""}" id="btn-review-eye-jump" type="button" aria-pressed="${hasFaces && this.isOneToOne ? "true" : "false"}" ${hasFaces ? "" : "disabled"} title="Jump to 1:1 Eye Focus (E) — click again to cycle faces">Eye 1:1</button>
             <button class="btn btn-ghost btn-xs ${faceOverlayVisible ? "active" : ""}" id="btn-review-face-overlay" type="button" aria-pressed="${faceOverlayVisible ? "true" : "false"}" ${hasFaces ? "" : "disabled"} title="Toggle Face &amp; Eye overlay">Faces</button>
             <button class="btn btn-ghost btn-xs ${this.afPointsVisible ? "active" : ""}" id="btn-review-af-points" type="button" aria-pressed="${this.afPointsVisible ? "true" : "false"}" title="Toggle Camera AF Points (A) · Shift+A to zoom to AF point">AF Points</button>
+            <button class="btn btn-ghost btn-xs ${peakingActive ? "active" : ""}" id="btn-review-peaking" type="button" aria-pressed="${peakingActive ? "true" : "false"}" title="Toggle Focus Peaking (Shift+P) · Shift+Click to cycle color (Green / Red / Yellow / Cyan)">Peaking</button>
+            <button class="btn btn-ghost btn-xs ${blinkiesActive ? "active" : ""}" id="btn-review-blinkies" type="button" aria-pressed="${blinkiesActive ? "true" : "false"}" title="Toggle Highlight/Shadow Clipping Blinkies (Shift+H)">Blinkies</button>
+            <button class="btn btn-ghost btn-xs ${compActive ? "active" : ""}" id="btn-review-grid" type="button" aria-pressed="${compActive ? "true" : "false"}" title="Cycle Composition Guide: 3×3 / Golden Ratio / Crosshair (G)">${compLabel}</button>
             <button class="btn btn-ghost btn-xs ${this.showInfoPanel ? "active" : ""}" id="btn-review-info-panel" type="button" aria-pressed="${this.showInfoPanel ? "true" : "false"}" title="Toggle Histogram &amp; EXIF Info Panel (H)">Info &middot; Hist</button>
             <button class="btn btn-ghost btn-xs btn-raw-hold ${this.rawPreviewHeld ? "active" : ""}" id="rev-btn-raw-hold" type="button" aria-pressed="${this.rawPreviewHeld ? "true" : "false"}" title="Hold \ (or press &amp; hold) to compare Original / RAW vs. Edited preview">&#92; Original</button>
           </div>
@@ -1842,8 +2061,19 @@ export class ReviewOverlay {
         this.callbacks?.onFocusSinglePhoto?.(leftMeta.path);
       }
     }
+    this._peakingDrawnRoles.clear();
+    this._blinkiesDrawnRoles.clear();
     if (faceOverlayVisible) {
       this._scheduleFaceOverlays(token);
+    }
+    if (this.showPeaking) {
+      this._schedulePeakingOverlays(token);
+    }
+    if (this.showBlinkies) {
+      this._scheduleBlinkiesOverlays(token);
+    }
+    if (this.compositionMode !== "off") {
+      this._renderCompositionOverlays();
     }
     if (this.afPointsVisible) {
       this._scheduleAfOverlays(token);
@@ -2087,6 +2317,9 @@ export class ReviewOverlay {
     this.overlayEl.querySelector("#btn-review-eye-jump")?.addEventListener("click", () => this.reviewCompare.jumpToEyeFocus());
     this.overlayEl.querySelector("#btn-review-face-overlay")?.addEventListener("click", () => this.reviewCompare.toggleFaceOverlay());
     (this.overlayEl.querySelector("#btn-review-af-points") || document.getElementById("btn-review-af-points"))?.addEventListener("click", () => this.toggleAfPoints());
+    (this.overlayEl.querySelector("#btn-review-peaking") || document.getElementById("btn-review-peaking"))?.addEventListener("click", (e) => this.togglePeaking(Boolean(e.shiftKey)));
+    (this.overlayEl.querySelector("#btn-review-blinkies") || document.getElementById("btn-review-blinkies"))?.addEventListener("click", () => this.toggleBlinkies());
+    (this.overlayEl.querySelector("#btn-review-grid") || document.getElementById("btn-review-grid"))?.addEventListener("click", () => this.cycleCompositionGrid());
     this.overlayEl.querySelector("#btn-review-info-panel")?.addEventListener("click", () => this.toggleInfoPanel());
 
     this.overlayEl.querySelector("#rev-mode-control")?.addEventListener("click", (e) => {

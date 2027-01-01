@@ -1,6 +1,6 @@
 /**
- * GlassBox Photo v9.15.7 — Interactive GPS Location Assignment Modal
- * 100% Offline Natural Earth Vector Map + Opt-in Same-Origin Street Tiles + Offline City Search.
+ * GlassBox Photo v9.16.0 — Interactive GPS Location Assignment & GPX Track-Log Modal
+ * 100% Offline Natural Earth Vector Map + Opt-in Same-Origin Street Tiles + Offline City Search + GPX Track Matching.
  * Strict CSP compliant: zero inline event handlers, zero native dialogs, zero external URLs.
  */
 
@@ -114,6 +114,10 @@ export function createGeoAssignModalController({ apiFetch, showToast, onGpsSaved
   const modalEl = document.getElementById("geo-assign-modal");
   const countPillEl = document.getElementById("geo-assign-count-pill");
   const btnClose = document.getElementById("btn-geo-assign-close");
+  const btnTabPin = document.getElementById("btn-geo-tab-pin");
+  const btnTabGpx = document.getElementById("btn-geo-tab-gpx");
+  const searchWrapEl = modalEl?.querySelector(".geo-assign-search-wrap");
+  const footerEl = modalEl?.querySelector(".geo-assign-footer");
   const searchInputEl = document.getElementById("geo-assign-search-input");
   const searchResultsEl = document.getElementById("geo-assign-search-results");
   const btnZoomIn = document.getElementById("btn-geo-assign-zoom-in");
@@ -128,9 +132,20 @@ export function createGeoAssignModalController({ apiFetch, showToast, onGpsSaved
   const btnCancel = document.getElementById("btn-geo-assign-cancel");
   const btnSave = document.getElementById("btn-geo-assign-save");
 
+  const gpxPanelEl = document.getElementById("geo-assign-gpx-panel");
+  const gpxFileInputEl = document.getElementById("geo-gpx-file-input");
+  const btnGpxChoose = document.getElementById("btn-geo-gpx-choose");
+  const gpxTrackInfoEl = document.getElementById("geo-gpx-track-info");
+  const gpxTzOffsetEl = document.getElementById("geo-gpx-tz-offset");
+  const gpxDriftSecEl = document.getElementById("geo-gpx-drift-sec");
+  const gpxMaxGapEl = document.getElementById("geo-gpx-max-gap");
+  const gpxSummaryEl = document.getElementById("geo-gpx-summary");
+  const btnGpxApply = document.getElementById("btn-geo-gpx-apply");
+
   let targetPaths = [];
   let previousFocusEl = null;
   let busy = false;
+  let activeTab = "pin";
 
   let zoom = DEFAULT_ZOOM;
   let centerX = DEFAULT_CENTER_X;
@@ -138,6 +153,15 @@ export function createGeoAssignModalController({ apiFetch, showToast, onGpsSaved
   let selectedLat = null;
   let selectedLon = null;
   let currentPlaceLabel = "";
+
+  let gpxXmlText = "";
+  let gpxXmlList = [];
+  let gpxFileName = "";
+  let gpxPreviewData = null;
+  let gpxPreviewTimer = null;
+  let gpxPreviewSeq = 0;
+  let gpxLoading = false;
+  let gpxMatchDots = [];
 
   let onlineTiles = false;
   let tileStyle = "dark";
@@ -163,9 +187,18 @@ export function createGeoAssignModalController({ apiFetch, showToast, onGpsSaved
   let pinEl = null;
   let svgEl = null;
   let tilesLayerEl = null;
+  let gpxOverlaySvgEl = null;
+  let gpxMarkersLayerEl = null;
+  let mapHintEl = null;
 
   function isOpen() {
     return Boolean(modalEl && !modalEl.classList.contains("hidden"));
+  }
+
+  function hasGpxApplicableMatches() {
+    const matched = Number(gpxPreviewData?.matched_count ?? 0);
+    const preserved = Number(gpxPreviewData?.preserved_existing_gps ?? 0);
+    return (gpxXmlList.length > 0 || Boolean(gpxXmlText)) && (matched > 0 || preserved > 0);
   }
 
   function setBusy(nextBusy) {
@@ -177,6 +210,11 @@ export function createGeoAssignModalController({ apiFetch, showToast, onGpsSaved
     if (btnClear) btnClear.disabled = busy || targetPaths.length === 0;
     if (btnCancel) btnCancel.disabled = busy;
     if (btnClose) btnClose.disabled = busy;
+    if (btnGpxApply) {
+      btnGpxApply.disabled = busy || gpxLoading || !hasGpxApplicableMatches();
+      btnGpxApply.textContent = busy && activeTab === "gpx" ? "Applying…" : "Apply GPX to XMP";
+    }
+    if (btnGpxChoose) btnGpxChoose.disabled = busy || gpxLoading;
   }
 
   function hasValidCoords() {
@@ -195,6 +233,101 @@ export function createGeoAssignModalController({ apiFetch, showToast, onGpsSaved
   function syncButtons() {
     if (btnSave) btnSave.disabled = busy || !hasValidCoords();
     if (btnClear) btnClear.disabled = busy || targetPaths.length === 0;
+    if (btnGpxApply) {
+      btnGpxApply.disabled = busy || gpxLoading || !hasGpxApplicableMatches();
+    }
+    if (btnGpxChoose) btnGpxChoose.disabled = busy || gpxLoading;
+  }
+
+  function formatTzLabel(offsetMin) {
+    const sign = offsetMin >= 0 ? "+" : "-";
+    const abs = Math.abs(offsetMin);
+    const hh = String(Math.floor(abs / 60)).padStart(2, "0");
+    const mm = String(abs % 60).padStart(2, "0");
+    return `UTC${sign}${hh}:${mm}`;
+  }
+
+  function initDefaultGpxControls() {
+    const localOffsetMin = -new Date().getTimezoneOffset();
+    if (gpxTzOffsetEl) {
+      const targetVal = String(localOffsetMin);
+      const hasOption = Array.from(gpxTzOffsetEl.options).some((opt) => opt.value === targetVal);
+      if (!hasOption) {
+        const opt = document.createElement("option");
+        opt.value = targetVal;
+        opt.textContent = `${formatTzLabel(localOffsetMin)} (Local)`;
+        gpxTzOffsetEl.appendChild(opt);
+      }
+      gpxTzOffsetEl.value = targetVal;
+    }
+    if (gpxDriftSecEl) gpxDriftSecEl.value = "0";
+    if (gpxMaxGapEl) gpxMaxGapEl.value = "1800";
+  }
+
+  function getGpxTzOffsetMin() {
+    const val = Number(gpxTzOffsetEl?.value ?? 0);
+    return Number.isFinite(val) ? Math.round(val) : 0;
+  }
+
+  function getGpxDriftSec() {
+    const val = Number(gpxDriftSecEl?.value ?? 0);
+    return Number.isFinite(val) ? Math.round(val) : 0;
+  }
+
+  function getGpxMaxGapSec() {
+    const val = Number(gpxMaxGapEl?.value ?? 1800);
+    return Number.isFinite(val) && val > 0 ? Math.round(val) : 1800;
+  }
+
+  function resetGpxState() {
+    clearTimeout(gpxPreviewTimer);
+    gpxPreviewSeq++;
+    gpxXmlText = "";
+    gpxXmlList = [];
+    gpxFileName = "";
+    gpxPreviewData = null;
+    gpxLoading = false;
+    gpxMatchDots = [];
+    if (gpxFileInputEl) gpxFileInputEl.value = "";
+    if (gpxTrackInfoEl) {
+      gpxTrackInfoEl.textContent = "Drop .gpx file(s) here or click Load .gpx Track(s)…";
+      gpxTrackInfoEl.classList.add("is-muted");
+    }
+    if (gpxSummaryEl) gpxSummaryEl.innerHTML = "";
+    gpxPanelEl?.classList.remove("is-dragover");
+    renderGpxOverlay();
+    syncButtons();
+  }
+
+  function updateMapHint() {
+    if (!mapHintEl) return;
+    mapHintEl.textContent =
+      activeTab === "gpx"
+        ? "Drag to pan · Scroll to zoom · Hover dots for photo matches"
+        : "Click map to drop GPS pin · Drag to pan · Scroll to zoom";
+  }
+
+  function setActiveTab(tab) {
+    activeTab = tab === "gpx" ? "gpx" : "pin";
+    const isGpx = activeTab === "gpx";
+
+    btnTabPin?.classList.toggle("active", !isGpx);
+    btnTabPin?.setAttribute("aria-selected", String(!isGpx));
+    btnTabGpx?.classList.toggle("active", isGpx);
+    btnTabGpx?.setAttribute("aria-selected", String(isGpx));
+
+    gpxPanelEl?.classList.toggle("hidden", !isGpx);
+    searchWrapEl?.classList.toggle("hidden", isGpx);
+    footerEl?.classList.toggle("hidden", isGpx);
+    viewportEl?.classList.toggle("is-gpx-mode", isGpx);
+
+    if (isGpx) {
+      hideSearchDropdown();
+    }
+    updateMapHint();
+    renderGpxOverlay();
+    updateViewport();
+    syncButtons();
   }
 
   function setPlaceLabel(text, isMuted = false) {
@@ -272,6 +405,8 @@ export function createGeoAssignModalController({ apiFetch, showToast, onGpsSaved
 
     viewportEl.innerHTML = `
       ${baseLayerHtml}
+      <svg class="geo-gpx-overlay-svg hidden" id="geo-gpx-overlay-svg" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true"></svg>
+      <div class="geo-gpx-markers-layer hidden" id="geo-gpx-markers-layer"></div>
       <div class="geo-assign-pin hidden" id="geo-assign-pin" aria-hidden="true">
         <span class="geo-assign-pin-pulse"></span>
         <span class="geo-assign-pin-head"></span>
@@ -282,7 +417,136 @@ export function createGeoAssignModalController({ apiFetch, showToast, onGpsSaved
 
     svgEl = viewportEl.querySelector(".geo-assign-map-svg");
     tilesLayerEl = viewportEl.querySelector(".map-tiles-layer");
+    gpxOverlaySvgEl = viewportEl.querySelector("#geo-gpx-overlay-svg");
+    gpxMarkersLayerEl = viewportEl.querySelector("#geo-gpx-markers-layer");
     pinEl = viewportEl.querySelector("#geo-assign-pin");
+    mapHintEl = viewportEl.querySelector(".geo-assign-map-hint");
+    updateMapHint();
+    renderGpxOverlay();
+    updateViewport();
+  }
+
+  function renderGpxOverlay() {
+    gpxMatchDots = [];
+    const showGpx = activeTab === "gpx" && Boolean(gpxPreviewData);
+
+    if (gpxOverlaySvgEl) {
+      gpxOverlaySvgEl.classList.toggle("hidden", !showGpx);
+      if (!showGpx) {
+        gpxOverlaySvgEl.innerHTML = "";
+      } else {
+        const rawPolyline = Array.isArray(gpxPreviewData?.polyline) ? gpxPreviewData.polyline : [];
+        const pts = [];
+        for (const pair of rawPolyline) {
+          if (!Array.isArray(pair) || pair.length < 2) continue;
+          const lat = Number(pair[0]);
+          const lon = Number(pair[1]);
+          if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+          const [mx, my] = lonLatToMercator(lon, lat);
+          pts.push(`${(mx * 1000).toFixed(5)},${(my * 1000).toFixed(5)}`);
+        }
+        gpxOverlaySvgEl.innerHTML =
+          pts.length >= 2
+            ? `<polyline class="geo-gpx-polyline" points="${pts.join(" ")}" vector-effect="non-scaling-stroke" />`
+            : "";
+      }
+    }
+
+    if (gpxMarkersLayerEl) {
+      gpxMarkersLayerEl.classList.toggle("hidden", !showGpx);
+      gpxMarkersLayerEl.innerHTML = "";
+      if (showGpx) {
+        const matches = Array.isArray(gpxPreviewData?.matches) ? gpxPreviewData.matches : [];
+        const frag = document.createDocumentFragment();
+        for (const m of matches) {
+          const lat = Number(m?.lat);
+          const lon = Number(m?.lon);
+          if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+          const status = String(m?.status || "").toLowerCase();
+          const isPreserved =
+            status === "preserved_exif" ||
+            status === "preserved_existing_gps" ||
+            status === "preserved";
+          const [mx, my] = lonLatToMercator(lon, lat);
+
+          const dot = document.createElement("div");
+          dot.className = isPreserved ? "geo-gpx-match-dot is-preserved" : "geo-gpx-match-dot";
+          const name = String(m?.name || m?.path || "Photo").trim();
+          const place = String(m?.place || "").trim() || `${lat.toFixed(4)}, ${lon.toFixed(4)}`;
+          const eleNum = m?.ele != null ? Number(m.ele) : NaN;
+          const elePart = Number.isFinite(eleNum) ? ` · ${Math.round(eleNum).toLocaleString()} m` : "";
+          const delta = Number(m?.delta_sec);
+          const detail = isPreserved
+            ? "Existing EXIF GPS preserved"
+            : Number.isFinite(delta)
+              ? `Matched (Δ ${Math.round(Math.abs(delta))}s)`
+              : "Matched";
+          dot.title = `${name} — ${place}${elePart} (${detail})`;
+          if (isPreserved) {
+            dot.textContent = "🔒";
+          }
+          frag.appendChild(dot);
+          gpxMatchDots.push({ el: dot, mx, my });
+        }
+        gpxMarkersLayerEl.appendChild(frag);
+      }
+    }
+  }
+
+  function fitMapToGpxTrack(polyline, matches) {
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    let count = 0;
+
+    const addLatLon = (lat, lon) => {
+      const nLat = Number(lat);
+      const nLon = Number(lon);
+      if (!Number.isFinite(nLat) || !Number.isFinite(nLon)) return;
+      const [mx, my] = lonLatToMercator(nLon, nLat);
+      if (mx < minX) minX = mx;
+      if (mx > maxX) maxX = mx;
+      if (my < minY) minY = my;
+      if (my > maxY) maxY = my;
+      count++;
+    };
+
+    if (Array.isArray(polyline)) {
+      for (const pt of polyline) {
+        if (Array.isArray(pt) && pt.length >= 2) {
+          addLatLon(pt[0], pt[1]);
+        }
+      }
+    }
+    if (Array.isArray(matches)) {
+      for (const m of matches) {
+        if (m && m.lat != null && m.lon != null) {
+          addLatLon(m.lat, m.lon);
+        }
+      }
+    }
+
+    if (count === 0) return;
+
+    centerX = clamp((minX + maxX) / 2, 0.02, 0.98);
+    centerY = clamp((minY + maxY) / 2, 0.04, 0.96);
+
+    const spanX = maxX - minX;
+    const spanY = maxY - minY;
+    const rect = viewportEl?.getBoundingClientRect();
+    const stageW = rect?.width || 720;
+    const stageH = rect?.height || 360;
+
+    if (spanX < 1e-6 && spanY < 1e-6) {
+      zoom = 12;
+    } else {
+      const worldPxX = spanX > 1e-6 ? (stageW * 0.78) / spanX : Infinity;
+      const worldPxY = spanY > 1e-6 ? (stageH * 0.78) / spanY : Infinity;
+      const targetWorldPx = Math.min(worldPxX, worldPxY);
+      const targetZoom = Math.log2(Math.max(1, targetWorldPx) / 256);
+      zoom = clamp(targetZoom, MIN_ZOOM, MAX_ZOOM);
+    }
     updateViewport();
   }
 
@@ -297,13 +561,18 @@ export function createGeoAssignModalController({ apiFetch, showToast, onGpsSaved
       zoomLabelEl.textContent = `Z${zoom.toFixed(1)}`;
     }
 
-    // 1. Offline vector SVG viewBox
+    // 1. Offline vector SVG viewBox + GPX overlay SVG viewBox
+    const vw = (stageW / worldPx) * 1000;
+    const vh = (stageH / worldPx) * 1000;
+    const vx = centerX * 1000 - vw / 2;
+    const vy = centerY * 1000 - vh / 2;
+    const viewBoxStr = `${vx.toFixed(4)} ${vy.toFixed(4)} ${vw.toFixed(4)} ${vh.toFixed(4)}`;
+
     if (svgEl && !onlineTiles) {
-      const vw = (stageW / worldPx) * 1000;
-      const vh = (stageH / worldPx) * 1000;
-      const vx = centerX * 1000 - vw / 2;
-      const vy = centerY * 1000 - vh / 2;
-      svgEl.setAttribute("viewBox", `${vx.toFixed(2)} ${vy.toFixed(2)} ${vw.toFixed(2)} ${vh.toFixed(2)}`);
+      svgEl.setAttribute("viewBox", viewBoxStr);
+    }
+    if (gpxOverlaySvgEl && activeTab === "gpx" && gpxPreviewData) {
+      gpxOverlaySvgEl.setAttribute("viewBox", viewBoxStr);
     }
 
     // 2. Same-origin street tiles (when enabled in settings)
@@ -361,9 +630,9 @@ export function createGeoAssignModalController({ apiFetch, showToast, onGpsSaved
       tilesLayerEl.appendChild(frag);
     }
 
-    // 3. Position GPS Pin
+    // 3. Position GPS Pin (Pin mode only)
     if (pinEl) {
-      if (!hasValidCoords()) {
+      if (activeTab !== "pin" || !hasValidCoords()) {
         pinEl.classList.add("hidden");
       } else {
         const [mx, my] = lonLatToMercator(selectedLon, selectedLat);
@@ -374,6 +643,20 @@ export function createGeoAssignModalController({ apiFetch, showToast, onGpsSaved
         if (visible) {
           pinEl.style.left = `${px.toFixed(1)}px`;
           pinEl.style.top = `${py.toFixed(1)}px`;
+        }
+      }
+    }
+
+    // 4. Position GPX Match Dots (GPX mode only)
+    if (activeTab === "gpx" && gpxMatchDots.length > 0) {
+      for (const item of gpxMatchDots) {
+        const px = (item.mx - centerX) * worldPx + stageW / 2;
+        const py = (item.my - centerY) * worldPx + stageH / 2;
+        const visible = px >= -24 && px <= stageW + 24 && py >= -24 && py <= stageH + 24;
+        item.el.classList.toggle("hidden", !visible);
+        if (visible) {
+          item.el.style.left = `${px.toFixed(1)}px`;
+          item.el.style.top = `${py.toFixed(1)}px`;
         }
       }
     }
@@ -409,6 +692,10 @@ export function createGeoAssignModalController({ apiFetch, showToast, onGpsSaved
   }
 
   function resetView() {
+    if (activeTab === "gpx" && gpxPreviewData) {
+      fitMapToGpxTrack(gpxPreviewData.polyline, gpxPreviewData.matches);
+      return;
+    }
     zoom = DEFAULT_ZOOM;
     centerX = DEFAULT_CENTER_X;
     centerY = DEFAULT_CENTER_Y;
@@ -563,6 +850,168 @@ export function createGeoAssignModalController({ apiFetch, showToast, onGpsSaved
     }, 250);
   }
 
+  function renderGpxSummary(res) {
+    if (!gpxSummaryEl) return;
+    if (!res) {
+      gpxSummaryEl.innerHTML = "";
+      return;
+    }
+    const matched = Number(res.matched_count ?? 0);
+    const preserved = Number(res.preserved_existing_gps ?? 0);
+    const unmatched = Number(res.unmatched_count ?? 0);
+    const badges = [
+      `<span class="geo-gpx-badge is-matched" title="Photos matched to GPX trackpoints">✓ ${matched} matched</span>`,
+    ];
+    if (preserved > 0) {
+      badges.push(
+        `<span class="geo-gpx-badge is-preserved" title="Existing embedded EXIF GPS preserved and synced to .xmp">🔒 ${preserved} EXIF preserved</span>`
+      );
+    }
+    badges.push(
+      `<span class="geo-gpx-badge is-unmatched" title="Photos outside track time range or max gap">○ ${unmatched} unmatched</span>`
+    );
+    gpxSummaryEl.innerHTML = badges.join("");
+  }
+
+  async function runGpxPreview({ fitBounds = false } = {}) {
+    if (!apiFetch || (gpxXmlList.length === 0 && !gpxXmlText) || targetPaths.length === 0) return;
+    const seq = ++gpxPreviewSeq;
+    gpxLoading = true;
+    syncButtons();
+    if (gpxSummaryEl) {
+      gpxSummaryEl.innerHTML = `<span class="geo-gpx-badge is-unmatched">Matching trackpoints…</span>`;
+    }
+    try {
+      const res = await apiFetch("/api/geo/gpx/preview", {
+        method: "POST",
+        body: {
+          paths: targetPaths,
+          gpx_xml: gpxXmlList[0] || gpxXmlText,
+          gpx_xmls: gpxXmlList.length > 0 ? gpxXmlList : undefined,
+          timezone_offset_min: getGpxTzOffsetMin(),
+          clock_drift_sec: getGpxDriftSec(),
+          max_gap_sec: getGpxMaxGapSec(),
+        },
+      });
+      if (seq !== gpxPreviewSeq || !isOpen()) return;
+      gpxPreviewData = res;
+      const trackName = String(res?.track_name || gpxFileName || "GPX Track").trim();
+      const ptCount = Number(res?.trackpoint_count ?? 0);
+      const trackCount = Number(res?.track_count ?? gpxXmlList.length ?? 1);
+      if (gpxTrackInfoEl) {
+        const prefix = trackCount > 1 ? `${trackCount} tracks · ` : "";
+        gpxTrackInfoEl.textContent = `${prefix}${trackName} (${ptCount.toLocaleString()} pts)`;
+        gpxTrackInfoEl.classList.remove("is-muted");
+      }
+      renderGpxSummary(res);
+      renderGpxOverlay();
+      if (fitBounds) {
+        fitMapToGpxTrack(res?.polyline, res?.matches);
+      } else {
+        updateViewport();
+      }
+    } catch (err) {
+      if (seq !== gpxPreviewSeq) return;
+      gpxPreviewData = null;
+      renderGpxOverlay();
+      if (gpxSummaryEl) {
+        gpxSummaryEl.innerHTML = `<span class="geo-gpx-badge is-error">${escHtml(err?.message || "Failed to parse GPX")}</span>`;
+      }
+      toast(`GPX preview failed: ${err?.message || "Unknown error"}`, "error");
+    } finally {
+      if (seq === gpxPreviewSeq) {
+        gpxLoading = false;
+        syncButtons();
+      }
+    }
+  }
+
+  function scheduleGpxPreview() {
+    if (gpxXmlList.length === 0 && !gpxXmlText) return;
+    clearTimeout(gpxPreviewTimer);
+    gpxPreviewTimer = setTimeout(() => {
+      runGpxPreview({ fitBounds: false });
+    }, 220);
+  }
+
+  async function readSingleGpxFile(file) {
+    return typeof file.text === "function"
+      ? await file.text()
+      : await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ""));
+          reader.onerror = () => reject(new Error("Could not read GPX file"));
+          reader.readAsText(file);
+        });
+  }
+
+  async function loadGpxFiles(fileList) {
+    const files = Array.from(fileList || []).filter(Boolean);
+    if (files.length === 0) return;
+    try {
+      const texts = [];
+      const names = [];
+      for (const file of files) {
+        const text = await readSingleGpxFile(file);
+        if (text && text.trim()) {
+          texts.push(text);
+          names.push(String(file.name || "track.gpx"));
+        }
+      }
+      if (texts.length === 0) {
+        toast("Selected GPX file(s) are empty.", "warning");
+        return;
+      }
+      gpxXmlList = texts;
+      gpxXmlText = texts[0];
+      gpxFileName = names.length === 1 ? names[0] : `${names[0]} (+${names.length - 1})`;
+      if (gpxTrackInfoEl) {
+        gpxTrackInfoEl.textContent = `Loaded ${gpxFileName}…`;
+        gpxTrackInfoEl.classList.remove("is-muted");
+      }
+      await runGpxPreview({ fitBounds: true });
+    } catch (err) {
+      toast(`Failed to read GPX file(s): ${err?.message || "Unknown error"}`, "error");
+    }
+  }
+
+  async function handleGpxApply() {
+    if (busy || gpxLoading || !apiFetch || targetPaths.length === 0 || (gpxXmlList.length === 0 && !gpxXmlText) || !hasGpxApplicableMatches()) {
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await apiFetch("/api/geo/gpx/apply", {
+        method: "POST",
+        body: {
+          paths: targetPaths,
+          gpx_xml: gpxXmlList[0] || gpxXmlText,
+          gpx_xmls: gpxXmlList.length > 0 ? gpxXmlList : undefined,
+          timezone_offset_min: getGpxTzOffsetMin(),
+          clock_drift_sec: getGpxDriftSec(),
+          max_gap_sec: getGpxMaxGapSec(),
+        },
+      });
+      const updated = Number(res?.updated ?? 0);
+      const preserved = Number(res?.preserved_existing_gps ?? 0);
+      const unmatched = Number(res?.unmatched ?? 0);
+      if (typeof onGpsSaved === "function") {
+        await onGpsSaved(res, targetPaths);
+      }
+      const parts = [];
+      if (updated > 0) parts.push(`${updated} geotagged to .xmp`);
+      if (preserved > 0) parts.push(`🔒 ${preserved} EXIF preserved`);
+      if (unmatched > 0) parts.push(`${unmatched} unmatched`);
+      const summaryText = parts.length ? parts.join(" · ") : "No changes written";
+      toast(`🥾 GPX track applied: ${summaryText}`, updated > 0 ? "success" : "warning");
+      close();
+    } catch (err) {
+      toast(`Failed to apply GPX track: ${err?.message || "Unknown error"}`, "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleSave() {
     if (busy || !apiFetch || targetPaths.length === 0 || !hasValidCoords()) return;
     setBusy(true);
@@ -663,7 +1112,7 @@ export function createGeoAssignModalController({ apiFetch, showToast, onGpsSaved
     const wasMoved = dragMoved;
     dragging = false;
     viewportEl?.classList.remove("is-dragging");
-    if (!wasMoved && viewportEl && e.button === 0) {
+    if (!wasMoved && activeTab === "pin" && viewportEl && e.button === 0) {
       const rect = viewportEl.getBoundingClientRect();
       if (
         e.clientX >= rect.left &&
@@ -702,6 +1151,44 @@ export function createGeoAssignModalController({ apiFetch, showToast, onGpsSaved
     btnCancel?.addEventListener("click", close);
     btnSave?.addEventListener("click", handleSave);
     btnClear?.addEventListener("click", handleClear);
+
+    btnTabPin?.addEventListener("click", () => {
+      if (!busy) setActiveTab("pin");
+    });
+    btnTabGpx?.addEventListener("click", () => {
+      if (!busy) setActiveTab("gpx");
+    });
+
+    btnGpxChoose?.addEventListener("click", () => {
+      if (!busy && !gpxLoading) gpxFileInputEl?.click();
+    });
+    gpxFileInputEl?.addEventListener("change", () => {
+      const files = gpxFileInputEl.files ? Array.from(gpxFileInputEl.files) : [];
+      gpxFileInputEl.value = "";
+      if (files.length > 0) loadGpxFiles(files);
+    });
+    gpxPanelEl?.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      gpxPanelEl.classList.add("is-dragover");
+    });
+    gpxPanelEl?.addEventListener("dragleave", (e) => {
+      if (!gpxPanelEl.contains(e.relatedTarget)) {
+        gpxPanelEl.classList.remove("is-dragover");
+      }
+    });
+    gpxPanelEl?.addEventListener("drop", (e) => {
+      e.preventDefault();
+      gpxPanelEl.classList.remove("is-dragover");
+      if (busy || gpxLoading) return;
+      const files = e.dataTransfer?.files ? Array.from(e.dataTransfer.files) : [];
+      if (files.length > 0) loadGpxFiles(files);
+    });
+
+    gpxTzOffsetEl?.addEventListener("change", scheduleGpxPreview);
+    gpxDriftSecEl?.addEventListener("input", scheduleGpxPreview);
+    gpxDriftSecEl?.addEventListener("change", scheduleGpxPreview);
+    gpxMaxGapEl?.addEventListener("change", scheduleGpxPreview);
+    btnGpxApply?.addEventListener("click", handleGpxApply);
 
     modalEl.addEventListener("click", (e) => {
       if (e.target === modalEl && !busy) {
@@ -813,6 +1300,10 @@ export function createGeoAssignModalController({ apiFetch, showToast, onGpsSaved
     if (searchInputEl) searchInputEl.value = "";
     hideSearchDropdown();
 
+    initDefaultGpxControls();
+    resetGpxState();
+    setActiveTab("pin");
+
     const initLat = initialCoords?.lat ?? initialCoords?.gps_lat;
     const initLon = initialCoords?.lon ?? initialCoords?.gps_lon;
     const hasInit =
@@ -870,6 +1361,8 @@ export function createGeoAssignModalController({ apiFetch, showToast, onGpsSaved
     clearTimeout(searchDebounceTimer);
     clearTimeout(reverseDebounceTimer);
     clearTimeout(manualInputDebounceTimer);
+    clearTimeout(gpxPreviewTimer);
+    gpxPreviewSeq++;
     hideSearchDropdown();
     if (previousFocusEl && previousFocusEl.isConnected) {
       try {

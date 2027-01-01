@@ -10,10 +10,17 @@ from typing import Any, Literal
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from backend.commands import WriteXmpEnrichCommand, WriteXmpMetadataCommand
+from backend.commands import (
+    WriteXmpEnrichCommand,
+    WriteXmpGpsBatchCommand,
+    WriteXmpMetadataCommand,
+    WriteXmpTemplateBatchCommand,
+)
 from backend.geo_tagger import reverse_geocode, search_cities_offline
+from backend.gpx_matcher import match_photos_to_gpx, parse_gpx_xml_list
 from backend.quality_utils import _extract_gps_from_img
 from backend.raw_jpeg_pairing import expand_paths_with_pairs
+from backend.xmp_templates import XmpTemplateStore
 from backend.xmp_writer import (
     _UNSET as _XMP_META_UNSET,
     detect_xmp_conflict,
@@ -25,7 +32,14 @@ from backend.xmp_writer import (
 )
 from utils.helpers import win_long_path
 from utils.image_io import open_image_header_safe
-from web_api.schemas import XmpEnrichRequest, XmpGpsWriteRequest, XmpMetadataWriteRequest
+from web_api.schemas import (
+    GpxGeotagRequest,
+    XmpEnrichRequest,
+    XmpGpsWriteRequest,
+    XmpMetadataWriteRequest,
+    XmpTemplateApplyRequest,
+    XmpTemplateUpsertRequest,
+)
 
 
 class XmpConflictsCheckRequest(BaseModel):
@@ -57,6 +71,25 @@ def _lookup_library_item(
     return None
 
 logger = logging.getLogger(__name__)
+
+
+def _read_embedded_exif_gps(img_path: str) -> tuple[float, float] | None:
+    try:
+        with open_image_header_safe(win_long_path(img_path)) as img:
+            elat, elon, _ = _extract_gps_from_img(img)
+        if (
+            elat is not None
+            and elon is not None
+            and math.isfinite(float(elat))
+            and math.isfinite(float(elon))
+            and -90.0 <= float(elat) <= 90.0
+            and -180.0 <= float(elon) <= 180.0
+            and not (abs(float(elat)) < 1e-6 and abs(float(elon)) < 1e-6)
+        ):
+            return round(float(elat), 6), round(float(elon), 6)
+    except Exception as exc:
+        logger.debug("Embedded EXIF GPS check skipped for %s: %s", img_path, exc)
+    return None
 
 
 def build_xmp_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
@@ -525,24 +558,6 @@ def build_xmp_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
         preserved_files: list[str] = []
         errors: list[str] = []
 
-        def _read_embedded_exif_gps(img_path: str) -> tuple[float, float] | None:
-            try:
-                with open_image_header_safe(win_long_path(img_path)) as img:
-                    elat, elon, _ = _extract_gps_from_img(img)
-                if (
-                    elat is not None
-                    and elon is not None
-                    and math.isfinite(float(elat))
-                    and math.isfinite(float(elon))
-                    and -90.0 <= float(elat) <= 90.0
-                    and -180.0 <= float(elon) <= 180.0
-                    and not (abs(float(elat)) < 1e-6 and abs(float(elon)) < 1e-6)
-                ):
-                    return round(float(elat), 6), round(float(elon), 6)
-            except Exception as exc:
-                logger.debug("Embedded EXIF GPS check skipped for %s: %s", img_path, exc)
-            return None
-
         for p_str in validated_paths:
             try:
                 embedded = _read_embedded_exif_gps(p_str)
@@ -617,6 +632,348 @@ def build_xmp_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
             "label": label,
             "cleared": bool(payload.clear),
             "errors": errors,
+        }
+
+    def _extract_gpx_xml_list(payload: GpxGeotagRequest) -> list[str]:
+        xml_list = [
+            x for x in (payload.gpx_xmls or []) if isinstance(x, str) and x.strip()
+        ]
+        if not xml_list and isinstance(payload.gpx_xml, str) and payload.gpx_xml.strip():
+            xml_list = [payload.gpx_xml]
+        return xml_list
+
+    @router.post("/api/geo/gpx/preview")
+    def post_geo_gpx_preview(payload: GpxGeotagRequest) -> dict[str, Any]:
+        validated_paths: list[str] = []
+        for raw_p in payload.paths:
+            p_str = str(raw_p or "").strip()
+            if not p_str:
+                continue
+            require_allowed_path(p_str, allow_vault=False)
+            validated_paths.append(p_str)
+
+        if not validated_paths:
+            raise HTTPException(status_code=400, detail="No valid paths provided")
+
+        xml_list = _extract_gpx_xml_list(payload)
+        if not xml_list:
+            raise HTTPException(status_code=400, detail="GPX XML payload is empty")
+
+        try:
+            parsed = parse_gpx_xml_list(xml_list)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        matches = match_photos_to_gpx(
+            validated_paths,
+            parsed["trackpoints"],
+            timezone_offset_min=payload.timezone_offset_min,
+            clock_drift_sec=payload.clock_drift_sec,
+            max_gap_sec=payload.max_gap_sec,
+            embedded_gps_reader=_read_embedded_exif_gps,
+        )
+
+        matched_count = sum(1 for m in matches if m.get("status") == "matched")
+        preserved_existing_gps = sum(
+            1 for m in matches if m.get("status") == "preserved_exif"
+        )
+        unmatched_count = sum(1 for m in matches if m.get("status") == "unmatched")
+
+        return {
+            "ok": True,
+            "track_name": parsed["track_name"],
+            "track_count": parsed.get("track_count", len(xml_list)),
+            "trackpoint_count": parsed["trackpoint_count"],
+            "track_start_utc": parsed["track_start_utc"],
+            "track_end_utc": parsed["track_end_utc"],
+            "polyline": parsed["polyline"],
+            "matched_count": matched_count,
+            "unmatched_count": unmatched_count,
+            "preserved_existing_gps": preserved_existing_gps,
+            "matches": matches,
+        }
+
+    @router.post("/api/geo/gpx/apply")
+    def post_geo_gpx_apply(payload: GpxGeotagRequest) -> dict[str, Any]:
+        validated_paths: list[str] = []
+        for raw_p in payload.paths:
+            p_str = str(raw_p or "").strip()
+            if not p_str:
+                continue
+            require_allowed_path(p_str, allow_vault=False)
+            if ctx.is_path_protected(p_str):
+                raise HTTPException(
+                    status_code=403,
+                    detail="Cannot edit XMP GPS inside a protected reference folder",
+                )
+            validated_paths.append(p_str)
+
+        if not validated_paths:
+            raise HTTPException(status_code=400, detail="No valid paths provided")
+
+        xml_list = _extract_gpx_xml_list(payload)
+        if not xml_list:
+            raise HTTPException(status_code=400, detail="GPX XML payload is empty")
+
+        try:
+            parsed = parse_gpx_xml_list(xml_list)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        with ctx.lock:
+            default_naming = ctx.settings.get("xmp_sidecar_naming", "filename")
+            pair_raw_jpeg = bool(ctx.settings.get("pair_raw_jpeg", True))
+        naming = normalize_xmp_naming(payload.xmp_sidecar_naming or default_naming)
+
+        if pair_raw_jpeg:
+            expanded = expand_paths_with_pairs(validated_paths)
+            safe_expanded: list[str] = []
+            for ep in expanded:
+                try:
+                    require_allowed_path(ep, allow_vault=False)
+                    if not ctx.is_path_protected(ep):
+                        safe_expanded.append(ep)
+                except Exception:
+                    continue
+            if safe_expanded:
+                validated_paths = safe_expanded
+
+        matches = match_photos_to_gpx(
+            validated_paths,
+            parsed["trackpoints"],
+            timezone_offset_min=payload.timezone_offset_min,
+            clock_drift_sec=payload.clock_drift_sec,
+            max_gap_sec=payload.max_gap_sec,
+            embedded_gps_reader=_read_embedded_exif_gps,
+        )
+
+        lib_store = ctx.get_library_store() if hasattr(ctx, "get_library_store") else None
+        updated = 0
+        preserved_existing_gps = 0
+        unmatched = 0
+        preserved_files: list[str] = []
+        errors: list[str] = []
+        matched_cmd_items: list[dict[str, Any]] = []
+        matched_geo_by_path: dict[str, tuple[float, float, str, str]] = {}
+
+        for item in matches:
+            p_str = str(item.get("path") or "")
+            status = item.get("status")
+            lat_val = item.get("lat")
+            lon_val = item.get("lon")
+            if status not in ("matched", "preserved_exif") or lat_val is None or lon_val is None:
+                unmatched += 1
+                continue
+
+            try:
+                lat_f = float(lat_val)
+                lon_f = float(lon_val)
+                geo = reverse_geocode(lat_f, lon_f)
+                city = str(geo.get("city") or "") if isinstance(geo, dict) else ""
+                country = str(geo.get("country") or "") if isinstance(geo, dict) else ""
+
+                if status == "preserved_exif":
+                    # Embedded EXIF GPS is protected and synced directly (not part of undoable batch).
+                    write_xmp_gps(
+                        p_str,
+                        lat_f,
+                        lon_f,
+                        preferred_naming=naming,
+                        clear=False,
+                    )
+                    if lib_store is not None and hasattr(lib_store, "upsert_gps_by_path"):
+                        try:
+                            lib_store.upsert_gps_by_path(
+                                p_str,
+                                lat_f,
+                                lon_f,
+                                location_city=city or None,
+                                location_country=country or None,
+                            )
+                        except Exception as exc:
+                            logger.debug("Library GPS mirror skipped for %s: %s", p_str, exc)
+                    preserved_existing_gps += 1
+                    preserved_files.append(os.path.basename(p_str))
+                else:
+                    norm_p = os.path.normpath(p_str)
+                    matched_geo_by_path[os.path.normcase(norm_p)] = (lat_f, lon_f, city, country)
+                    matched_cmd_items.append(
+                        {
+                            "path": norm_p,
+                            "gps_lat": lat_f,
+                            "gps_lon": lon_f,
+                            "gps_alt": item.get("ele"),
+                            "clear": False,
+                            "city": city,
+                            "country": country,
+                        }
+                    )
+            except Exception as exc:
+                errors.append(f"{os.path.basename(p_str)}: {exc}")
+
+        if matched_cmd_items:
+            def _mirror_gpx_gps_to_library(action: str, touched_paths: list[str]) -> None:
+                if lib_store is None or not hasattr(lib_store, "upsert_gps_by_path"):
+                    return
+                for tp in touched_paths:
+                    try:
+                        if action == "undo":
+                            restored = read_xmp_metadata(tp, preferred_naming=naming)
+                            r_lat = restored.get("gps_lat")
+                            r_lon = restored.get("gps_lon")
+                            if r_lat is not None and r_lon is not None:
+                                r_geo = reverse_geocode(float(r_lat), float(r_lon))
+                                r_city = str(r_geo.get("city") or "") if isinstance(r_geo, dict) else ""
+                                r_country = str(r_geo.get("country") or "") if isinstance(r_geo, dict) else ""
+                                lib_store.upsert_gps_by_path(
+                                    tp,
+                                    float(r_lat),
+                                    float(r_lon),
+                                    location_city=r_city or None,
+                                    location_country=r_country or None,
+                                )
+                            else:
+                                lib_store.upsert_gps_by_path(
+                                    tp,
+                                    None,
+                                    None,
+                                    location_city=None,
+                                    location_country=None,
+                                )
+                        else:
+                            entry = matched_geo_by_path.get(os.path.normcase(os.path.normpath(tp)))
+                            if entry is not None:
+                                e_lat, e_lon, e_city, e_country = entry
+                                lib_store.upsert_gps_by_path(
+                                    tp,
+                                    e_lat,
+                                    e_lon,
+                                    location_city=e_city or None,
+                                    location_country=e_country or None,
+                                )
+                    except Exception as exc:
+                        logger.debug("Library GPX GPS mirror (%s) skipped for %s: %s", action, tp, exc)
+
+            cmd = WriteXmpGpsBatchCommand(
+                items=matched_cmd_items,
+                naming=naming,
+                source_label=parsed.get("track_name") or "GPX Track",
+                on_complete=_mirror_gpx_gps_to_library,
+            )
+            ctx.state.execute_command(cmd)
+            updated = int(cmd.files_written)
+            errors.extend(cmd.errors)
+
+        return {
+            "ok": True,
+            "updated": updated,
+            "preserved_existing_gps": preserved_existing_gps,
+            "unmatched": unmatched,
+            "preserved_files": preserved_files,
+            "can_undo": bool(ctx.state.can_undo) if hasattr(ctx.state, "can_undo") else False,
+            "errors": errors,
+        }
+
+    def _get_template_store() -> XmpTemplateStore:
+        get_app_dir = deps.get("get_app_dir")
+        if callable(get_app_dir):
+            base_dir = str(get_app_dir())
+        else:
+            from config import APP_DIR as _CFG_APP_DIR
+            base_dir = str(_CFG_APP_DIR)
+        return XmpTemplateStore(os.path.join(base_dir, "xmp_templates.json"))
+
+    @router.get("/api/xmp/templates")
+    def get_xmp_templates() -> dict[str, Any]:
+        store = _get_template_store()
+        templates = store.list_templates()
+        return {"ok": True, "templates": templates, "count": len(templates)}
+
+    @router.post("/api/xmp/templates")
+    def post_xmp_template(payload: XmpTemplateUpsertRequest) -> dict[str, Any]:
+        store = _get_template_store()
+        try:
+            saved = store.upsert_template(payload.model_dump())
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"ok": True, "template": saved, "templates": store.list_templates()}
+
+    @router.delete("/api/xmp/templates/{template_id}")
+    def delete_xmp_template(template_id: str) -> dict[str, Any]:
+        store = _get_template_store()
+        deleted = store.delete_template(template_id)
+        if not deleted:
+            raise HTTPException(status_code=404, detail="XMP template not found")
+        return {"ok": True, "deleted_id": template_id, "templates": store.list_templates()}
+
+    @router.post("/api/xmp/templates/apply")
+    def post_xmp_template_apply(payload: XmpTemplateApplyRequest) -> dict[str, Any]:
+        validated_paths: list[str] = []
+        for raw_p in payload.paths:
+            p_str = str(raw_p or "").strip()
+            if not p_str:
+                continue
+            require_allowed_path(p_str, allow_vault=False)
+            if ctx.is_path_protected(p_str):
+                raise HTTPException(
+                    status_code=403,
+                    detail="Cannot apply XMP template inside a protected reference folder",
+                )
+            validated_paths.append(p_str)
+
+        if not validated_paths:
+            raise HTTPException(status_code=400, detail="No valid paths provided")
+
+        store = _get_template_store()
+        tpl: dict[str, Any]
+        if payload.template_id:
+            found = store.get_template(payload.template_id)
+            if found is None:
+                raise HTTPException(status_code=404, detail="XMP template not found")
+            tpl = found
+        else:
+            tpl = {
+                "creator": payload.creator or "",
+                "rights": payload.rights or "",
+                "usage_terms": payload.usage_terms or "",
+                "location": payload.location or "",
+                "tags": payload.tags or [],
+                "overwrite_existing": bool(payload.overwrite_existing),
+            }
+
+        with ctx.lock:
+            default_naming = ctx.settings.get("xmp_sidecar_naming", "filename")
+            pair_raw_jpeg = bool(ctx.settings.get("pair_raw_jpeg", True))
+        naming = normalize_xmp_naming(payload.xmp_sidecar_naming or default_naming)
+
+        if pair_raw_jpeg:
+            expanded = expand_paths_with_pairs(validated_paths)
+            safe_expanded: list[str] = []
+            for ep in expanded:
+                try:
+                    require_allowed_path(ep, allow_vault=False)
+                    if not ctx.is_path_protected(ep):
+                        safe_expanded.append(ep)
+                except Exception:
+                    continue
+            if safe_expanded:
+                validated_paths = safe_expanded
+
+        cmd = WriteXmpTemplateBatchCommand(
+            paths=validated_paths,
+            template=tpl,
+            naming=naming,
+            overwrite_existing=payload.overwrite_existing,
+        )
+        ctx.state.execute_command(cmd)
+        return {
+            "ok": True,
+            "updated": int(cmd.files_written),
+            "sidecars": list(cmd.applied_sidecars),
+            "errors": list(cmd.errors),
+            "can_undo": bool(ctx.state.can_undo) if hasattr(ctx.state, "can_undo") else False,
+            "undo_label": str(getattr(ctx.state, "undo_label", "") or cmd.undo_label),
+            "template_name": str(tpl.get("name") or "Custom Template"),
         }
 
     return router

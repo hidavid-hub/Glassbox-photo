@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>GlassBox Photo v9.15.7</title>
+  <title>GlassBox Photo v9.19.2</title>
   <link rel="icon" type="image/png" href="/static/glassbox_icon.png" />
   <link rel="stylesheet" href="/static/styles_tokens.css" />
   <link rel="stylesheet" href="/static/styles.css" />
@@ -24,7 +24,7 @@
             <img src="/static/glassbox_icon.png" alt="" width="24" height="24" />
           </span>
           <span class="brand-name" id="app-name">GlassBox Photo</span>
-          <span class="version-badge" id="app-version">v9.15.7</span>
+          <span class="version-badge" id="app-version">v9.19.2</span>
         </div>
         <div id="workspace-switcher" class="workspace-switcher" role="tablist" aria-label="Workspace Mode">
           <button type="button" id="btn-ws-session" class="ws-tab active" role="tab" aria-selected="true" data-help-title="Session Mode" data-help-body="Quickly scan one or more folders to find duplicates, sort photo bursts, or pick your best shots — without adding them to your main Library.">Session</button>
@@ -356,7 +356,7 @@
               <div class="settings-section">
                 <div class="settings-about-brand">
                   <span class="settings-section-title">GlassBox Photo</span>
-                  <span class="version-badge" id="settings-about-version">v9.15.7</span>
+                  <span class="version-badge" id="settings-about-version">v9.19.2</span>
                 </div>
                 <div class="settings-hint">Local AI-powered duplicate photo, video &amp; audio finder with Recovery Vault and Lightroom / darktable sync.</div>
                 <div class="settings-btn-row update-check-actions">
@@ -978,6 +978,8 @@
               <button class="btn btn-ghost btn-xs" id="btn-eye-jump" type="button" disabled title="Jump to 1:1 Eye Focus (E) — click again to cycle faces">Eye 1:1</button>
               <button class="btn btn-ghost btn-xs" id="btn-face-overlay" type="button" aria-pressed="false" disabled title="Toggle Face &amp; Eye bounding box overlay">Faces</button>
               <button class="btn btn-ghost btn-xs" id="btn-compare-af-points" type="button" aria-pressed="false" title="Toggle Camera AF-Point Overlay (A)">AF</button>
+              <button class="btn btn-ghost btn-xs" id="btn-compare-blinkies" type="button" aria-pressed="false" title="Toggle Highlight/Shadow Clipping Blinkies (Shift+H)">Blinkies</button>
+              <button class="btn btn-ghost btn-xs" id="btn-compare-grid" type="button" aria-pressed="false" title="Cycle Composition Guide: 3×3 / Golden Ratio / Crosshair (G)">Grid</button>
               <button class="btn btn-ghost btn-xs" id="btn-toggle-peaking" type="button" aria-pressed="false" title="Highlight sharp in-focus edges (Focus Peaking)">Peaking</button>
               <button class="btn btn-ghost btn-xs" id="btn-toggle-histogram" type="button" aria-pressed="false" title="Toggle RGB Histogram &amp; Exposure Check">Histogram</button>
               <button class="btn btn-ghost btn-xs btn-raw-hold" id="btn-compare-raw-hold" type="button" aria-pressed="false" title="Hold \ (or press &amp; hold) to compare Original / RAW vs. Edited preview">&#92; Raw</button>
@@ -1015,7 +1017,7 @@
       </aside>
     </div>
 
-    <!-- Persistent Library Workspace (v9.15.7) -->
+    <!-- Persistent Library Workspace (v9.19.2) -->
     <section id="library-workspace" class="library-workspace hidden" aria-label="Persistent Library Workspace">
       <div class="library-topbar">
         <div class="library-topbar-search">
@@ -1142,6 +1144,7 @@
             <span class="lib-fab-sep" aria-hidden="true"></span>
             <button type="button" class="btn btn-xs lib-fab-btn lib-fab-winner" id="btn-lib-fab-winner" title="Mark all selected photos as ★ Winner">&#9733; Winner</button>
             <button type="button" class="btn btn-xs lib-fab-btn lib-fab-reject" id="btn-lib-fab-reject" title="Mark all selected photos as Rejected">&#10005; Reject</button>
+            <button type="button" class="btn btn-accent-soft btn-xs lib-fab-btn hidden" id="btn-lib-fab-compare" title="Compare 2 selected photos Side-by-Side or with Wipe Slider (W)">Compare A/B</button>
             <span class="lib-fab-sep" aria-hidden="true"></span>
             <div class="lib-fab-stars" id="lib-fab-stars" role="group" aria-label="Batch Star Rating">
               <button type="button" class="lib-fab-star-btn" data-fab-rating="1" title="Set 1★ rating on selected">1&#9733;</button>
@@ -1169,6 +1172,7 @@
   <!-- Custom Right-Click Context Menu -->
   <div class="context-menu hidden" id="context-menu" role="menu">
     <button class="ctx-item" data-ctx="open-file" role="menuitem">Open File</button>
+    <button type="button" class="ctx-item hidden" id="ctx-compare-ab" data-ctx="compare-ab" role="menuitem">Compare A/B (Side-by-Side / Wipe)</button>
     <button class="ctx-item" data-ctx="open-folder" role="menuitem">Open Containing Folder</button>
     <button class="ctx-item" data-ctx="copy-path" role="menuitem">Copy Path</button>
     <button class="ctx-item" data-ctx="rename-file" role="menuitem">Rename File&hellip;</button>
@@ -1202,11 +1206,13 @@
         <button class="btn btn-ghost btn-xs" id="btn-review-eye-jump" type="button" disabled title="Jump to 1:1 Eye Focus (E) — click again to cycle faces">Eye 1:1</button>
         <button class="btn btn-ghost btn-xs" id="btn-review-face-overlay" type="button" aria-pressed="false" disabled title="Toggle Face &amp; Eye overlay">Faces</button>
         <button class="btn btn-ghost btn-xs" id="btn-review-af-points" type="button" aria-pressed="false" title="Toggle Camera AF-Point Overlay (A)">AF</button>
+        <button class="btn btn-ghost btn-xs" id="btn-review-blinkies" type="button" aria-pressed="false" title="Toggle Highlight/Shadow Clipping Blinkies (Shift+H)">Blinkies</button>
+        <button class="btn btn-ghost btn-xs" id="btn-review-grid" type="button" aria-pressed="false" title="Cycle Composition Guide: 3×3 / Golden Ratio / Crosshair (G)">Grid</button>
       </div>
     </div>
   </div>
 
-  <!-- Fullscreen Knockout Survey View Overlay (v9.15.7) -->
+  <!-- Fullscreen Knockout Survey View Overlay (v9.19.2) -->
   <div class="survey-overlay hidden" id="survey-overlay" role="dialog" aria-modal="true" aria-label="Knockout Survey View"></div>
 
   <!-- In-App Confirmation Modal (PyWebView-safe replacement for window.confirm) -->
@@ -1317,29 +1323,34 @@
       </div>
       <div class="shortcuts-grid">
         <div class="shortcuts-group">
-          <div class="shortcuts-group-title">Navigation &amp; Selection</div>
+          <div class="shortcuts-group-title">Navigation, Library &amp; Selection</div>
           <div class="shortcut-row"><span>Move focus</span><span class="shortcut-keys"><kbd>&uarr;</kbd> <kbd>&darr;</kbd></span></div>
-          <div class="shortcut-row"><span>Toggle selection</span><span class="shortcut-keys"><kbd>Space</kbd></span></div>
+          <div class="shortcut-row"><span>Toggle selection / Range</span><span class="shortcut-keys"><kbd>Space</kbd> / <kbd>Shift</kbd>+<kbd>Click</kbd></span></div>
+          <div class="shortcut-row"><span>Toggle Library Inspector</span><span class="shortcut-keys"><kbd>I</kbd></span></div>
+          <div class="shortcut-row"><span>Filter Unreviewed Only (Library)</span><span class="shortcut-keys"><kbd>U</kbd></span></div>
+          <div class="shortcut-row"><span>Before / After Original RAW</span><span class="shortcut-keys">Hold <kbd>\</kbd></span></div>
           <div class="shortcut-row"><span>Run default cleanup</span><span class="shortcut-keys"><kbd>Delete</kbd></span></div>
           <div class="shortcut-row"><span>Open file externally</span><span class="shortcut-keys"><kbd>Dbl-Click</kbd> thumb</span></div>
         </div>
         <div class="shortcuts-group">
-          <div class="shortcuts-group-title">A / B Compare</div>
-          <div class="shortcut-row"><span>Compare as Image B</span><span class="shortcut-keys"><kbd>Click</kbd> row</span></div>
-          <div class="shortcut-row"><span>Pin as Image A (Left)</span><span class="shortcut-keys"><kbd>Shift</kbd>+<kbd>Click</kbd></span></div>
+          <div class="shortcuts-group-title">A / B Compare &amp; Overlays</div>
+          <div class="shortcut-row"><span>Compare as Image B / Pin A</span><span class="shortcut-keys"><kbd>Click</kbd> / <kbd>Shift</kbd>+<kbd>Click</kbd></span></div>
           <div class="shortcut-row"><span>Zoom &amp; pan inspector</span><span class="shortcut-keys"><kbd>Wheel</kbd> / <kbd>Drag</kbd></span></div>
-          <div class="shortcut-row"><span>Toggle 1:1 pixel loupe</span><span class="shortcut-keys"><kbd>Z</kbd></span></div>
-          <div class="shortcut-row"><span>Jump to 1:1 Eye Focus</span><span class="shortcut-keys"><kbd>E</kbd></span></div>
+          <div class="shortcut-row"><span>1:1 Loupe / 1:1 Eye Focus</span><span class="shortcut-keys"><kbd>Z</kbd> / <kbd>E</kbd></span></div>
+          <div class="shortcut-row"><span>Camera AF-Point / 1:1 AF Zoom</span><span class="shortcut-keys"><kbd>A</kbd> / <kbd>Shift</kbd>+<kbd>A</kbd></span></div>
+          <div class="shortcut-row"><span>Clipping Blinkies (Hi / Lo)</span><span class="shortcut-keys"><kbd>Shift</kbd>+<kbd>H</kbd></span></div>
+          <div class="shortcut-row"><span>Composition Guides (3&times;3 / &phi; / +)</span><span class="shortcut-keys"><kbd>G</kbd></span></div>
+          <div class="shortcut-row"><span>Focus Peaking / Cycle Color</span><span class="shortcut-keys"><kbd>Shift</kbd>+<kbd>P</kbd> / <kbd>Shift</kbd>+<kbd>Click</kbd></span></div>
         </div>
         <div class="shortcuts-group">
           <div class="shortcuts-group-title">Review &amp; Fast-Cull Loupe</div>
           <div class="shortcut-row"><span>Previous / next photo or set</span><span class="shortcut-keys"><kbd>&larr;</kbd> <kbd>&rarr;</kbd></span></div>
           <div class="shortcut-row"><span>Keep A / Keep B (Compare)</span><span class="shortcut-keys"><kbd>1</kbd> / <kbd>2</kbd></span></div>
-          <div class="shortcut-row"><span>Reject A / B / Undo (Compare)</span><span class="shortcut-keys"><kbd>A</kbd> / <kbd>X</kbd> / <kbd>U</kbd></span></div>
           <div class="shortcut-row"><span>Loupe: Pick &#9733; / Reject / Unflag</span><span class="shortcut-keys"><kbd>P</kbd> / <kbd>X</kbd> / <kbd>U</kbd></span></div>
           <div class="shortcut-row"><span>Loupe: 1&ndash;5&#9733; &amp; Color Labels</span><span class="shortcut-keys"><kbd>1</kbd>&ndash;<kbd>5</kbd> / <kbd>6</kbd>&ndash;<kbd>9</kbd></span></div>
-          <div class="shortcut-row"><span>Loupe: Toggle Auto-Advance</span><span class="shortcut-keys"><kbd>A</kbd></span></div>
-          <div class="shortcut-row"><span>Cleanup marked (Trash / Vault)</span><span class="shortcut-keys"><kbd>D</kbd></span></div>
+          <div class="shortcut-row"><span>Edit XMP / Templates / Mark</span><span class="shortcut-keys"><kbd>T</kbd> / <kbd>M</kbd></span></div>
+          <div class="shortcut-row"><span>Histogram &amp; EXIF / Blinkies</span><span class="shortcut-keys"><kbd>H</kbd> / <kbd>Shift</kbd>+<kbd>H</kbd></span></div>
+          <div class="shortcut-row"><span>AF Overlay / Guides / Cleanup</span><span class="shortcut-keys"><kbd>A</kbd> / <kbd>G</kbd> / <kbd>D</kbd></span></div>
           <div class="shortcut-row"><span>Toggle Wipe / Eye 1:1 / Exit</span><span class="shortcut-keys"><kbd>W</kbd> / <kbd>E</kbd> / <kbd>Esc</kbd></span></div>
         </div>
         <div class="shortcuts-group">
@@ -1354,7 +1365,7 @@
         <div class="shortcuts-group">
           <div class="shortcuts-group-title">Global</div>
           <div class="shortcut-row"><span>Command Palette</span><span class="shortcut-keys"><kbd>Ctrl</kbd>+<kbd>K</kbd></span></div>
-          <div class="shortcut-row"><span>Undo / Redo</span><span class="shortcut-keys"><kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Y</kbd></span></div>
+          <div class="shortcut-row"><span>Undo / Redo (incl. XMP &amp; GPX)</span><span class="shortcut-keys"><kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Y</kbd></span></div>
           <div class="shortcut-row"><span>Keyboard Shortcuts</span><span class="shortcut-keys"><kbd>?</kbd></span></div>
           <div class="shortcut-row"><span>Close modal / menu</span><span class="shortcut-keys"><kbd>Esc</kbd></span></div>
         </div>
@@ -1422,7 +1433,7 @@
       <div class="modal-header-row">
         <div class="about-title-group">
           <h3 class="modal-title" id="about-modal-title">GlassBox Photo</h3>
-          <span class="version-badge" id="about-version-badge">v9.15.7</span>
+          <span class="version-badge" id="about-version-badge">v9.19.2</span>
         </div>
         <button type="button" class="icon-btn icon-btn-sm" id="btn-about-close-x" title="Close (Esc)" aria-label="Close">&times;</button>
       </div>
@@ -1725,7 +1736,7 @@
     </div>
   </div>
 
-  <!-- Document Deduplication (OCR) Modal (v9.15.7) -->
+  <!-- Document Deduplication (OCR) Modal (v9.19.2) -->
   <div class="modal-backdrop hidden" id="ocr-doc-modal" role="dialog" aria-modal="true" aria-labelledby="ocr-doc-modal-title">
     <div class="modal-card modal-card-wide">
       <div class="modal-header-row">
@@ -1744,7 +1755,7 @@
     </div>
   </div>
 
-  <!-- Library Video Player & Frame Grab Modal (v9.15.7) -->
+  <!-- Library Video Player & Frame Grab Modal (v9.19.2) -->
   <div class="modal-backdrop hidden" id="lib-video-modal" role="dialog" aria-modal="true" aria-labelledby="lib-video-modal-title">
     <div class="modal-card modal-card-wide">
       <div class="modal-header-row">
@@ -1845,6 +1856,29 @@
       <div class="xmp-catalog-hint hidden" id="xmp-editor-catalog-hint">This photo is in your connected Lightroom / darktable catalog &mdash; use Read Metadata from File in your catalog to sync.</div>
 
       <div class="xmp-editor-form">
+        <div class="xmp-field" id="xmp-template-bar">
+          <label class="field-label" for="xmp-template-select">Metadata / Copyright Template (IPTC)</label>
+          <div class="xmp-tags-input-row">
+            <select class="input-select input-compact" id="xmp-template-select">
+              <option value="">Select a saved template&hellip;</option>
+            </select>
+            <button type="button" class="btn btn-secondary btn-xs" id="btn-xmp-template-apply" disabled>Apply</button>
+            <button type="button" class="btn btn-ghost btn-xs" id="btn-xmp-template-toggle" title="Create or edit reusable Copyright / IPTC templates">+ Preset</button>
+          </div>
+          <div class="xmp-template-editor-box hidden" id="xmp-template-editor-box" style="margin-top:8px;padding:10px;border:1px solid var(--border);border-radius:8px;background:var(--bg-elevated);display:flex;flex-direction:column;gap:6px;">
+            <input type="text" class="input-text input-compact" id="xmp-tpl-name" placeholder="Preset name (e.g. 2027 Copyright)..." maxlength="120" autocomplete="off" />
+            <input type="text" class="input-text input-compact" id="xmp-tpl-creator" placeholder="Creator / Photographer (dc:creator)..." maxlength="200" autocomplete="off" />
+            <input type="text" class="input-text input-compact" id="xmp-tpl-rights" placeholder="Copyright notice (e.g. © 2027 Name. All rights reserved.)" maxlength="300" autocomplete="off" />
+            <input type="text" class="input-text input-compact" id="xmp-tpl-usage" placeholder="Usage terms (xmpRights:UsageTerms, optional)..." maxlength="400" autocomplete="off" />
+            <input type="text" class="input-text input-compact" id="xmp-tpl-location" placeholder="Default location (optional)..." maxlength="200" autocomplete="off" />
+            <input type="text" class="input-text input-compact" id="xmp-tpl-tags" placeholder="Base tags (comma-separated, optional)..." maxlength="300" autocomplete="off" />
+            <div class="xmp-tags-input-row" style="justify-content:flex-end;">
+              <button type="button" class="btn btn-ghost btn-xs hidden" id="btn-xmp-template-delete">Delete</button>
+              <button type="button" class="btn btn-primary btn-xs" id="btn-xmp-template-save">Save Preset</button>
+            </div>
+          </div>
+        </div>
+
         <div class="xmp-field">
           <span class="field-label">Star Rating</span>
           <div class="xmp-stars-row" id="xmp-rating-stars" role="group" aria-label="Star Rating">
@@ -2255,6 +2289,13 @@
           </div>
         </div>
 
+        <div class="ingest-field">
+          <label class="field-label" for="select-ingest-xmp-template">Apply XMP / Copyright Template on Import (Optional)</label>
+          <select class="input-select" id="select-ingest-xmp-template">
+            <option value="">None (no metadata template)</option>
+          </select>
+        </div>
+
         <div class="ingest-options-row">
           <label class="settings-toggle-row" for="chk-ingest-skip-dups">
             <input type="checkbox" id="chk-ingest-skip-dups" class="file-checkbox" checked />
@@ -2295,7 +2336,7 @@
     </div>
   </div>
 
-  <!-- XMP Sidecar Conflict Diff Modal (v9.15.7) -->
+  <!-- XMP Sidecar Conflict Diff Modal (v9.19.2) -->
   <div class="modal-backdrop hidden" id="xmp-conflict-modal" role="dialog" aria-modal="true" aria-labelledby="xmp-conflict-modal-title">
     <div class="modal-card modal-card-wide xmp-conflict-modal-card">
       <div class="modal-header-row">
@@ -2314,13 +2355,17 @@
     </div>
   </div>
 
-  <!-- Assign GPS Location on Map Modal (v9.15.7) -->
+  <!-- Assign GPS Location on Map Modal (v9.19.2: Pin + GPX Track Log) -->
   <div id="geo-assign-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="geo-assign-modal-title">
     <div class="modal-card modal-card-wide modal-card-geo-assign">
       <div class="modal-header-row">
         <div class="geo-assign-title-wrap">
           <h3 class="modal-title" id="geo-assign-modal-title">Assign GPS Location to XMP</h3>
           <span class="selection-pill" id="geo-assign-count-pill">0 photos</span>
+        </div>
+        <div class="geo-mode-tabs" role="tablist" aria-label="Geotagging Mode">
+          <button type="button" class="geo-mode-tab active" id="btn-geo-tab-pin" role="tab" aria-selected="true" aria-controls="geo-assign-map-viewport">📍 Pin on Map</button>
+          <button type="button" class="geo-mode-tab" id="btn-geo-tab-gpx" role="tab" aria-selected="false" aria-controls="geo-assign-gpx-panel">🥾 GPX Track Log</button>
         </div>
         <button type="button" class="icon-btn icon-btn-sm" id="btn-geo-assign-close" title="Close (Esc)" aria-label="Close">&times;</button>
       </div>
@@ -2333,7 +2378,69 @@
           <button type="button" class="btn btn-secondary btn-xs" id="btn-geo-assign-zoom-out" title="Zoom Out" aria-label="Zoom Out">&minus;</button>
           <span class="lib-map-zoom-label" id="geo-assign-zoom-label">Z1.8</span>
           <button type="button" class="btn btn-secondary btn-xs" id="btn-geo-assign-zoom-in" title="Zoom In" aria-label="Zoom In">+</button>
-          <button type="button" class="btn btn-ghost btn-xs" id="btn-geo-assign-reset" title="Reset World View">Reset</button>
+          <button type="button" class="btn btn-ghost btn-xs" id="btn-geo-assign-reset" title="Reset View">Reset</button>
+        </div>
+      </div>
+      <div class="geo-assign-gpx-panel hidden" id="geo-assign-gpx-panel" role="tabpanel" aria-labelledby="btn-geo-tab-gpx">
+        <div class="geo-gpx-top-row">
+          <input type="file" id="geo-gpx-file-input" class="hidden" accept=".gpx,application/gpx+xml,text/xml" multiple />
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-geo-gpx-choose">Load .gpx Track(s)…</button>
+          <span class="geo-gpx-track-info is-muted" id="geo-gpx-track-info" aria-live="polite">Drop .gpx file(s) here or click Load .gpx Track(s)…</span>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-geo-gpx-apply" disabled>Apply GPX to XMP</button>
+        </div>
+        <div class="geo-gpx-controls-row">
+          <label class="geo-gpx-field">
+            <span class="field-label">Camera TZ</span>
+            <select class="select-input geo-gpx-select" id="geo-gpx-tz-offset" aria-label="Camera Timezone Offset">
+              <option value="-720">UTC-12:00</option>
+              <option value="-660">UTC-11:00</option>
+              <option value="-600">UTC-10:00 (HST)</option>
+              <option value="-540">UTC-09:00 (AKST)</option>
+              <option value="-480">UTC-08:00 (PST)</option>
+              <option value="-420">UTC-07:00 (MST/PDT)</option>
+              <option value="-360">UTC-06:00 (CST/MDT)</option>
+              <option value="-300">UTC-05:00 (EST/CDT)</option>
+              <option value="-240">UTC-04:00 (AST/EDT)</option>
+              <option value="-210">UTC-03:30 (NST)</option>
+              <option value="-180">UTC-03:00 (BRT)</option>
+              <option value="-120">UTC-02:00</option>
+              <option value="-60">UTC-01:00</option>
+              <option value="0">UTC&plusmn;00:00 (UTC)</option>
+              <option value="60">UTC+01:00 (CET)</option>
+              <option value="120">UTC+02:00 (CEST)</option>
+              <option value="180">UTC+03:00 (EEST)</option>
+              <option value="210">UTC+03:30 (IRST)</option>
+              <option value="240">UTC+04:00 (GST)</option>
+              <option value="270">UTC+04:30</option>
+              <option value="300">UTC+05:00 (PKT)</option>
+              <option value="330">UTC+05:30 (IST)</option>
+              <option value="345">UTC+05:45 (NPT)</option>
+              <option value="360">UTC+06:00</option>
+              <option value="420">UTC+07:00 (ICT)</option>
+              <option value="480">UTC+08:00 (CST/SGT)</option>
+              <option value="540">UTC+09:00 (JST/KST)</option>
+              <option value="570">UTC+09:30 (ACST)</option>
+              <option value="600">UTC+10:00 (AEST)</option>
+              <option value="660">UTC+11:00</option>
+              <option value="720">UTC+12:00 (NZST)</option>
+              <option value="780">UTC+13:00 (NZDT)</option>
+              <option value="840">UTC+14:00</option>
+            </select>
+          </label>
+          <label class="geo-gpx-field">
+            <span class="field-label">Clock Drift (s)</span>
+            <input type="number" step="1" class="text-input geo-gpx-drift-input" id="geo-gpx-drift-sec" value="0" aria-label="Camera Clock Drift in Seconds" />
+          </label>
+          <label class="geo-gpx-field">
+            <span class="field-label">Max Gap</span>
+            <select class="select-input geo-gpx-select" id="geo-gpx-max-gap" aria-label="Maximum Trackpoint Gap">
+              <option value="300">5 min</option>
+              <option value="1800" selected>30 min</option>
+              <option value="7200">2 hours</option>
+              <option value="21600">6 hours</option>
+            </select>
+          </label>
+          <div class="geo-gpx-summary" id="geo-gpx-summary" aria-live="polite"></div>
         </div>
       </div>
       <div class="geo-assign-map-viewport" id="geo-assign-map-viewport"></div>

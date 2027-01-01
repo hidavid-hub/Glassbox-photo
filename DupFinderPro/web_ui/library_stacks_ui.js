@@ -54,6 +54,10 @@ export function applyLibraryStacksMethods(LibraryViewClass, { escHtml, getBasena
               count: ordered.length,
               avgSim: Number(entry.avg_sim || 0),
               selectedInStack,
+              bracketProtected: Boolean(entry.bracket_protected),
+              bracketKind: entry.bracket_kind || null,
+              bracketLabel: entry.bracket_label || null,
+              bracketReason: entry.bracket_reason || null,
             })
           );
         } else {
@@ -67,15 +71,24 @@ export function applyLibraryStacksMethods(LibraryViewClass, { escHtml, getBasena
               });
             })
             .join("");
+          const isBracketProtected = Boolean(entry.bracket_protected);
+          const bracketBadgeHtml = isBracketProtected
+            ? `<span class="lib-pill-bracket is-${escHtml(entry.bracket_kind || "hdr")}" title="${escHtml(entry.bracket_reason || "Protected multi-frame set — skipped by Auto-Cull")}">&#128274; ${escHtml(entry.bracket_label || "HDR")}</span>`
+            : "";
+          const pickBestBtnHtml = isBracketProtected
+            ? `<button type="button" class="btn btn-secondary btn-xs" data-stack-pick-best="${escHtml(stackId)}" title="${escHtml(entry.bracket_reason || "Protected HDR / Focus-Stack / Pano set — frames are needed together for merging")}">&#128274; Protected Set</button>
+                  <button type="button" class="btn btn-accent-soft btn-xs" data-stack-send-catalog="${escHtml(stackId)}" title="Export this ${escHtml(entry.bracket_label || "HDR")} set as a named group &amp; tag to darktable / Lightroom">&#8599; Send Set to DT/LR</button>`
+            : `<button type="button" class="btn btn-accent-soft btn-xs" data-stack-pick-best="${escHtml(stackId)}" title="Mark the cover photo as ★ Winner and all other photos in this stack as Rejected">&#9733; Pick Best (Reject Rest)</button>`;
           chunks.push(`
             <section class="lib-stack-group" data-stack-group="${escHtml(stackId)}">
               <header class="lib-stack-group-head">
                 <div class="lib-stack-group-info">
                   <span class="lib-stack-group-badge">&#128218; Stack #${stackOrdinal}</span>
+                  ${bracketBadgeHtml}
                   <span class="lib-stack-group-meta">${ordered.length} similar photos &middot; avg ${avgPct}%${selectedInStack > 0 ? ` &middot; ${selectedInStack} selected` : ""}</span>
                 </div>
                 <div class="lib-stack-group-actions">
-                  <button type="button" class="btn btn-accent-soft btn-xs" data-stack-pick-best="${escHtml(stackId)}" title="Mark the cover photo as ★ Winner and all other photos in this stack as Rejected">&#9733; Pick Best (Reject Rest)</button>
+                  ${pickBestBtnHtml}
                   <button type="button" class="btn btn-secondary btn-xs" data-stack-survey="${escHtml(stackId)}" title="Open all photos in this stack in Knockout Survey">Survey</button>
                   <button type="button" class="btn btn-secondary btn-xs" data-stack-compare="${escHtml(stackId)}" title="Compare this stack side-by-side in A/B Compare with knockout &amp; auto-next">A/B Compare</button>
                   <button type="button" class="btn btn-secondary btn-xs" data-stack-select-all="${escHtml(stackId)}" title="Select all photos in this stack for batch actions (Stars, Labels, Tags, Album, Trash)">${allSelected ? "Deselect Set" : "Select Set"}</button>
@@ -491,6 +504,14 @@ export function applyLibraryStacksMethods(LibraryViewClass, { escHtml, getBasena
   pickBestInStack(stackId) {
     const entry = this._findStackEntry(stackId);
     if (!entry) return;
+    if (entry.bracket_protected) {
+      const bLabel = String(entry.bracket_label || "HDR / Focus-Stack");
+      this.showToast(
+        `🔒 Protected ${bLabel} set — frames are needed together for merging (auto-reject blocked)`,
+        "warning"
+      );
+      return;
+    }
     const ordered = this._getOrderedStackItems(entry);
     if (ordered.length < 2) return;
     const paths = ordered.map((it) => String(it.path || "")).filter(Boolean);
@@ -509,6 +530,44 @@ export function applyLibraryStacksMethods(LibraryViewClass, { escHtml, getBasena
     );
   }
 
+  async sendBracketStackToCatalog(stackId) {
+    const entry = this._findStackEntry(stackId);
+    if (!entry) return;
+    const ordered = this._getOrderedStackItems(entry);
+    const paths = this._expandPathsWithPairs(
+      ordered.map((it) => String(it?.path || it?.canonical_path || "")).filter(Boolean)
+    );
+    if (paths.length < 2) return;
+    const kind = String(entry.bracket_kind || "hdr").toLowerCase();
+    const label = String(entry.bracket_label || "HDR");
+    const tagMap = {
+      hdr: "GlassBox|HDR",
+      focus_stack: "GlassBox|FocusStack",
+      pano: "GlassBox|Pano",
+    };
+    const groupName = `GlassBox ${label} (${paths.length} frames)`;
+    try {
+      await this.apiFetch("/api/catalog/export-actions", {
+        method: "POST",
+        body: {
+          include_picks: false,
+          include_rejects: false,
+          include_labels: false,
+          include_groups: true,
+          include_tags: true,
+          groups: [{ leader: paths[0], members: paths.slice(1), label: groupName }],
+          tags: [{ tag: tagMap[kind] || "GlassBox|Bracket", paths }],
+        },
+      });
+      this.showToast(
+        `↗ Queued ${label} set (${paths.length} frames) as group for darktable / Lightroom bridge`,
+        "success"
+      );
+    } catch (err) {
+      this.showToast(`Failed to queue ${label} set: ${err?.message || "request failed"}`, "error");
+    }
+  }
+
   autoCullVisibleStacks() {
     const entries = Array.isArray(this.stackData?.entries) ? this.stackData.entries : [];
     const stackEntries = entries.filter((e) => e.kind === "stack");
@@ -516,16 +575,28 @@ export function applyLibraryStacksMethods(LibraryViewClass, { escHtml, getBasena
     const newLosers = [];
     const affected = new Set();
     let stackCount = 0;
+    let skippedProtected = 0;
 
     const planned = [];
     for (const entry of stackEntries) {
+      if (entry.bracket_protected) {
+        skippedProtected++;
+        continue;
+      }
       const ordered = this._getOrderedStackItems(entry);
       const paths = ordered.map((it) => String(it?.path || it?.canonical_path || "")).filter(Boolean);
       if (paths.length < 2) continue;
       planned.push(paths);
     }
     if (planned.length === 0) {
-      this.showToast("No visible multi-photo stacks to auto-cull", "info");
+      if (skippedProtected > 0) {
+        this.showToast(
+          `🔒 Protected ${skippedProtected} HDR / Focus-Stack / Pano set${skippedProtected === 1 ? "" : "s"} — skipped by Auto-Cull`,
+          "info"
+        );
+      } else {
+        this.showToast("No visible multi-photo stacks to auto-cull", "info");
+      }
       return;
     }
 
@@ -575,8 +646,12 @@ export function applyLibraryStacksMethods(LibraryViewClass, { escHtml, getBasena
     this.renderStatusBar();
     this._syncStackBarUi();
     this.loadFacets();
+    const protectedSuffix =
+      skippedProtected > 0
+        ? ` · 🔒 ${skippedProtected} HDR/Focus/Pano set${skippedProtected === 1 ? "" : "s"} protected`
+        : "";
     this.showToast(
-      `Auto-culled ${stackCount} stack${stackCount === 1 ? "" : "s"}: ${newWinners.length} ★ Winner${newWinners.length === 1 ? "" : "s"}, ${newLosers.length} Reject${newLosers.length === 1 ? "" : "s"} (Ctrl+Z to undo)`,
+      `Auto-culled ${stackCount} stack${stackCount === 1 ? "" : "s"}: ${newWinners.length} ★ Winner${newWinners.length === 1 ? "" : "s"}, ${newLosers.length} Reject${newLosers.length === 1 ? "" : "s"}${protectedSuffix} (Ctrl+Z to undo)`,
       "success"
     );
   }

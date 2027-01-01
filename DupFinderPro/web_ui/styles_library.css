@@ -2842,6 +2842,64 @@ body.light-theme .grid-card-pill.lib-pill-pair {
   background: rgba(14, 165, 233, 0.07);
 }
 
+/* ============================================================================
+   v9.17.1: Smart HDR / Focus-Stack / Panorama Set Badges
+   ============================================================================ */
+.lib-pill-bracket,
+.grid-card-pill.lib-pill-bracket {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  padding: 2px 7px;
+  border-radius: 999px;
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.35);
+}
+
+.lib-pill-bracket.is-hdr,
+.grid-card-pill.lib-pill-bracket.is-hdr {
+  background: rgba(217, 119, 6, 0.92);
+  border: 1px solid rgba(253, 224, 71, 0.78);
+  color: #fffbeb;
+}
+
+.lib-pill-bracket.is-focus_stack,
+.grid-card-pill.lib-pill-bracket.is-focus_stack {
+  background: rgba(5, 150, 105, 0.92);
+  border: 1px solid rgba(110, 231, 183, 0.78);
+  color: #ecfdf5;
+}
+
+.lib-pill-bracket.is-pano,
+.grid-card-pill.lib-pill-bracket.is-pano {
+  background: rgba(109, 40, 217, 0.92);
+  border: 1px solid rgba(196, 181, 253, 0.78);
+  color: #f5f3ff;
+}
+
+[data-theme="light"] .lib-pill-bracket.is-hdr,
+[data-theme="light"] .grid-card-pill.lib-pill-bracket.is-hdr {
+  background: rgba(180, 83, 9, 0.94);
+  border-color: rgba(253, 230, 138, 0.85);
+  color: #ffffff;
+}
+
+[data-theme="light"] .lib-pill-bracket.is-focus_stack,
+[data-theme="light"] .grid-card-pill.lib-pill-bracket.is-focus_stack {
+  background: rgba(4, 120, 87, 0.94);
+  border-color: rgba(167, 243, 208, 0.85);
+  color: #ffffff;
+}
+
+[data-theme="light"] .lib-pill-bracket.is-pano,
+[data-theme="light"] .grid-card-pill.lib-pill-bracket.is-pano {
+  background: rgba(91, 33, 182, 0.94);
+  border-color: rgba(221, 214, 254, 0.85);
+  color: #ffffff;
+}
+
 .lib-insp-pair-row td:last-child {
   display: flex;
   align-items: center;

@@ -5227,6 +5227,21 @@ function showContextMenu(x, y, path, options = {}) {
   if (editXmpBtn) {
     editXmpBtn.disabled = isProtected || isOffline || isAudio;
   }
+  const compareAbBtn = el.contextMenu.querySelector("#ctx-compare-ab") || el.contextMenu.querySelector('[data-ctx="compare-ab"]');
+  if (compareAbBtn) {
+    const canCompare =
+      source === "library" &&
+      libraryView.selectedPaths.size >= 2 &&
+      libraryView.selectedPaths.has(path);
+    compareAbBtn.classList.toggle("hidden", !canCompare);
+    if (canCompare) {
+      const n = libraryView.selectedPaths.size;
+      compareAbBtn.textContent =
+        n === 2
+          ? "Compare A/B (Side-by-Side / Wipe)"
+          : `Compare ${n} Selected (Side-by-Side / Wipe)`;
+    }
+  }
   const assignGpsBtn = el.contextMenu.querySelector("#ctx-assign-gps") || el.contextMenu.querySelector('[data-ctx="assign-gps"]');
   if (assignGpsBtn) {
     const gpsTargets =
@@ -8974,6 +8989,11 @@ function wireEvents() {
         openXmpEditorModal([...state.selectedPaths]);
       } else {
         openXmpEditorModal([p]);
+      }
+    }
+    else if (action === "compare-ab") {
+      if (source === "library" && libraryView.selectedPaths.size >= 2) {
+        libraryView.onComparePair?.([...libraryView.selectedPaths]);
       }
     }
     else if (action === "assign-gps") {

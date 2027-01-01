@@ -122,6 +122,18 @@ jobs:
           tests/test_v9155_olympus_panasonic_af_points.py
           tests/test_v9156_pentax_leica_and_multicam_audit.py
           tests/test_v9157_geo_assign_xmp.py
+          tests/test_v9160_gpx_geotagging.py
+          tests/test_v9161_gpx_multiday_and_altitude.py
+          tests/test_v9162_gpx_undo_and_docs.py
+          tests/test_v9170_bracket_detector.py
+          tests/test_v9171_bracket_stack_protection.py
+          tests/test_v9172_bracket_catalog_handoff.py
+          tests/test_v9180_xmp_templates.py
+          tests/test_v9181_xmp_template_ui_and_ingest.py
+          tests/test_v9182_xmp_template_undo_and_audit.py
+          tests/test_v9190_clipping_blinkies.py
+          tests/test_v9191_composition_guides.py
+          tests/test_v9192_overlay_perf_and_contrast.py
           tests/test_v9131_perf_engine.py
           tests/test_v9132_cache_and_ui_perf.py
           tests/test_v9133_catalog_bridge_pro.py

@@ -214,6 +214,7 @@ export class LibraryView {
       fabCount: document.getElementById("lib-fab-count"),
       btnFabWinner: document.getElementById("btn-lib-fab-winner"),
       btnFabReject: document.getElementById("btn-lib-fab-reject"),
+      btnFabCompare: document.getElementById("btn-lib-fab-compare"),
       fabStars: document.getElementById("lib-fab-stars"),
       btnFabAutoTag: document.getElementById("btn-lib-fab-autotag"),
       btnFabCatalog: document.getElementById("btn-lib-fab-catalog"),
@@ -490,6 +491,10 @@ export class LibraryView {
     this.el.btnStackExit?.addEventListener("click", () => this.toggleStackMode(false));
     this.el.btnFabWinner?.addEventListener("click", () => this.batchMarkSelectedSurvey("winner"));
     this.el.btnFabReject?.addEventListener("click", () => this.batchMarkSelectedSurvey("loser"));
+    this.el.btnFabCompare?.addEventListener("click", () => {
+      if (this.selectedPaths.size < 2) return;
+      this.onComparePair?.([...this.selectedPaths]);
+    });
     this.el.fabStars?.addEventListener("click", (e) => {
       const btn = e.target?.closest?.("[data-fab-rating]");
       if (!btn) return;
@@ -1210,19 +1215,21 @@ export class LibraryView {
     const monthly = Array.isArray(this.timeline.monthBuckets) ? this.timeline.monthBuckets : [];
     if (this.timeline.granularity === "month") {
       if (!monthly.length) return [];
+      const activeYear = this.filters.year !== null ? Number(this.filters.year) : null;
       const counts = new Array(12).fill(0);
       const yearsPerMonth = Array.from({ length: 12 }, () => new Set());
       for (const b of monthly) {
         const mo = Number(b.month || 0);
         const cnt = Number(b.count || 0);
         const yr = Number(b.year || 0);
+        if (activeYear !== null && yr !== activeYear) continue;
         if (mo >= 1 && mo <= 12 && cnt > 0) {
           counts[mo - 1] += cnt;
           if (yr > 0) yearsPerMonth[mo - 1].add(yr);
         }
       }
       return counts.map((count, idx) => ({
-        year: null,
+        year: activeYear,
         month: idx + 1,
         count,
         years: [...yearsPerMonth[idx]].sort((a, b) => a - b),
@@ -1649,6 +1656,10 @@ export class LibraryView {
     if (this.el.fabCount) {
       this.el.fabCount.textContent = `${count} selected`;
     }
+    if (this.el.btnFabCompare) {
+      this.el.btnFabCompare.classList.toggle("hidden", count < 2);
+      this.el.btnFabCompare.textContent = count === 2 ? "Compare A/B" : `Compare (${count})`;
+    }
     if (this.el.btnFabCatalog) {
       const connected = Boolean(this.catalogState?.connected);
       this.el.btnFabCatalog.textContent = connected ? (this.catalogState.label || "LR / DT") : "LR / DT";
@@ -1916,11 +1927,17 @@ export class LibraryView {
           let tooltipLbl = "";
           if (gran === "month" && mo >= 1 && mo <= 12) {
             shortLbl = MONTH_NAMES[mo - 1];
-            const yrsArr = Array.isArray(b.years) ? b.years : [];
-            const yrsSuffix = yrsArr.length ? ` (${yrsArr.join(", ")})` : "";
-            tooltipLbl = isEmpty
-              ? `${shortLbl}: 0 photos`
-              : `${shortLbl} — All Years: ${cnt.toLocaleString()} photo${cnt === 1 ? "" : "s"}${yrsSuffix}`;
+            if (yr !== null) {
+              tooltipLbl = isEmpty
+                ? `${shortLbl} ${yr}: 0 photos`
+                : `${shortLbl} ${yr}: ${cnt.toLocaleString()} photo${cnt === 1 ? "" : "s"}`;
+            } else {
+              const yrsArr = Array.isArray(b.years) ? b.years : [];
+              const yrsSuffix = yrsArr.length ? ` (${yrsArr.join(", ")})` : "";
+              tooltipLbl = isEmpty
+                ? `${shortLbl}: 0 photos`
+                : `${shortLbl} — All Years: ${cnt.toLocaleString()} photo${cnt === 1 ? "" : "s"}${yrsSuffix}`;
+            }
           } else {
             shortLbl = String(yr ?? "");
             tooltipLbl = `${shortLbl}: ${cnt.toLocaleString()} photo${cnt === 1 ? "" : "s"} — click to pick month`;
@@ -2038,9 +2055,9 @@ export class LibraryView {
         } else {
           const mo = rawMo !== "" ? Number(rawMo) : null;
           if (mo === null) return;
-          const sameAllYearsMo = this.filters.year === null && this.filters.month === mo;
-          this.filters.year = null;
-          this.filters.month = sameAllYearsMo ? null : mo;
+          // Preserve active year filter when switching Years -> Months (e.g. 2024 + June = Jun 2024);
+          // when no year is selected, clicking a month filters across all years (e.g. Jun (All Years)).
+          this.filters.month = this.filters.month === mo ? null : mo;
         }
         this.filters.offset = 0;
         this.renderTimeline();
@@ -2802,6 +2819,14 @@ export class LibraryView {
             `<span class="grid-card-pill lib-pill lib-pill-pair" title="Paired with ${escHtml(item.paired_filename || "JPEG")} (actions sync both files)">RAW+JPG</span>`
           );
         }
+        const bKind = stackMeta?.bracketKind || item.bracket_info?.kind || null;
+        const bLabel = stackMeta?.bracketLabel || item.bracket_info?.label || null;
+        const bReason = stackMeta?.bracketReason || item.bracket_info?.reason || "";
+        if (bKind && bLabel) {
+          pills.push(
+            `<span class="grid-card-pill lib-pill lib-pill-bracket is-${escHtml(bKind)}" title="${escHtml(bReason || `Protected ${bLabel} set`)}">${escHtml(bLabel)}</span>`
+          );
+        }
         if (typeof item.semantic_score === "number" && Number.isFinite(item.semantic_score) && item.semantic_score > 0) {
           pills.push(`<span class="grid-card-pill is-sim" title="AI visual content match score for your search query">AI ${Math.round(item.semantic_score * 100)}%</span>`);
         }
@@ -3270,6 +3295,12 @@ export class LibraryView {
         if (pickBestBtn && gridEl.contains(pickBestBtn)) {
           e.stopPropagation();
           this.pickBestInStack(String(pickBestBtn.dataset.stackPickBest || ""));
+          return;
+        }
+        const sendCatalogBtn = target.closest("[data-stack-send-catalog]");
+        if (sendCatalogBtn && gridEl.contains(sendCatalogBtn)) {
+          e.stopPropagation();
+          this.sendBracketStackToCatalog(String(sendCatalogBtn.dataset.stackSendCatalog || ""));
           return;
         }
         const stackSurveyBtn = target.closest("[data-stack-survey]");
