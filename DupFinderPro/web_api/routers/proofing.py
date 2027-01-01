@@ -344,6 +344,7 @@ def build_proofing_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
             apply_notes=req.apply_notes,
             dry_run=req.dry_run,
             photo_ids=req.photo_ids,
+            is_path_protected=getattr(ctx, "is_path_protected", None),
         )
         if res is None:
             raise HTTPException(status_code=404, detail="Proofing session not found.")

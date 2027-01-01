@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 from concurrent.futures import Future, ThreadPoolExecutor, as_completed
+from contextlib import contextmanager
 import base64
 import gc
 import io
@@ -816,6 +817,15 @@ class PeopleStore:
             raise
         return conn
 
+    @contextmanager
+    def _connection(self):
+        conn = self._connect()
+        try:
+            with conn:
+                yield conn
+        finally:
+            conn.close()
+
     def _quarantine_corrupt_db(self) -> None:
         if not self.db_path or self.db_path == ":memory:":
             return
@@ -995,7 +1005,7 @@ class PeopleStore:
 
     def get_person_prototypes(self, person_id: str) -> list[np.ndarray]:
         """Returns ordered L2-normalized prototype vectors for `person_id`, falling back to `[centroid]`."""
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             rows = conn.execute(
                 "SELECT vector FROM person_prototypes WHERE person_id = ? ORDER BY proto_index ASC",
                 (person_id,),
@@ -1020,7 +1030,7 @@ class PeopleStore:
         """Atomically replaces all stored prototype rows for `person_id`."""
         now = time.time()
         clean_src = "manual" if str(source).strip().lower() == "manual" else "auto"
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             conn.execute("DELETE FROM person_prototypes WHERE person_id = ?", (person_id,))
             rows_to_insert = []
             for idx, (vec, cnt) in enumerate(prototypes[:MAX_PERSON_PROTOTYPES]):
@@ -1152,7 +1162,7 @@ class PeopleStore:
         person_id: str,
         max_prototypes: int = MAX_PERSON_PROTOTYPES,
     ) -> int:
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             exists = conn.execute(
                 "SELECT 1 FROM persons WHERE person_id = ?",
                 (person_id,),
@@ -1166,7 +1176,7 @@ class PeopleStore:
         named_only: bool = True,
         max_prototypes: int = MAX_PERSON_PROTOTYPES,
     ) -> dict[str, int]:
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             sql = "SELECT person_id FROM persons WHERE is_named = 1" if named_only else "SELECT person_id FROM persons"
             pids = [str(r["person_id"]) for r in conn.execute(sql).fetchall()]
             persons_updated = 0
@@ -1179,7 +1189,7 @@ class PeopleStore:
             return {"persons_updated": persons_updated, "total_prototypes": total_prototypes}
 
     def get_named_centroids(self) -> list[dict[str, Any]]:
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             rows = conn.execute(
                 "SELECT person_id, name, is_priority, centroid FROM persons WHERE is_named = 1"
             ).fetchall()
@@ -1203,7 +1213,7 @@ class PeopleStore:
 
     def get_all_centroids(self) -> list[dict[str, Any]]:
         """Returns all stored persons (both named and unnamed) with their L2 centroids and prototypes."""
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             rows = conn.execute(
                 "SELECT person_id, name, is_named, is_priority, centroid, cover_path, cover_bbox FROM persons"
             ).fetchall()
@@ -1229,7 +1239,7 @@ class PeopleStore:
 
     def get_all_face_embeddings(self) -> list[dict[str, Any]]:
         """Returns all face assignments joined with person metadata in a single SQLite query."""
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             rows = conn.execute(
                 """
                 SELECT
@@ -1278,7 +1288,7 @@ class PeopleStore:
 
     def get_all_person_prototypes(self) -> list[dict[str, Any]]:
         """Returns all persons (named and unnamed) with their L2-normalized prototypes."""
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             rows = conn.execute(
                 """
                 SELECT person_id, name, is_named, is_priority, centroid
@@ -1325,7 +1335,7 @@ class PeopleStore:
         """Persists clustered face assignments and creates/updates person records."""
         now = time.time()
         assigned_count = 0
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             # Remove stale unnamed persons before writing fresh unnamed clusters
             conn.execute("DELETE FROM persons WHERE is_named = 0")
 
@@ -1413,7 +1423,7 @@ class PeopleStore:
         return {"people_count": len(clusters), "assigned_faces": assigned_count}
 
     def list_people(self) -> list[dict[str, Any]]:
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             rows = conn.execute(
                 """
                 SELECT
@@ -1457,7 +1467,7 @@ class PeopleStore:
             return out
 
     def get_person(self, person_id: str) -> Optional[dict[str, Any]]:
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             r = conn.execute(
                 """
                 SELECT
@@ -1500,7 +1510,7 @@ class PeopleStore:
 
     def get_files_for_person(self, person_id: str) -> list[str]:
         """Returns distinct original file paths assigned to `person_id`."""
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             rows = conn.execute(
                 "SELECT DISTINCT orig_path FROM face_assignments WHERE person_id = ? AND orig_path != ''",
                 (str(person_id),),
@@ -1511,7 +1521,7 @@ class PeopleStore:
         cleaned = " ".join(str(new_name or "").strip().split())
         if not cleaned:
             raise ValueError("Person name must not be empty.")
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             cur = conn.execute(
                 "UPDATE persons SET name = ?, is_named = 1, updated_at = ? WHERE person_id = ?",
                 (cleaned[:80], time.time(), person_id),
@@ -1521,7 +1531,7 @@ class PeopleStore:
         return self.get_person(person_id)
 
     def set_priority(self, person_id: str, is_priority: bool) -> Optional[dict[str, Any]]:
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             cur = conn.execute(
                 "UPDATE persons SET is_priority = ?, updated_at = ? WHERE person_id = ?",
                 (1 if is_priority else 0, time.time(), person_id),
@@ -1536,7 +1546,7 @@ class PeopleStore:
     def merge_people(self, source_person_id: str, target_person_id: str) -> Optional[dict[str, Any]]:
         if not source_person_id or not target_person_id or source_person_id == target_person_id:
             raise ValueError("source_person_id and target_person_id must be distinct.")
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             src = conn.execute(
                 "SELECT person_id, is_priority, cover_path, cover_bbox FROM persons WHERE person_id = ?",
                 (source_person_id,),
@@ -1586,7 +1596,7 @@ class PeopleStore:
         now = time.time()
         propagated_count = 0
         affected_paths: list[str] = [file_path]
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             # Always record this face in ignored_faces so future scans & Identify Faces
             # do not automatically re-assign a person the user explicitly removed.
             conn.execute(
@@ -1709,7 +1719,7 @@ class PeopleStore:
         clean_new_name = str(new_person_name or "").strip()[:80]
         now = time.time()
 
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             existing = conn.execute(
                 """
                 SELECT person_id, bbox, embedding, confidence, sharpness
@@ -2065,7 +2075,7 @@ class PeopleStore:
             ),
         )
         now = time.time()
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             named_rows = conn.execute(
                 "SELECT person_id, centroid FROM persons WHERE is_named = 1"
             ).fetchall()
@@ -2242,7 +2252,7 @@ class PeopleStore:
         if not norm_keys:
             return {}
         result: dict[str, list[dict[str, Any]]] = {}
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             # Chunk queries to stay safely below SQLite's 999 variable limit
             for start in range(0, len(norm_keys), 400):
                 chunk = norm_keys[start : start + 400]
@@ -2269,7 +2279,7 @@ class PeopleStore:
 
     def clear_all(self, clear_hash_cache: bool = True) -> dict[str, int]:
         """Privacy wipe: deletes all stored people, face assignments, and cached face_id:v1 vectors."""
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             p_cnt = conn.execute("SELECT COUNT(*) FROM persons").fetchone()[0]
             a_cnt = conn.execute("SELECT COUNT(*) FROM face_assignments").fetchone()[0]
             conn.execute("DELETE FROM face_assignments")
@@ -2427,7 +2437,7 @@ def match_known_people_for_files(
 
     ignored_keys: set[tuple[str, int]] = set()
     try:
-        with store._lock, store._connect() as conn:
+        with store._lock, store._connection() as conn:
             u_norms = [PeopleStore._norm_key(fp) for fp in unmatched]
             for start in range(0, len(u_norms), 400):
                 chunk = u_norms[start : start + 400]
@@ -2498,7 +2508,7 @@ def match_known_people_for_files(
     if not matched_rows:
         return 0
 
-    with store._lock, store._connect() as conn:
+    with store._lock, store._connection() as conn:
         conn.executemany(
             """
             INSERT INTO face_assignments
@@ -2571,7 +2581,7 @@ def identify_faces_in_photo(
     faces_out: list[dict[str, Any]] = []
     used_pids_in_photo: set[str] = set()
 
-    with store._lock, store._connect() as conn:
+    with store._lock, store._connection() as conn:
         ignored_indices: set[int] = {
             int(r["face_index"])
             for r in conn.execute(

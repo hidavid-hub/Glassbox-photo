@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>GlassBox Photo v9.31.5</title>
+  <title>GlassBox Photo v9.31.6</title>
   <link rel="icon" type="image/png" href="/static/glassbox_icon.png" />
   <link rel="stylesheet" href="/static/styles_tokens.css" />
   <link rel="stylesheet" href="/static/styles.css" />
@@ -24,7 +24,7 @@
             <img src="/static/glassbox_icon.png" alt="" width="24" height="24" />
           </span>
           <span class="brand-name" id="app-name">GlassBox Photo</span>
-          <span class="version-badge" id="app-version">v9.31.5</span>
+          <span class="version-badge" id="app-version">v9.31.6</span>
         </div>
         <div id="workspace-switcher" class="workspace-switcher" role="tablist" aria-label="Workspace Mode">
           <button type="button" id="btn-ws-session" class="ws-tab active" data-i18n="ws.session" role="tab" aria-selected="true" data-help-title="Session Mode" data-help-body="Quickly scan one or more folders to find duplicates, sort photo bursts, or pick your best shots — without adding them to your main Library.">Session</button>
@@ -369,7 +369,7 @@
               <div class="settings-section">
                 <div class="settings-about-brand">
                   <span class="settings-section-title">GlassBox Photo</span>
-                  <span class="version-badge" id="settings-about-version">v9.31.5</span>
+                  <span class="version-badge" id="settings-about-version">v9.31.6</span>
                 </div>
                 <div class="settings-hint">Local AI-powered duplicate photo, video &amp; audio finder with Recovery Vault and Lightroom / darktable sync.</div>
                 <div class="settings-btn-row update-check-actions">
@@ -1034,7 +1034,7 @@
       </aside>
     </div>
 
-    <!-- Persistent Library Workspace (v9.31.5) -->
+    <!-- Persistent Library Workspace (v9.31.6) -->
     <section id="library-workspace" class="library-workspace hidden" aria-label="Persistent Library Workspace">
       <div class="library-topbar">
         <div class="library-topbar-search">
@@ -1073,7 +1073,7 @@
 
           <span class="toolbar-divider" aria-hidden="true"></span>
 
-          <!-- Grouped Toolbar Menus (v9.31.5 Surface Cleanup — zero feature loss) -->
+          <!-- Grouped Toolbar Menus (v9.31.6 Surface Cleanup — zero feature loss) -->
           <div class="lib-toolbar-dropdown" id="lib-menu-ai">
             <button type="button" class="btn btn-secondary btn-sm lib-dropdown-trigger" data-lib-dropdown="lib-menu-ai" data-i18n="lib.menu.ai" aria-haspopup="menu" aria-expanded="false" title="Smart Highlights, Culling Rules, Survey Page, Find Person, Ask VLM, OCR &amp; Video Index">AI &amp; Culling &#9662;</button>
             <div class="lib-dropdown-menu" role="menu">
@@ -1212,7 +1212,7 @@
     </section>
   </div>
 
-  <!-- Custom Right-Click Context Menu (Grouped & Compact, v9.31.5) -->
+  <!-- Custom Right-Click Context Menu (Grouped & Compact, v9.31.6) -->
   <div class="context-menu hidden" id="context-menu" role="menu">
     <div class="ctx-section-label" data-i18n="ctx.sec.view_cull">View &amp; Cull</div>
     <button type="button" class="ctx-item" data-ctx="open-file" data-i18n="ctx.open_file" role="menuitem">Open File</button>
@@ -1284,7 +1284,7 @@
     </div>
   </div>
 
-  <!-- Fullscreen Knockout Survey View Overlay (v9.31.5) -->
+  <!-- Fullscreen Knockout Survey View Overlay (v9.31.6) -->
   <div class="survey-overlay hidden" id="survey-overlay" role="dialog" aria-modal="true" aria-label="Knockout Survey View"></div>
 
   <!-- In-App Confirmation Modal (PyWebView-safe replacement for window.confirm) -->
@@ -1321,7 +1321,7 @@
       <div class="cmd-palette-header">
         <svg class="cmd-palette-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
         <input type="text" class="cmd-palette-input" id="cmd-palette-input" placeholder="Type a command, switch AI model, or load a profile..." autocomplete="off" spellcheck="false" />
-        <kbd class="cmd-esc-kbd">Esc</kbd>
+        <button type="button" class="cmd-esc-kbd" id="btn-cmd-palette-close" title="Close Command Palette (Esc)" aria-label="Close Command Palette">Esc</button>
       </div>
       <div class="cmd-palette-list" id="cmd-palette-list" role="listbox"></div>
       <div class="cmd-palette-footer">
@@ -1505,7 +1505,7 @@
       <div class="modal-header-row">
         <div class="about-title-group">
           <h3 class="modal-title" id="about-modal-title">GlassBox Photo</h3>
-          <span class="version-badge" id="about-version-badge">v9.31.5</span>
+          <span class="version-badge" id="about-version-badge">v9.31.6</span>
         </div>
         <button type="button" class="icon-btn icon-btn-sm" id="btn-about-close-x" title="Close (Esc)" aria-label="Close">&times;</button>
       </div>
@@ -1808,7 +1808,7 @@
     </div>
   </div>
 
-  <!-- Document Deduplication (OCR) Modal (v9.31.5) -->
+  <!-- Document Deduplication (OCR) Modal (v9.31.6) -->
   <div class="modal-backdrop hidden" id="ocr-doc-modal" role="dialog" aria-modal="true" aria-labelledby="ocr-doc-modal-title">
     <div class="modal-card modal-card-wide">
       <div class="modal-header-row">
@@ -1827,7 +1827,7 @@
     </div>
   </div>
 
-  <!-- Library Video Player & Frame Grab Modal (v9.31.5) -->
+  <!-- Library Video Player & Frame Grab Modal (v9.31.6) -->
   <div class="modal-backdrop hidden" id="lib-video-modal" role="dialog" aria-modal="true" aria-labelledby="lib-video-modal-title">
     <div class="modal-card modal-card-wide">
       <div class="modal-header-row">
@@ -2493,7 +2493,7 @@
     </div>
   </div>
 
-  <!-- XMP Sidecar Conflict Diff Modal (v9.31.5) -->
+  <!-- XMP Sidecar Conflict Diff Modal (v9.31.6) -->
   <div class="modal-backdrop hidden" id="xmp-conflict-modal" role="dialog" aria-modal="true" aria-labelledby="xmp-conflict-modal-title">
     <div class="modal-card modal-card-wide xmp-conflict-modal-card">
       <div class="modal-header-row">
@@ -2512,7 +2512,7 @@
     </div>
   </div>
 
-  <!-- Assign GPS Location on Map Modal (v9.31.5: Pin + GPX Track Log) -->
+  <!-- Assign GPS Location on Map Modal (v9.31.6: Pin + GPX Track Log) -->
   <div id="geo-assign-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="geo-assign-modal-title">
     <div class="modal-card modal-card-wide modal-card-geo-assign">
       <div class="modal-header-row">
@@ -2627,7 +2627,7 @@
     </div>
   </div>
 
-  <!-- Visual Culling Rule Builder Modal (v9.31.5) -->
+  <!-- Visual Culling Rule Builder Modal (v9.31.6) -->
   <div class="modal-backdrop hidden" id="culling-rules-modal" role="dialog" aria-modal="true" aria-labelledby="culling-rules-title">
     <div class="modal-card modal-card-wide">
       <div class="modal-header-row">

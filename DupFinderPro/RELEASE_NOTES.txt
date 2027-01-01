@@ -1,9 +1,58 @@
 ================================================================================
 GLASSBOX PHOTO — RELEASE NOTES
-Version: 9.31.5
+Version: 9.31.6
 Date:    2027-01-01
 ================================================================================
 
+v9.31.6 — 500K+ PHOTO SCALE HARDENING, DASHBOARD OVERVIEW HUB & FULL FEATURE SYNERGIES
+--------------------------------------------------------------------------------
+1. 500,000+ Photo Archive Scale & SQLite WAL Hardening (`backend/library_store.py`,
+   `backend/optical_lab_v2.py`, `backend/trip_chapters.py`,
+   `backend/backup_auditor.py`, `backend/face_identity.py`):
+   - Added 9 composite & partial covering SQLite indexes (`idx_media_canonical_nocase`,
+     `idx_media_updated_at`, `idx_media_offline_camera_rating_ts`,
+     `idx_media_offline_lens_ts`, `idx_media_offline_place_ts`,
+     `idx_media_offline_culling`, `idx_media_people_nonempty`,
+     `idx_media_tags_nonempty`, `idx_media_xxhash_backup`), dropped duplicate
+     `idx_media_offline_exif`, removed shadowed duplicate `checkpoint_wal`, and
+     configured `PRAGMA cache_size=-65536`, `mmap_size=268435456`, `temp_store=MEMORY`.
+   - Refactored `Optical Lab 2.0` (`analyze_library_optical_lab_v2`) to stream
+     rows without `ORDER BY` or 500k `LEFT JOIN` / dict allocations.
+   - Refactored `Trip Chapters` (`detect_library_trips`) to stream newest-first
+     with early stop at `max_trips` plus a revision-keyed in-memory LRU cache.
+   - Refactored `3-2-1 Backup Auditor` (`audit_backup_redundancy`) to stream
+     WAL reads without holding `store._lock` or allocating 500k `prepared_rows`.
+   - Closed all 23 remaining `faces.db` / `people.py` SQLite connection leaks
+     via `PeopleStore._connection()` and `LibraryStore._connection()`.
+
+2. Dashboard Overview Studio Redesign & Archive Forensics Synergies
+   (`web_ui/dashboard.js`, `styles_dashboard.css`, `dashboard_controller.js`,
+   `web_api/routers/integrity_backup.py`):
+   - Replaced 4 stacked accordions with a centered `max-width: 1480px` layout
+     and a priority-ordered 4-tab **Archive Safety & Audits Hub** (`3-2-1 Backup`
+     -> `Integrity & Bit-Rot` -> `Catalog vs. Disk` -> `Corrupt / 0-Byte`) with
+     crisp horizontal SPOF rows and bounded `340px` scroll lists.
+   - Surfaced 1-click **`Repair from Backup…`** (dry-run SHA-256 verification +
+     confirmation modal + quarantine swap) and **`Health Report (.html)`**
+     directly in Integrity & 3-2-1 Backup toolbars.
+   - Fixed `ALL_VERIFIED_OK` CSV count (`summary["ok"]`), fixed HTML Health
+     Report `Total Files` / `Physical Drives` / `zero_byte` totals, and aligned
+     `hash_cache` + `collect_catalog_important_paths` with live 3-2-1 Audits.
+
+3. Full Feature Power Synergies & UX Polish (`web_ui/gallery_export_ui.js`,
+   `web_ui/command_palette.js`, `web_ui/app.js`, `web_api/routers/proofing.py`,
+   `backend/proofing_portal.py`):
+   - Surfaced **`Export Offline HTML`**, **`Import Client JSON…`**, and
+     **`Export ♥ Favorites`** directly inside the Client Proofing (LAN) panel.
+   - Enforced `is_path_protected` on Proofing `.xmp` sync so protected
+     reference folders remain strictly read-only.
+   - Fixed Optical Lab 2.0 `force=true` Refresh parity and kept `Re-sample AF (80)`
+     visible; made the Command Palette `Esc` pill a clickable close button; and
+     added 4 new `Ctrl+K` commands (`Optical Lab 2.0`, `Trip Chapters`,
+     `Visual Culling Rules`, `Export Archive Health Report (.html)`).
+   - Added screenshot `58_dashboard_overview_audit_hub.png` (58/58 verified).
+
+================================================================================
 v9.31.5 — FINAL UX POLISH: ESC MODAL COVERAGE, FULL EN/DE/FR I18N, UNIFIED VENV & 57 SCREENSHOTS
 --------------------------------------------------------------------------------
 1. Complete Escape-Key Modal Coverage (`web_ui/app.js`, `web_ui/map.js`):

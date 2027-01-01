@@ -443,6 +443,10 @@ export function createGalleryExportController(options = {}) {
                     <button type="button" class="btn btn-secondary btn-xs" id="btn-proofing-modal-copy">${escapeHtml(t("proofing.copyLanUrl", "Copy LAN URL"))}</button>
                     <button type="button" class="btn btn-secondary btn-xs" id="btn-proofing-modal-votes">${escapeHtml(t("proofing.refreshVotes", "Refresh Votes"))}</button>
                     <button type="button" class="btn btn-secondary btn-xs" id="btn-proofing-modal-sync">${escapeHtml(t("proofing.syncAccepted", "Sync Accepted → .xmp"))}</button>
+                    <button type="button" class="btn btn-secondary btn-xs" id="btn-proofing-modal-offline" title="Export a self-contained offline HTML proofing gallery to email or send on USB">Export Offline HTML</button>
+                    <button type="button" class="btn btn-secondary btn-xs" id="btn-proofing-modal-import-json" title="Import a client's offline feedback .json file into this proofing session">Import Client JSON…</button>
+                    <button type="button" class="btn btn-accent-soft btn-xs" id="btn-proofing-modal-export-favs" title="Export ♥ Favorites &amp; top-rated photos via the privacy-safe web pipeline">Export ♥ Favorites</button>
+                    <input type="file" accept=".json,application/json" id="input-proofing-import-json" class="hidden" />
                   </div>
                 </div>
               </div>
@@ -643,6 +647,100 @@ export function createGalleryExportController(options = {}) {
               showToast(`Synced ${syncedN} accepted proofing vote(s) to .xmp.`, "success");
             } catch (err) {
               showToast(`Sync failed: ${err.message}`, "error");
+            }
+          });
+
+          const btnExportOffline = proofingLanResult.querySelector("#btn-proofing-modal-offline");
+          btnExportOffline?.addEventListener("click", async () => {
+            btnExportOffline.disabled = true;
+            try {
+              const offRes = await apiFetch(
+                `/api/proofing/sessions/${encodeURIComponent(token)}/export-offline`,
+                { method: "POST", body: { max_dim: 960 } }
+              );
+              const savedPath = String(offRes?.path || "").trim();
+              const fname = String(offRes?.filename || getFileBasename(savedPath) || "proofing_offline.html");
+              showToast(`Offline Proofing HTML saved: ${fname}`, "success");
+              if (savedPath) {
+                await openExternalPath(savedPath, "folder");
+              }
+            } catch (err) {
+              showToast(`Offline HTML export failed: ${err.message}`, "error");
+            } finally {
+              btnExportOffline.disabled = false;
+            }
+          });
+
+          const btnImportJson = proofingLanResult.querySelector("#btn-proofing-modal-import-json");
+          const inputImportJson = proofingLanResult.querySelector("#input-proofing-import-json");
+          btnImportJson?.addEventListener("click", () => {
+            if (inputImportJson) {
+              inputImportJson.value = "";
+              inputImportJson.click();
+            }
+          });
+          inputImportJson?.addEventListener("change", async () => {
+            const file = inputImportJson.files?.[0];
+            if (!file) return;
+            try {
+              const rawText = await file.text();
+              const parsed = JSON.parse(rawText);
+              const votes = Array.isArray(parsed)
+                ? parsed
+                : Array.isArray(parsed?.votes)
+                  ? parsed.votes
+                  : null;
+              if (!votes) {
+                showToast("Invalid client feedback JSON: expected a 'votes' array.", "error");
+                return;
+              }
+              const impRes = await apiFetch(
+                `/api/proofing/sessions/${encodeURIComponent(token)}/import-feedback`,
+                {
+                  method: "POST",
+                  body: {
+                    reviewer: typeof parsed?.reviewer === "string" ? parsed.reviewer : null,
+                    votes,
+                  },
+                }
+              );
+              const impCnt = Number(impRes?.imported_count ?? 0);
+              const ignCnt = Number(impRes?.ignored_count ?? 0);
+              showToast(
+                ignCnt > 0
+                  ? `Imported ${impCnt} client vote(s) (${ignCnt} unmatched ignored).`
+                  : `Imported ${impCnt} client vote(s).`,
+                "success"
+              );
+              await loadVotes();
+            } catch (err) {
+              showToast(`Import client JSON failed: ${err.message}`, "error");
+            } finally {
+              inputImportJson.value = "";
+            }
+          });
+
+          const btnExportFavs = proofingLanResult.querySelector("#btn-proofing-modal-export-favs");
+          btnExportFavs?.addEventListener("click", async () => {
+            btnExportFavs.disabled = true;
+            try {
+              const favRes = await apiFetch(
+                `/api/proofing/sessions/${encodeURIComponent(token)}/export-favorites`,
+                { method: "POST", body: {} }
+              );
+              const expCnt = Number(favRes?.exported_count ?? 0);
+              const outDir = String(favRes?.output_dir || "").trim();
+              showToast(
+                `Exported ${expCnt} ♥ favorite photo${expCnt === 1 ? "" : "s"}.`,
+                "success"
+              );
+              if (outDir) {
+                await openExternalPath(outDir, "folder");
+              }
+            } catch (err) {
+              showToast(`Export ♥ Favorites failed: ${err.message}`, "error");
+            } finally {
+              btnExportFavs.disabled = false;
             }
           });
         }

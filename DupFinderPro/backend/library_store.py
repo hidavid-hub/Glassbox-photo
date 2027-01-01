@@ -370,6 +370,15 @@ class LibraryStore:
             conn.execute("PRAGMA foreign_keys=ON")
             conn.execute("PRAGMA busy_timeout=10000")
             conn.execute("PRAGMA synchronous=NORMAL")
+            for pragma_sql in (
+                "PRAGMA cache_size=-65536",
+                "PRAGMA mmap_size=268435456",
+                "PRAGMA temp_store=MEMORY",
+            ):
+                try:
+                    conn.execute(pragma_sql)
+                except sqlite3.Error:
+                    pass
         except Exception:
             try:
                 conn.close()
@@ -471,7 +480,6 @@ class LibraryStore:
                 );
                 CREATE INDEX IF NOT EXISTS idx_media_root_offline ON media_items(root_id, is_offline);
                 CREATE INDEX IF NOT EXISTS idx_media_exif_ts ON media_items(exif_ts);
-                CREATE INDEX IF NOT EXISTS idx_media_offline_exif ON media_items(is_offline, COALESCE(exif_ts, mtime) DESC, id DESC);
                 CREATE INDEX IF NOT EXISTS idx_media_year_month ON media_items(year, month);
                 CREATE INDEX IF NOT EXISTS idx_media_offline_ym_size ON media_items(is_offline, year, month, size);
                 CREATE INDEX IF NOT EXISTS idx_media_camera ON media_items(camera);
@@ -599,6 +607,35 @@ class LibraryStore:
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_media_size_sort ON media_items(is_offline, size DESC, id DESC)"
         )
+        # Drop duplicate index (superseded by idx_media_offline_sort_ts) and add 500k+ covering/partial indexes
+        conn.execute("DROP INDEX IF EXISTS idx_media_offline_exif")
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_media_canonical_nocase ON media_items(canonical_path COLLATE NOCASE)"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_media_updated_at ON media_items(updated_at DESC)"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_media_offline_camera_rating_ts ON media_items(is_offline, camera, xmp_rating, COALESCE(exif_ts, mtime) DESC, id DESC)"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_media_offline_lens_ts ON media_items(is_offline, lens, COALESCE(exif_ts, mtime) DESC, id DESC)"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_media_offline_place_ts ON media_items(is_offline, place_tag)"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_media_offline_culling ON media_items(is_offline, is_blink, any_smile, any_eye_contact, clutter_type, has_develop_edits)"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_media_people_nonempty ON media_items(is_offline, people_names) WHERE people_names != '[]' AND people_names != ''"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_media_tags_nonempty ON media_items(is_offline, xmp_tags) WHERE xmp_tags != '[]' AND xmp_tags != ''"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_media_xxhash_backup ON media_items(xxhash, root_id, integrity_status) WHERE xxhash != ''"
+        )
         try:
             conn.execute("PRAGMA optimize")
         except sqlite3.Error:
@@ -653,21 +690,6 @@ class LibraryStore:
                         conn.close()
                     except sqlite3.Error:
                         pass
-
-    def checkpoint_wal(self, mode: str = "PASSIVE") -> tuple[int, int, int]:
-        """Runs a safe WAL checkpoint and returns `(busy, log_frames, checkpointed_frames)`."""
-        safe_mode = str(mode or "PASSIVE").strip().upper()
-        if safe_mode not in {"PASSIVE", "FULL", "RESTART", "TRUNCATE"}:
-            safe_mode = "PASSIVE"
-        with self._lock:
-            conn = self._connect()
-            try:
-                row = conn.execute(f"PRAGMA wal_checkpoint({safe_mode})").fetchone()
-                if row is not None and len(row) >= 3:
-                    return (int(row[0]), int(row[1]), int(row[2]))
-                return (0, 0, 0)
-            finally:
-                conn.close()
 
     @staticmethod
     def _row_to_root(row: sqlite3.Row) -> dict[str, Any]:

@@ -206,7 +206,9 @@ export function createCommandPaletteController({
     });
 
     el?.cmdPaletteModal?.addEventListener("click", (e) => {
-      if (e.target === el.cmdPaletteModal) closeCommandPalette();
+      if (e.target === el.cmdPaletteModal || e.target?.closest?.("#btn-cmd-palette-close")) {
+        closeCommandPalette();
+      }
     });
   }
 

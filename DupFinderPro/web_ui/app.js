@@ -7687,6 +7687,46 @@ function buildCommandPaletteItems() {
       },
     },
     {
+      id: "dashboard-optical-lab-v2",
+      category: "Analytics",
+      title: "Open Optical Lab 2.0 (Lens Sharpness & AF Heatmap)",
+      keywords: "optical lab 2.0 lens sharpness aperture curve af heatmap focal length gear storage",
+      run: () => {
+        switchTab("dashboard");
+        switchDashboardSubTab("gear");
+      },
+    },
+    {
+      id: "library-trip-chapters",
+      category: "Workspace",
+      title: "Open Trip Chapters (World Map)",
+      keywords: "trip chapters world map travel route story gps timeline drawer",
+      run: () => {
+        switchWorkspace("library");
+        libraryView.setViewMode("map");
+        if (libraryView.mapView && !libraryView.mapView.tripsOpen) {
+          libraryView.mapView.toggleTripsPanel();
+        }
+      },
+    },
+    {
+      id: "library-culling-rules-builder",
+      category: "Library",
+      title: "Open Visual Culling Rules Builder",
+      keywords: "visual culling rules builder auto cull preset condition action dry run",
+      run: () => {
+        switchWorkspace("library");
+        libraryView.openCullingRulesModal();
+      },
+    },
+    {
+      id: "archive-export-health-report",
+      category: "Archive",
+      title: "Export Archive Health & 3-2-1 Report (.html)",
+      keywords: "export archive health 3-2-1 backup integrity report html pdf compliance",
+      run: () => dashboardController.exportIntegrityReport("html"),
+    },
+    {
       id: "integrity-scrub-run",
       category: "Archive",
       title: "Run Archive Integrity & Bit-Rot Scrub",

@@ -456,47 +456,228 @@ def analyze_library_optical_lab_v2(
     where_sql = " AND ".join(where_clauses)
     sql = (
         "SELECT m.canonical_path, m.camera, m.lens, m.focal_35mm, m.aperture, "
-        "m.sharpness, m.xmp_rating, sm.mark AS survey_mark "
+        "m.sharpness, m.xmp_rating "
         "FROM media_items m "
-        "LEFT JOIN survey_marks sm ON sm.canonical_path = m.canonical_path COLLATE NOCASE "
-        f"WHERE {where_sql} "  # nosec B608 - strictly parameterized WHERE clauses
-        "ORDER BY m.is_offline ASC, COALESCE(m.exif_ts, m.mtime) DESC"
+        f"WHERE {where_sql}"  # nosec B608 - strictly parameterized WHERE clauses
     )
 
-    records: list[dict[str, Any]] = []
+    by_lens: dict[str, dict[float, list[tuple[float, bool]]]] = defaultdict(lambda: defaultdict(list))
+    lens_totals: dict[str, int] = defaultdict(int)
+    focal_buckets: dict[str, dict[str, Any]] = {
+        bid: {"id": bid, "label": lbl, "count": 0, "keepers": 0, "sharp_vals": []}
+        for bid, lbl, _lo, _hi in _FOCAL_BUCKETS
+    }
+    total_with_focal = 0
+    by_cam: dict[str, list[Any]] = {}  # cam -> [count, keepers, sharp_vals]
+    af_records_from_map: list[dict[str, Any]] = []
+    af_disk_records: list[dict[str, Any]] = []
+    total_photos_analyzed = 0
+
     with closing(library_store._connect()) as conn:
-        rows = conn.execute(sql, params).fetchall()
-        for r in rows:
-            records.append(
+        winners_lower: set[str] = {
+            str(r[0]).lower()
+            for r in conn.execute("SELECT canonical_path FROM survey_marks WHERE mark = 'winner'").fetchall()
+            if r[0]
+        }
+
+        cur = conn.execute(sql, params)
+        while True:
+            batch = cur.fetchmany(4096)
+            if not batch:
+                break
+            total_photos_analyzed += len(batch)
+            for cpath_raw, cam_raw, lens_raw, fl_raw, ap_raw, sharp_raw, rating_raw in batch:
+                cpath = str(cpath_raw or "")
+                is_keeper = (
+                    isinstance(rating_raw, (int, float)) and rating_raw >= 4
+                ) or (bool(cpath) and cpath.lower() in winners_lower)
+
+                s_val: Optional[float] = None
+                if sharp_raw is not None:
+                    try:
+                        sv = float(sharp_raw)
+                        if math.isfinite(sv) and sv > 0.0:
+                            s_val = sv
+                    except (TypeError, ValueError):
+                        pass
+
+                # 1. Lens sharpness curves
+                lens_name = str(lens_raw or "").strip()
+                if lens_name and s_val is not None and ap_raw is not None:
+                    stop = snap_aperture_stop(ap_raw)
+                    if stop is not None:
+                        by_lens[lens_name][stop].append((s_val, is_keeper))
+                        lens_totals[lens_name] += 1
+
+                # 2. Focal-length advisor
+                if fl_raw is not None:
+                    try:
+                        f_val = float(fl_raw)
+                    except (TypeError, ValueError):
+                        f_val = -1.0
+                    if math.isfinite(f_val) and 0.0 < f_val <= 3000.0:
+                        total_with_focal += 1
+                        for bid, _lbl, lo, hi in _FOCAL_BUCKETS:
+                            if lo <= f_val < hi:
+                                b = focal_buckets[bid]
+                                b["count"] += 1
+                                if is_keeper:
+                                    b["keepers"] += 1
+                                if isinstance(sharp_raw, (int, float)) and math.isfinite(sharp_raw) and sharp_raw > 0:
+                                    b["sharp_vals"].append(float(sharp_raw))
+                                break
+
+                # 3. Multi-camera summary
+                cam_name = str(cam_raw or "").strip()
+                if cam_name:
+                    cam_entry = by_cam.get(cam_name)
+                    if cam_entry is None:
+                        cam_entry = [0, 0, []]
+                        by_cam[cam_name] = cam_entry
+                    cam_entry[0] += 1
+                    if is_keeper:
+                        cam_entry[1] += 1
+                    if isinstance(sharp_raw, (int, float)) and math.isfinite(sharp_raw) and sharp_raw > 0:
+                        cam_entry[2].append(float(sharp_raw))
+
+                # 4. Pre-supplied AF map (only keep matched rows)
+                if af_points_by_path is not None and s_val is not None:
+                    path_stripped = cpath.strip()
+                    if path_stripped and path_stripped in af_points_by_path:
+                        af_records_from_map.append(
+                            {"canonical_path": path_stripped, "sharpness": s_val}
+                        )
+
+        # Separate bounded query for on-disk AF sampling so the main analytics scan stays ORDER BY-free
+        if af_points_by_path is None and sample_af_from_disk and int(max_disk_samples) > 0:
+            af_sql = (
+                "SELECT m.canonical_path, m.sharpness "
+                "FROM media_items m "
+                f"WHERE {where_sql} AND m.sharpness IS NOT NULL AND m.sharpness > 0 "  # nosec B608
+                "ORDER BY m.is_offline ASC, COALESCE(m.exif_ts, m.mtime) DESC "
+                "LIMIT ?"
+            )
+            af_rows = conn.execute(af_sql, [*params, int(max_disk_samples)]).fetchall()
+            af_disk_records = [
+                {"canonical_path": r[0], "sharpness": r[1]}
+                for r in af_rows
+            ]
+
+    # Finalize lens curves (identical math to compute_lens_sharpness_curves)
+    ranked_lenses = sorted(lens_totals.items(), key=lambda kv: kv[1], reverse=True)[:20]
+    lens_curves: list[dict[str, Any]] = []
+    min_stop_n = max(1, int(min_samples_per_stop))
+    for lens_name, total_n in ranked_lenses:
+        stops_map = by_lens[lens_name]
+        curve: list[dict[str, Any]] = []
+        for stop in sorted(stops_map.keys()):
+            pairs = stops_map[stop]
+            if len(pairs) < min_stop_n:
+                continue
+            vals = [p[0] for p in pairs]
+            keepers = sum(1 for p in pairs if p[1])
+            curve.append(
                 {
-                    "canonical_path": r[0],
-                    "camera": r[1],
-                    "lens": r[2],
-                    "focal_35mm": r[3],
-                    "aperture": r[4],
-                    "sharpness": r[5],
-                    "xmp_rating": r[6],
-                    "survey_mark": r[7],
+                    "aperture": stop,
+                    "label": f"f/{stop:g}",
+                    "sample_count": len(vals),
+                    "median_sharpness": round(statistics.median(vals), 1),
+                    "trimmed_mean_sharpness": round(_trimmed_mean(vals, 0.1), 1),
+                    "p75_sharpness": round(_percentile(vals, 0.75), 1),
+                    "keeper_rate_pct": round((keepers / len(vals)) * 100.0, 1),
                 }
             )
+        if not curve:
+            continue
+        sweet = max(curve, key=lambda c: (c["trimmed_mean_sharpness"], c["sample_count"]))
+        lens_curves.append(
+            {
+                "lens": lens_name,
+                "total_samples": total_n,
+                "sweet_spot_aperture": sweet["aperture"],
+                "sweet_spot_label": sweet["label"],
+                "peak_sharpness": sweet["trimmed_mean_sharpness"],
+                "advice": (
+                    f"Sweet spot around {sweet['label']} "
+                    f"(trimmed mean S:{sweet['trimmed_mean_sharpness']} across {sweet['sample_count']} shots)"
+                ),
+                "curve": curve,
+            }
+        )
 
-    lens_curves = compute_lens_sharpness_curves(
-        records,
-        min_samples_per_stop=min_samples_per_stop,
+    # Finalize AF heatmap
+    if af_points_by_path is not None:
+        af_heatmap = compute_af_hit_rate_heatmap(
+            af_records_from_map,
+            af_points_by_path=af_points_by_path,
+            sharp_threshold=sharp_threshold,
+            sample_af_from_disk=False,
+            max_disk_samples=max_disk_samples,
+        )
+    elif sample_af_from_disk and af_disk_records:
+        af_heatmap = compute_af_hit_rate_heatmap(
+            af_disk_records,
+            af_points_by_path=None,
+            sharp_threshold=sharp_threshold,
+            sample_af_from_disk=True,
+            max_disk_samples=max_disk_samples,
+        )
+    else:
+        af_heatmap = compute_af_hit_rate_heatmap(
+            (),
+            af_points_by_path=None,
+            sharp_threshold=sharp_threshold,
+            sample_af_from_disk=False,
+            max_disk_samples=max_disk_samples,
+        )
+
+    # Finalize focal-length advisor (identical math to compute_focal_length_advisor)
+    out_buckets: list[dict[str, Any]] = []
+    for bid, _lbl, _lo, _hi in _FOCAL_BUCKETS:
+        b = focal_buckets[bid]
+        cnt = b["count"]
+        vals = b["sharp_vals"]
+        out_buckets.append(
+            {
+                "id": b["id"],
+                "label": b["label"],
+                "count": cnt,
+                "share_pct": round((cnt / total_with_focal) * 100.0, 1) if total_with_focal > 0 else 0.0,
+                "keeper_rate_pct": round((b["keepers"] / cnt) * 100.0, 1) if cnt > 0 else 0.0,
+                "median_sharpness": round(statistics.median(vals), 1) if vals else None,
+            }
+        )
+    top_bucket = max(out_buckets, key=lambda x: x["count"]) if total_with_focal > 0 else None
+    focal_advice = (
+        f"Most used range: {top_bucket['label']} ({top_bucket['share_pct']}% of {total_with_focal} photos)"
+        if top_bucket and top_bucket["count"] > 0
+        else "No EXIF focal-length data available yet."
     )
-    af_heatmap = compute_af_hit_rate_heatmap(
-        records,
-        af_points_by_path=af_points_by_path,
-        sharp_threshold=sharp_threshold,
-        sample_af_from_disk=sample_af_from_disk,
-        max_disk_samples=max_disk_samples,
-    )
-    focal_advisor = compute_focal_length_advisor(records)
-    camera_summary = compute_multi_camera_summary(records)
+    focal_advisor = {
+        "total_with_focal": total_with_focal,
+        "top_range": top_bucket["label"] if (top_bucket and top_bucket["count"] > 0) else "",
+        "advice": focal_advice,
+        "buckets": out_buckets,
+    }
+
+    # Finalize multi-camera summary (identical math to compute_multi_camera_summary)
+    ranked_cams = sorted(by_cam.items(), key=lambda kv: kv[1][0], reverse=True)[:12]
+    camera_summary: list[dict[str, Any]] = []
+    for cam, entry in ranked_cams:
+        cnt, keepers, vals = entry[0], entry[1], entry[2]
+        camera_summary.append(
+            {
+                "camera": cam,
+                "photo_count": cnt,
+                "median_sharpness": round(statistics.median(vals), 1) if vals else None,
+                "keeper_rate_pct": round((keepers / cnt) * 100.0, 1) if cnt > 0 else 0.0,
+            }
+        )
+
     elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
 
     result = {
-        "total_photos_analyzed": len(records),
+        "total_photos_analyzed": total_photos_analyzed,
         "elapsed_ms": elapsed_ms,
         "cache_hit": False,
         "filters": {

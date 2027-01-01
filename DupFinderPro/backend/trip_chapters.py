@@ -7,7 +7,7 @@ offline place tags, recognized people, and quality/aesthetic/winner signals.
 
 from __future__ import annotations
 
-from collections import Counter
+from collections import Counter, OrderedDict
 from contextlib import closing
 from datetime import datetime, timezone
 import base64
@@ -17,6 +17,7 @@ import json
 import math
 import os
 from pathlib import Path
+import threading
 import time
 from typing import Any, Mapping, Optional, Sequence
 
@@ -88,6 +89,142 @@ def _downsample_route(points: list[dict[str, Any]], max_points: int = 150) -> li
     return out
 
 
+def _build_trip_dict(
+    trip_items: list[tuple[float, Mapping[str, Any]]],
+    trip_idx: int,
+    max_highlights_per_day: int,
+) -> dict[str, Any]:
+    """Build a single Trip dict with chronological Day Chapters from ascending-sorted `(ts, rec)` pairs."""
+    start_ts = trip_items[0][0]
+    end_ts = trip_items[-1][0]
+    start_date = datetime.fromtimestamp(start_ts, tz=timezone.utc).strftime("%Y-%m-%d")
+    end_date = datetime.fromtimestamp(end_ts, tz=timezone.utc).strftime("%Y-%m-%d")
+
+    days_map: dict[str, list[tuple[float, Mapping[str, Any]]]] = {}
+    for ts, rec in trip_items:
+        day_key = datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y-%m-%d")
+        days_map.setdefault(day_key, []).append((ts, rec))
+
+    trip_places_seq: list[str] = []
+    trip_people_counter: Counter[str] = Counter()
+    trip_route_raw: list[dict[str, Any]] = []
+    total_distance_km = 0.0
+    prev_coord: Optional[tuple[float, float]] = None
+    chapters: list[dict[str, Any]] = []
+
+    for day_num, (day_key, day_items) in enumerate(sorted(days_map.items()), start=1):
+        day_places: list[str] = []
+        day_people: Counter[str] = Counter()
+        day_coords: list[tuple[float, float]] = []
+
+        for ts, rec in day_items:
+            place = str(rec.get("place_tag") or "").strip()
+            if place:
+                if not day_places or day_places[-1] != place:
+                    day_places.append(place)
+                if not trip_places_seq or trip_places_seq[-1] != place:
+                    trip_places_seq.append(place)
+            for person in _parse_people_list(rec.get("people_names")):
+                day_people[person] += 1
+                trip_people_counter[person] += 1
+            coord = _valid_coords(rec.get("lat"), rec.get("lon"))
+            if coord is not None:
+                day_coords.append(coord)
+                if prev_coord is not None:
+                    step_km = haversine_km(prev_coord[0], prev_coord[1], coord[0], coord[1])
+                    if step_km >= 0.05:
+                        total_distance_km += step_km
+                prev_coord = coord
+                trip_route_raw.append(
+                    {
+                        "lat": round(coord[0], 5),
+                        "lon": round(coord[1], 5),
+                        "day": day_num,
+                        "date": day_key,
+                        "place": place,
+                        "path": str(rec.get("canonical_path") or rec.get("path") or ""),
+                    }
+                )
+
+        ranked_day = sorted(
+            (rec for _ts, rec in day_items),
+            key=_highlight_score,
+            reverse=True,
+        )
+        day_video_count = sum(
+            1 for _ts, rec in day_items if str(rec.get("media_type") or "image").lower() == "video"
+        )
+        highlights = [
+            {
+                "path": str(r.get("canonical_path") or r.get("path") or ""),
+                "filename": str(r.get("filename") or os.path.basename(str(r.get("canonical_path") or ""))),
+                "place": str(r.get("place_tag") or ""),
+                "media_type": str(r.get("media_type") or "image").lower(),
+                "aesthetic_score": r.get("aesthetic_score"),
+                "taste_score": r.get("taste_score"),
+                "xmp_rating": r.get("xmp_rating"),
+                "is_winner": str(r.get("survey_mark") or "").lower() == "winner",
+            }
+            for r in ranked_day[: max(1, int(max_highlights_per_day))]
+            if (r.get("canonical_path") or r.get("path"))
+        ]
+
+        place_summary = " → ".join(day_places[:4]) if day_places else day_key
+        top_people = [p for p, _cnt in day_people.most_common(5)]
+        vid_suffix = f" · {day_video_count} videos" if day_video_count > 0 else ""
+        chapter_title = (
+            f"Day {day_num} · {place_summary} · {len(day_items)} items{vid_suffix}"
+            if day_video_count > 0
+            else f"Day {day_num} · {place_summary} · {len(day_items)} photos"
+        )
+        chapters.append(
+            {
+                "day_number": day_num,
+                "date": day_key,
+                "title": chapter_title,
+                "photo_count": len(day_items),
+                "video_count": day_video_count,
+                "places": day_places,
+                "people": top_people,
+                "gps_photo_count": len(day_coords),
+                "center": (
+                    {
+                        "lat": round(sum(c[0] for c in day_coords) / len(day_coords), 5),
+                        "lon": round(sum(c[1] for c in day_coords) / len(day_coords), 5),
+                    }
+                    if day_coords
+                    else None
+                ),
+                "highlights": highlights,
+                "paths": [
+                    str(rec.get("canonical_path") or rec.get("path") or "")
+                    for _ts, rec in day_items
+                    if (rec.get("canonical_path") or rec.get("path"))
+                ],
+            }
+        )
+
+    unique_places_title = " → ".join(trip_places_seq[:4]) if trip_places_seq else f"Shoot {start_date}"
+    date_span = start_date if start_date == end_date else f"{start_date} – {end_date}"
+    cover_path = chapters[0]["highlights"][0]["path"] if (chapters and chapters[0]["highlights"]) else ""
+
+    return {
+        "trip_id": f"trip_{start_date}_{trip_idx}",
+        "title": f"{unique_places_title} ({date_span})",
+        "start_date": start_date,
+        "end_date": end_date,
+        "day_count": len(chapters),
+        "photo_count": len(trip_items),
+        "video_count": sum(int(c.get("video_count") or 0) for c in chapters),
+        "places": trip_places_seq,
+        "people": [p for p, _cnt in trip_people_counter.most_common(8)],
+        "distance_km": round(total_distance_km, 1),
+        "cover_path": cover_path,
+        "route_points": _downsample_route(trip_route_raw, max_points=150),
+        "chapters": chapters,
+    }
+
+
 def cluster_trips_and_days(
     records: Sequence[Mapping[str, Any]],
     *,
@@ -133,138 +270,22 @@ def cluster_trips_and_days(
     for trip_idx, trip_items in enumerate(reversed(raw_trips), start=1):
         if len(trip_items) < min_n:
             continue
-
-        start_ts = trip_items[0][0]
-        end_ts = trip_items[-1][0]
-        start_date = datetime.fromtimestamp(start_ts, tz=timezone.utc).strftime("%Y-%m-%d")
-        end_date = datetime.fromtimestamp(end_ts, tz=timezone.utc).strftime("%Y-%m-%d")
-
-        # 2. Group into chronological Day Chapters
-        days_map: dict[str, list[tuple[float, Mapping[str, Any]]]] = {}
-        for ts, rec in trip_items:
-            day_key = datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y-%m-%d")
-            days_map.setdefault(day_key, []).append((ts, rec))
-
-        trip_places_seq: list[str] = []
-        trip_people_counter: Counter[str] = Counter()
-        trip_route_raw: list[dict[str, Any]] = []
-        total_distance_km = 0.0
-        prev_coord: Optional[tuple[float, float]] = None
-        chapters: list[dict[str, Any]] = []
-
-        for day_num, (day_key, day_items) in enumerate(sorted(days_map.items()), start=1):
-            day_places: list[str] = []
-            day_people: Counter[str] = Counter()
-            day_coords: list[tuple[float, float]] = []
-
-            for ts, rec in day_items:
-                place = str(rec.get("place_tag") or "").strip()
-                if place:
-                    if not day_places or day_places[-1] != place:
-                        day_places.append(place)
-                    if not trip_places_seq or trip_places_seq[-1] != place:
-                        trip_places_seq.append(place)
-                for person in _parse_people_list(rec.get("people_names")):
-                    day_people[person] += 1
-                    trip_people_counter[person] += 1
-                coord = _valid_coords(rec.get("lat"), rec.get("lon"))
-                if coord is not None:
-                    day_coords.append(coord)
-                    if prev_coord is not None:
-                        step_km = haversine_km(prev_coord[0], prev_coord[1], coord[0], coord[1])
-                        if step_km >= 0.05:
-                            total_distance_km += step_km
-                    prev_coord = coord
-                    trip_route_raw.append(
-                        {
-                            "lat": round(coord[0], 5),
-                            "lon": round(coord[1], 5),
-                            "day": day_num,
-                            "date": day_key,
-                            "place": place,
-                            "path": str(rec.get("canonical_path") or rec.get("path") or ""),
-                        }
-                    )
-
-            ranked_day = sorted(
-                (rec for _ts, rec in day_items),
-                key=_highlight_score,
-                reverse=True,
-            )
-            day_video_count = sum(
-                1 for _ts, rec in day_items if str(rec.get("media_type") or "image").lower() == "video"
-            )
-            highlights = [
-                {
-                    "path": str(r.get("canonical_path") or r.get("path") or ""),
-                    "filename": str(r.get("filename") or os.path.basename(str(r.get("canonical_path") or ""))),
-                    "place": str(r.get("place_tag") or ""),
-                    "media_type": str(r.get("media_type") or "image").lower(),
-                    "aesthetic_score": r.get("aesthetic_score"),
-                    "taste_score": r.get("taste_score"),
-                    "xmp_rating": r.get("xmp_rating"),
-                    "is_winner": str(r.get("survey_mark") or "").lower() == "winner",
-                }
-                for r in ranked_day[: max(1, int(max_highlights_per_day))]
-                if (r.get("canonical_path") or r.get("path"))
-            ]
-
-            place_summary = " → ".join(day_places[:4]) if day_places else day_key
-            top_people = [p for p, _cnt in day_people.most_common(5)]
-            vid_suffix = f" · {day_video_count} videos" if day_video_count > 0 else ""
-            chapter_title = f"Day {day_num} · {place_summary} · {len(day_items)} items{vid_suffix}" if day_video_count > 0 else f"Day {day_num} · {place_summary} · {len(day_items)} photos"
-            chapters.append(
-                {
-                    "day_number": day_num,
-                    "date": day_key,
-                    "title": chapter_title,
-                    "photo_count": len(day_items),
-                    "video_count": day_video_count,
-                    "places": day_places,
-                    "people": top_people,
-                    "gps_photo_count": len(day_coords),
-                    "center": (
-                        {
-                            "lat": round(sum(c[0] for c in day_coords) / len(day_coords), 5),
-                            "lon": round(sum(c[1] for c in day_coords) / len(day_coords), 5),
-                        }
-                        if day_coords
-                        else None
-                    ),
-                    "highlights": highlights,
-                    "paths": [
-                        str(rec.get("canonical_path") or rec.get("path") or "")
-                        for _ts, rec in day_items
-                        if (rec.get("canonical_path") or rec.get("path"))
-                    ],
-                }
-            )
-
-        unique_places_title = " → ".join(trip_places_seq[:4]) if trip_places_seq else f"Shoot {start_date}"
-        date_span = start_date if start_date == end_date else f"{start_date} – {end_date}"
-        cover_path = chapters[0]["highlights"][0]["path"] if (chapters and chapters[0]["highlights"]) else ""
-
-        trips_out.append(
-            {
-                "trip_id": f"trip_{start_date}_{trip_idx}",
-                "title": f"{unique_places_title} ({date_span})",
-                "start_date": start_date,
-                "end_date": end_date,
-                "day_count": len(chapters),
-                "photo_count": len(trip_items),
-                "video_count": sum(int(c.get("video_count") or 0) for c in chapters),
-                "places": trip_places_seq,
-                "people": [p for p, _cnt in trip_people_counter.most_common(8)],
-                "distance_km": round(total_distance_km, 1),
-                "cover_path": cover_path,
-                "route_points": _downsample_route(trip_route_raw, max_points=150),
-                "chapters": chapters,
-            }
-        )
+        trips_out.append(_build_trip_dict(trip_items, trip_idx, max_highlights_per_day))
         if len(trips_out) >= max_trips:
             break
 
     return trips_out
+
+
+_TRIPS_CACHE_LOCK = threading.RLock()
+_TRIPS_CACHE: OrderedDict[tuple[Any, ...], dict[str, Any]] = OrderedDict()
+_TRIPS_CACHE_MAX_ENTRIES = 16
+
+
+def clear_trip_chapters_cache() -> None:
+    """Clear the in-memory Trip Chapters LRU cache."""
+    with _TRIPS_CACHE_LOCK:
+        _TRIPS_CACHE.clear()
 
 
 def detect_library_trips(
@@ -279,29 +300,89 @@ def detect_library_trips(
 ) -> dict[str, Any]:
     """Read-only SQLite query & spatio-temporal trip/day clustering on `LibraryStore`."""
     t0 = time.perf_counter()
-    where_clauses = ["m.media_type IN ('image', 'video')"]
-    params: list[Any] = []
-    if not include_offline:
-        where_clauses.append("m.is_offline = 0")
-    if year is not None:
-        where_clauses.append("m.year = ?")
-        params.append(int(year))
+    db_id = str(getattr(library_store, "db_path", id(library_store)))
+    eff_gap_hours = float(gap_hours or 36.0)
+    gap_sec = max(1.0, eff_gap_hours) * 3600.0
+    min_n = max(1, int(min_photos_per_trip))
+    eff_max_trips = max(1, int(max_trips))
+    eff_max_hl = max(1, int(max_highlights_per_day))
 
-    where_sql = " AND ".join(where_clauses)
-    sql = (
-        "SELECT m.canonical_path, m.filename, m.media_type, m.exif_ts, m.mtime, m.lat, m.lon, "
-        "m.place_tag, m.people_names, m.sharpness, m.quality_score, m.aesthetic_score, "
-        "m.xmp_rating, sm.mark AS survey_mark "
-        "FROM media_items m "
-        "LEFT JOIN survey_marks sm ON sm.canonical_path = m.canonical_path COLLATE NOCASE "
-        f"WHERE {where_sql}"  # nosec B608 - strictly parameterized WHERE clauses
-    )
-
-    records: list[dict[str, Any]] = []
     with closing(library_store._connect()) as conn:
-        for r in conn.execute(sql, params).fetchall():
-            records.append(
-                {
+        m_cnt, m_max = conn.execute(
+            "SELECT COUNT(*), COALESCE(MAX(updated_at), 0.0) FROM media_items"
+        ).fetchone()
+        s_cnt = conn.execute("SELECT COUNT(*) FROM survey_marks").fetchone()[0]
+
+        cache_key = (
+            db_id,
+            int(m_cnt or 0),
+            float(m_max or 0.0),
+            int(s_cnt or 0),
+            eff_gap_hours,
+            int(min_photos_per_trip),
+            year,
+            bool(include_offline),
+            int(max_highlights_per_day),
+            int(max_trips),
+        )
+        with _TRIPS_CACHE_LOCK:
+            cached = _TRIPS_CACHE.get(cache_key)
+            if cached is not None:
+                _TRIPS_CACHE.move_to_end(cache_key)
+                return {
+                    **cached,
+                    "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+                }
+
+        winners_lower: set[str] = {
+            str(r[0]).lower()
+            for r in conn.execute("SELECT canonical_path FROM survey_marks WHERE mark = 'winner'").fetchall()
+            if r[0]
+        }
+
+        where_clauses = ["m.media_type IN ('image', 'video')"]
+        params: list[Any] = []
+        if not include_offline:
+            where_clauses.append("m.is_offline = 0")
+        if year is not None:
+            where_clauses.append("m.year = ?")
+            params.append(int(year))
+
+        where_sql = " AND ".join(where_clauses)
+        sql = (
+            "SELECT m.canonical_path, m.filename, m.media_type, m.exif_ts, m.mtime, m.lat, m.lon, "
+            "m.place_tag, m.people_names, m.sharpness, m.quality_score, m.aesthetic_score, "
+            "m.xmp_rating "
+            "FROM media_items m "
+            f"WHERE {where_sql} "  # nosec B608 - strictly parameterized WHERE clauses
+            "ORDER BY COALESCE(m.exif_ts, m.mtime) DESC"
+        )
+
+        trips: list[dict[str, Any]] = []
+        current_trip_desc: list[tuple[float, dict[str, Any]]] = []
+        raw_trip_idx = 0
+        total_scanned = 0
+        done = False
+
+        cur = conn.execute(sql, params)
+        while not done:
+            batch = cur.fetchmany(4096)
+            if not batch:
+                break
+            for r in batch:
+                total_scanned += 1
+                ts_raw = r[3] or r[4]
+                if ts_raw is None:
+                    continue
+                try:
+                    ts = float(ts_raw)
+                except (TypeError, ValueError):
+                    continue
+                if not math.isfinite(ts) or ts <= 0.0:
+                    continue
+
+                cpath = str(r[0] or "")
+                rec = {
                     "canonical_path": r[0],
                     "filename": r[1],
                     "media_type": r[2],
@@ -315,23 +396,41 @@ def detect_library_trips(
                     "quality_score": r[10],
                     "aesthetic_score": r[11],
                     "xmp_rating": r[12],
-                    "survey_mark": r[13],
+                    "survey_mark": "winner" if (cpath and cpath.lower() in winners_lower) else None,
                 }
-            )
 
-    trips = cluster_trips_and_days(
-        records,
-        gap_hours=gap_hours,
-        min_photos_per_trip=min_photos_per_trip,
-        max_highlights_per_day=max_highlights_per_day,
-        max_trips=max_trips,
-    )
-    return {
-        "total_photos_scanned": len(records),
+                if current_trip_desc and (current_trip_desc[-1][0] - ts) > gap_sec:
+                    raw_trip_idx += 1
+                    if len(current_trip_desc) >= min_n:
+                        trip_items_asc = list(reversed(current_trip_desc))
+                        trip_items_asc.sort(key=lambda pair: pair[0])
+                        trips.append(_build_trip_dict(trip_items_asc, raw_trip_idx, eff_max_hl))
+                        if len(trips) >= eff_max_trips:
+                            done = True
+                            break
+                    current_trip_desc = [(ts, rec)]
+                else:
+                    current_trip_desc.append((ts, rec))
+
+        if not done and current_trip_desc and len(trips) < eff_max_trips:
+            raw_trip_idx += 1
+            if len(current_trip_desc) >= min_n:
+                trip_items_asc = list(reversed(current_trip_desc))
+                trip_items_asc.sort(key=lambda pair: pair[0])
+                trips.append(_build_trip_dict(trip_items_asc, raw_trip_idx, eff_max_hl))
+
+    result = {
+        "total_photos_scanned": total_scanned,
         "trip_count": len(trips),
         "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
         "trips": trips,
     }
+    with _TRIPS_CACHE_LOCK:
+        _TRIPS_CACHE[cache_key] = result
+        _TRIPS_CACHE.move_to_end(cache_key)
+        while len(_TRIPS_CACHE) > _TRIPS_CACHE_MAX_ENTRIES:
+            _TRIPS_CACHE.popitem(last=False)
+    return result
 
 
 def _load_offline_country_rings(

@@ -171,8 +171,102 @@ export function createDashboardController({
     }
   }
 
+  async function repairIntegrityIssue(item) {
+    const corruptPath = String(item?.path || "").trim();
+    if (!corruptPath) return;
+
+    let dlg;
+    try {
+      dlg = await apiFetch("/api/dialog/image", { method: "POST" });
+    } catch (err) {
+      showToast(`Backup file picker failed: ${err.message}`, "error");
+      return;
+    }
+    const healthyBackupPath = String(dlg?.path || "").trim();
+    if (!healthyBackupPath) return;
+
+    let dryRes;
+    try {
+      dryRes = await apiFetch("/api/integrity/repair", {
+        method: "POST",
+        body: {
+          corrupt_path: corruptPath,
+          healthy_backup_path: healthyBackupPath,
+          dry_run: true,
+        },
+      });
+    } catch (err) {
+      showToast(`Bit-rot repair verification failed: ${err.message}`, "error");
+      return;
+    }
+
+    if (dryRes?.already_healthy) {
+      showToast(
+        `File already matches backup SHA-256 (${String(dryRes.verified_sha256 || "").slice(0, 12)}…) — no repair needed.`,
+        "info"
+      );
+      return;
+    }
+
+    const verifiedSha = String(dryRes?.verified_sha256 || "");
+    const corruptSha = String(dryRes?.corrupt_sha256 || "");
+    const quarantinePlan = String(dryRes?.planned_quarantine_path || "");
+    const confirmed = typeof showConfirmModal === "function"
+      ? await showConfirmModal(
+          "Confirm Guided Bit-Rot Repair",
+          `Replace damaged file:\n${corruptPath}\n\nWith verified healthy backup (read-only source):\n${healthyBackupPath}\n\n• Verified Backup SHA-256: ${verifiedSha}\n• Current Damaged SHA-256: ${corruptSha}\n• Quarantine Plan (damaged copy preserved first):\n${quarantinePlan}`,
+          "Repair & Verify"
+        )
+      : false;
+    if (!confirmed) return;
+
+    try {
+      const res = await apiFetch("/api/integrity/repair", {
+        method: "POST",
+        body: {
+          corrupt_path: corruptPath,
+          healthy_backup_path: healthyBackupPath,
+          expected_sha256: verifiedSha || undefined,
+          dry_run: false,
+        },
+      });
+      const qPath = String(res?.quarantine_path || quarantinePlan || "").trim();
+      showToast(
+        qPath
+          ? `Bit-rot repaired & SHA-256 verified (${getFileBasename(corruptPath)}). Damaged copy quarantined at ${qPath}`
+          : `Bit-rot repaired & SHA-256 verified (${getFileBasename(corruptPath)}).`,
+        "success"
+      );
+      await fetchIntegrityStatus({ silent: true });
+    } catch (err) {
+      showToast(`Bit-rot repair failed: ${err.message}`, "error");
+    }
+  }
+
   async function exportIntegrityReport(fmt = "json") {
-    const ext = String(fmt).toLowerCase() === "csv" ? "csv" : "json";
+    const mode = String(fmt || "json").toLowerCase();
+    if (mode === "html") {
+      try {
+        const res = await apiFetch("/api/backup/health-report", {
+          method: "POST",
+          body: { scope: state.backupAuditScope || "important" },
+        });
+        const savedPath = String(res?.path || "").trim();
+        showToast(
+          savedPath
+            ? `Archive Health Report (.html) saved to ${savedPath}`
+            : "Exported Archive Health Report (.html).",
+          "success"
+        );
+        if (savedPath && typeof openPath === "function") {
+          openPath(savedPath, "file");
+        }
+      } catch (err) {
+        showToast(`Health Report export failed: ${err.message}`, "error");
+      }
+      return;
+    }
+    const ext = mode === "csv" ? "csv" : "json";
     try {
       const res = await apiFetch("/api/integrity/export", {
         method: "POST",
@@ -395,6 +489,7 @@ export function createDashboardController({
             onRunScrub: (opts) => startIntegrityScrub(opts),
             onCancelScrub: () => cancelIntegrityScrub(),
             onExportReport: (fmt) => exportIntegrityReport(fmt),
+            onRepairIssue: (item) => repairIntegrityIssue(item),
           },
           {
             source: state.dashboardOverviewSource || "session",
@@ -439,6 +534,7 @@ export function createDashboardController({
             onCancelSync: () => cancelBackupSync(),
             onRefresh: () => fetchBackupAudit({ scope: state.backupAuditScope, silent: false }),
             onExport: (fmt) => exportBackupAuditReport(fmt),
+            onExportHealthReport: () => exportIntegrityReport("html"),
           }
         );
       } catch (err) {
@@ -556,9 +652,12 @@ export function createDashboardController({
       const qs = new URLSearchParams({ source: activeSource });
       if (diagnoseBlur) qs.set("diagnose_blur", "true");
       if (force) qs.set("force", "true");
+      const v2Url = force
+        ? "/api/library/optical-lab-v2?force=true"
+        : "/api/library/optical-lab-v2";
       const [data, v2Data] = await Promise.all([
         apiFetch(`/api/analytics/gear?${qs.toString()}`),
-        apiFetch("/api/library/optical-lab-v2").catch(() => null),
+        apiFetch(v2Url).catch(() => null),
       ]);
       state.gearAnalytics = data;
       state.opticalLabV2 = v2Data;
@@ -611,6 +710,7 @@ export function createDashboardController({
     fetchIntegrityStatus,
     startIntegrityScrub,
     cancelIntegrityScrub,
+    repairIntegrityIssue,
     exportIntegrityReport,
     fetchBackupAudit,
     fetchBackupSyncStatus,

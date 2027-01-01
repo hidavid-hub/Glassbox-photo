@@ -27,7 +27,7 @@ from pathlib import Path
 import secrets
 import threading
 import time
-from typing import Any, Optional, Sequence
+from typing import Any, Callable, Optional, Sequence
 
 from PIL import Image, ImageOps
 
@@ -359,6 +359,7 @@ class ProofingPortalManager:
         apply_notes: bool = True,
         dry_run: bool = False,
         photo_ids: Optional[list[str]] = None,
+        is_path_protected: Optional[Callable[[str], bool]] = None,
     ) -> Optional[dict[str, Any]]:
         """Non-destructively sync client proofing favorites, ratings & notes to .xmp sidecars."""
         allowed_ids: Optional[set[str]] = (
@@ -401,6 +402,10 @@ class ProofingPortalManager:
                 desc_val = None
 
             if rating_val is None and not tags_to_add and label_val is None and desc_val is None:
+                continue
+
+            if callable(is_path_protected) and is_path_protected(real_path):
+                skipped.append({"photo_id": pid, "path": real_path, "error": "Protected reference folder"})
                 continue
 
             entry = {

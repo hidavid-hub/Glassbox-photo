@@ -65,7 +65,7 @@ def build_people_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
             if paths:
                 target_paths = [str(p).strip() for p in paths if isinstance(p, str) and p.strip()]
             else:
-                with lib_store._lock, lib_store._connect() as conn:
+                with lib_store._lock, lib_store._connection() as conn:
                     target_paths = [
                         str(r[0])
                         for r in conn.execute("SELECT canonical_path FROM media_items").fetchall()

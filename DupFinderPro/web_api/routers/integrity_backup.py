@@ -145,12 +145,22 @@ def build_integrity_backup_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
             with open(win_long_path(out_path), "w", encoding="utf-8", newline="") as fh:
                 writer = csv.writer(fh)
                 writer.writerow(["status", "filename", "size", "path"])
-                for it in issues:
+                if issues:
+                    for it in issues:
+                        writer.writerow([
+                            str(it.get("status") or ""),
+                            str(it.get("filename") or ""),
+                            int(it.get("size") or 0),
+                            str(it.get("path") or ""),
+                        ])
+                else:
+                    verified_ok = int(summary.get("ok") or summary.get("scrubbed") or 0)
+                    ts_utc = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
                     writer.writerow([
-                        str(it.get("status") or ""),
-                        str(it.get("filename") or ""),
-                        int(it.get("size") or 0),
-                        str(it.get("path") or ""),
+                        "ok",
+                        f"ALL_VERIFIED_OK ({verified_ok} files)",
+                        0,
+                        f"No bit-rot or unreadable files detected ({ts_utc})",
                     ])
         else:
             payload = {
@@ -558,12 +568,13 @@ def build_integrity_backup_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
         if res.get("repaired"):
             try:
                 store = ctx.get_library_store()
-                with closing(store._connect()) as conn:
+                with store._lock, store._connection() as conn:
                     conn.execute(
                         "UPDATE media_items SET integrity_status = 'ok' WHERE canonical_path = ? COLLATE NOCASE",
                         (res["corrupt_path"],),
                     )
                     conn.commit()
+                store.invalidate_facets_cache()
             except Exception as exc:
                 logger.debug("Library integrity status refresh after repair skipped: %s", exc)
         return res
@@ -581,10 +592,11 @@ def build_integrity_backup_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
         scope = str(body.get("scope") or "important").strip().lower()
         store = ctx.get_library_store()
         integ = store.get_integrity_summary(limit_issues=250) if hasattr(store, "get_integrity_summary") else {}
-        catalog_important = _default_collect_catalog_important_paths(min_rating=4)
+        catalog_important = collect_catalog_important_paths(min_rating=4)
         backup = audit_backup_redundancy(
             store,
             scope=scope,
+            hash_cache=get_hash_cache(),
             catalog_important_paths=catalog_important,
             limit=250,
         )
