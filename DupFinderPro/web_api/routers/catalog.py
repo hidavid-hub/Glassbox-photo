@@ -157,6 +157,8 @@ def build_catalog_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
         path_setting_key = (
             "darktable_catalog_path"
             if adapter.provider == "darktable"
+            else "digikam_catalog_path"
+            if adapter.provider == "digikam"
             else "lightroom_catalog_path"
         )
         raw_val = payload.catalog_path if payload.catalog_path is not None else payload.path
@@ -196,6 +198,8 @@ def build_catalog_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
         path_setting_key = (
             "darktable_catalog_path"
             if adapter.provider == "darktable"
+            else "digikam_catalog_path"
+            if adapter.provider == "digikam"
             else "lightroom_catalog_path"
         )
         adapter.disconnect()
@@ -375,6 +379,60 @@ def build_catalog_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
                 status_code=500, detail=f"Failed to write catalog actions file: {e}"
             )
 
+        xmp_synced = 0
+        if adapter.provider == "digikam":
+            with ctx.lock:
+                naming = normalize_xmp_naming(
+                    ctx.settings.get("xmp_sidecar_naming", "filename")
+                )
+            # Build merged per-path XMP updates (ratings, color labels, rejects, tags)
+            xmp_plan: dict[str, dict[str, Any]] = {}
+
+            def _slot(p_in: str) -> dict[str, Any]:
+                nk = os.path.normcase(os.path.normpath(p_in))
+                entry = xmp_plan.get(nk)
+                if entry is None:
+                    entry = {"path": p_in, "rating": None, "label": None, "tags": []}
+                    xmp_plan[nk] = entry
+                return entry
+
+            for r_key, r_paths in clean_ratings.items():
+                r_int = int(r_key)
+                for rp in r_paths:
+                    _slot(rp)["rating"] = r_int
+            for c_key, c_paths in labels.items():
+                c_title = c_key.capitalize()
+                for cp in c_paths:
+                    _slot(cp)["label"] = c_title
+            for pp in clean_picks:
+                sl = _slot(pp)
+                if sl["rating"] is None:
+                    sl["rating"] = 5
+            for rp in clean_rejects:
+                _slot(rp)["rating"] = -1
+            for t_item in clean_tags:
+                t_name = t_item["tag"]
+                for tp in t_item["paths"]:
+                    sl = _slot(tp)
+                    if t_name not in sl["tags"]:
+                        sl["tags"].append(t_name)
+
+            for entry in xmp_plan.values():
+                p_target = entry["path"]
+                if ctx.is_path_protected(p_target) or not os.path.isfile(p_target):
+                    continue
+                try:
+                    write_xmp_metadata(
+                        p_target,
+                        rating=entry["rating"],
+                        label=entry["label"],
+                        tags=entry["tags"] if entry["tags"] else None,
+                        naming=naming,
+                    )
+                    xmp_synced += 1
+                except Exception as exc:
+                    logger.debug("digiKam XMP sync failed for %s: %s", p_target, exc)
+
         counts = res["counts"]
         return {
             "ok": True,
@@ -387,6 +445,7 @@ def build_catalog_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
             "tags": int(counts.get("tags", 0)),
             "ratings": int(counts.get("ratings", 0)),
             "color_labels": int(counts.get("color_labels", 0)),
+            "xmp_synced": xmp_synced,
         }
 
     @router.get("/api/catalog/audit")
@@ -418,6 +477,7 @@ def build_catalog_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
                 "untracked": [],
                 "missing": [],
                 "truncated": False,
+                "sidecar_editors": {"rawtherapee": 0, "art": 0, "total": 0},
             }
         return adapter.audit_folders(
             folders=folders,
@@ -606,11 +666,18 @@ def build_catalog_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
         darktable_found = bool(dt_exe)
         launched = False
         if payload.launch_darktable and dt_exe:
-            try:
-                subprocess.Popen([dt_exe, *valid_paths[:200]])  # nosec B603
-                launched = True
-            except OSError as exc:
-                logger.warning("Failed to launch darktable executable %s: %s", dt_exe, exc)
+            safe_launch_paths = [
+                abs_p
+                for p in valid_paths[:200]
+                for abs_p in (os.path.abspath(p),)
+                if abs_p and not abs_p.startswith("-") and os.path.isfile(abs_p)
+            ]
+            if safe_launch_paths:
+                try:
+                    subprocess.Popen([dt_exe, *safe_launch_paths])  # nosec B603
+                    launched = True
+                except OSError as exc:
+                    logger.warning("Failed to launch darktable executable %s: %s", dt_exe, exc)
 
         return {
             "ok": True,

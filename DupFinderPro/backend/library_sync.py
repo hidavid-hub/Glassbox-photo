@@ -35,6 +35,7 @@ from backend.quality_utils import (
     _to_clean_str,
     _to_float,
 )
+from backend.rt_art_adapter import read_rt_art_sidecar
 from backend.xmp_writer import (
     detect_xmp_develop_edits,
     read_xmp_bundle,
@@ -787,6 +788,17 @@ class LibrarySyncWorker:
                         }
                         has_develop_edits = False
                         eff_xmp_mtime = 0.0
+
+                    # v9.20.0: Read-only RawTherapee (.pp3) & ART (.arp) sidecar fallback
+                    rt_art = read_rt_art_sidecar(cpath)
+                    if rt_art.get("has_sidecar"):
+                        if rt_art.get("edited") and not has_develop_edits:
+                            has_develop_edits = True
+                            xmp_meta["edit_source"] = str(rt_art.get("edit_source") or "")
+                        if xmp_meta.get("rating") is None and rt_art.get("rating") is not None:
+                            xmp_meta["rating"] = rt_art["rating"]
+                        if not xmp_meta.get("label") and rt_art.get("label"):
+                            xmp_meta["label"] = rt_art["label"]
 
                     # Prefer XMP sidecar GPS (e.g. assigned via Map or darktable/LR) over missing/older EXIF GPS
                     eff_lat = img_meta.get("lat")

@@ -205,8 +205,14 @@ export function renderCatalogPillsHtml(meta, isGrid = false) {
   ) {
     return "";
   }
-  const prefix = meta?.catalog_source === "darktable" ? "DT" : "LR";
-  const appLabel = prefix === "DT" ? "darktable" : "Lightroom Classic";
+  const src = String(meta?.catalog_source || "").trim().toLowerCase();
+  const prefix = src === "darktable" ? "DT" : src === "digikam" ? "DK" : "LR";
+  const appLabel =
+    prefix === "DT"
+      ? "darktable"
+      : prefix === "DK"
+        ? "digiKam"
+        : "Lightroom Classic";
   const cls = isGrid ? "grid-card-pill is-lr" : "pill pill-lr";
   const out = [];
   if (typeof meta.lr_rating === "number" && meta.lr_rating > 0) {

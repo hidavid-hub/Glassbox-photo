@@ -1,4 +1,4 @@
-# GlassBox Photo v9.19.2
+# GlassBox Photo v9.20.2
 
 [![Latest Release](https://img.shields.io/github/v/release/hidavid-hub/Glassbox-photo?style=flat-square)](https://github.com/hidavid-hub/Glassbox-photo/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/hidavid-hub/Glassbox-photo/total?style=flat-square&color=brightgreen)](https://github.com/hidavid-hub/Glassbox-photo/releases)
@@ -8,7 +8,7 @@
 **GlassBox Photo** is a **100% Local, Privacy-First Photo Archive, Glass-Box AI Culling & Integrity Suite** for Windows (Standalone & Source) and Linux (Source & Ubuntu CI) — built on multi-core Python engines (`ONNX Runtime`, `PyAV`, `LibRaw`, `SQLite WAL`) and a zero-build desktop Web-UI (`FastAPI` + `PyWebView`).
 
 **Core Design Philosophy:**
-- **Index, Never Own:** Your original photos, RAW files, Lightroom `.lrcat`, and darktable `library.db` remain **100% read-only**. Non-destructive edits live strictly in `.xmp` sidecars or catalog bridge exports.
+- **Index, Never Own:** Your original photos, RAW files, Lightroom `.lrcat`, darktable `library.db`, digiKam `digikam4.db`, and RawTherapee/ART `.pp3`/`.arp` sidecars remain **100% read-only**. Non-destructive edits live strictly in `.xmp` sidecars or catalog bridge exports.
 - **Glass-Box AI:** Every quality, aesthetic, face, and personal-taste score is displayed separately and explained transparently — never hidden behind a black-box number.
 - **Zero Cloud, Zero Telemetry, Zero Preview Bloat:** Everything runs offline on your machine; SQLite stores only compact metadata/indexes and vectors stay in memory-mapped `float16` matrices (`24 MB` thumb + `16 MB` high-res preview LRU caps).
 
@@ -25,7 +25,7 @@
 ---
 
 ## Table of Contents
-1. [What's New in v9.19.2](#whats-new-in-v9192)
+1. [What's New in v9.20.2](#whats-new-in-v9202)
 2. [Two Clean Workspaces: Session vs. Library](#two-clean-workspaces-session-vs-library)
 3. [Session Mode — 9 Scan & Search Engines](#session-mode--9-scan--search-engines)
 4. [Persistent Library Mode, World Map & Time Travel](#persistent-library-mode-world-map--time-travel)
@@ -42,9 +42,11 @@
 
 ---
 
-## What's New in v9.19.2
+## What's New in v9.20.2
 
 | Feature | Highlights |
+| :--- | :--- |
+| **FOSS RAW Ecosystem Bridge: RawTherapee (`.pp3`), ART (`.arp`) & digiKam (`digikam4.db`) (`v9.20.0 – v9.20.2`)** | Strictly **100% read-only** RawTherapee (`.pp3`) & ART (`.arp`) sidecar adapter (`backend/rt_art_adapter.py`) automatically detecting `Rank`, `ColorLabel`, `InTrash`, `Notes`, and real develop edits across Library Sync, Session Mode, and Inspector (protecting developed masters from accidental cleanup); **digiKam (`digikam4.db`) Read-Only Catalog Bridge** (`DigiKamCatalogAdapter`, `mode=ro` + `PRAGMA query_only=ON`) alongside Lightroom Classic & darktable in **Settings → Catalog** with auto-detect, startup auto-reconnect, and **Cross-Catalog Audit** (`GET /api/catalog/audit`) reporting untracked files, missing catalog references, and developed `.pp3`/`.arp` sidecar counts. |
 | :--- | :--- |
 | **Highlight/Shadow Clipping „Blinkies“, Composition Guides & Focus Peaking 2.0 (`v9.19.0 – v9.19.2`)** | Real-time canvas **Clipping Blinkies** (Red = blown highlights `RGB ≥ 253`, Blue = crushed shadows `RGB ≤ 2`, shortcut **`Shift+H`**) across Photo Review Loupe, Compare A/B & Library Inspector; crisp vector **Composition Guides** (**`G`** cycles **Rule of Thirds `3×3`**, **Golden Ratio `φ`**, **Center Crosshair `+`**); multi-color **Focus Peaking 2.0** (Shift-click `Peaking` to cycle Green / Red / Yellow / Cyan); and GPU-composited `translate3d` 60-FPS pan/zoom. |
 | **XMP/IPTC Metadata Templates & Copyright Presets (`v9.18.0 – v9.18.2`)** | Atomic, non-destructive reusable metadata presets (`backend/xmp_templates.py`, `~/.GlassBoxPhoto/xmp_templates.json`) for `dc:creator`, `dc:rights` (Copyright), `xmpRights:UsageTerms`, default location, and base hierarchical tags — preserving `darktable:history`, `crs:*`, ratings, labels, and GPS; built-in **Template Manager** in the XMP Editor modal; optional **auto-apply on SD-Card Ingest (`💾 Import Card…`)** while keeping the SD card 100% read-only; and full byte-exact **`Ctrl+Z` / `Ctrl+Y` Undo/Redo** (`WriteXmpTemplateBatchCommand`). |

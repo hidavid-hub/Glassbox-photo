@@ -127,6 +127,15 @@ def _read_lrcat_sqlite_readonly(db_path: str) -> dict[str, dict[str, Any]]:
     uri_path = f"{Path(db_path).resolve().as_uri()}?mode=ro"
     conn = sqlite3.connect(uri_path, uri=True, timeout=3.0)
     try:
+        for _pragma in (
+            "PRAGMA query_only = ON",
+            "PRAGMA trusted_schema = OFF",
+            "PRAGMA cell_size_check = ON",
+        ):
+            try:
+                conn.execute(_pragma)
+            except sqlite3.Error:
+                pass
         cur = conn.cursor()
         cur.execute("SELECT name FROM sqlite_master WHERE type='table'")
         tables = {str(row[0]) for row in cur.fetchall() if row and row[0]}

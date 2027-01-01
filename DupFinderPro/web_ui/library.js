@@ -2268,7 +2268,12 @@ export class LibraryView {
     const catInfo = facets.catalog && typeof facets.catalog === "object" ? facets.catalog : null;
     let catalogSectionHtml = "";
     if (catInfo?.connected) {
-      const catTitle = catInfo.provider === "darktable" ? "darktable Catalog" : "Lightroom Catalog";
+      const catTitle =
+        catInfo.provider === "darktable"
+          ? "darktable Catalog"
+          : catInfo.provider === "digikam"
+            ? "digiKam Catalog"
+            : "Lightroom Catalog";
       const inCatCount = Number(catInfo.in_catalog ?? 0);
       const untrackedCount = Number(catInfo.untracked ?? 0);
       const catEditedCount = Number(catInfo.catalog_edited ?? 0);
@@ -2880,8 +2885,16 @@ export class LibraryView {
           pills.push(`<span class="${editCls}" title="${escHtml(devInfo.editSource)}">${escHtml(devInfo.label)}</span>`);
         }
         if (devInfo.isPick) {
-          const pickLbl = devInfo.isDarktable ? "DT Pick" : "LR Pick";
-          const pickTitle = devInfo.isDarktable ? "darktable Pick Flag" : "Lightroom Classic Pick Flag";
+          const pickLbl = devInfo.isDarktable
+            ? "DT Pick"
+            : devInfo.isDigikam
+              ? "DK Pick"
+              : "LR Pick";
+          const pickTitle = devInfo.isDarktable
+            ? "darktable Pick Flag"
+            : devInfo.isDigikam
+              ? "digiKam Pick Flag"
+              : "Lightroom Classic Pick Flag";
           pills.push(`<span class="grid-card-pill is-lr is-lr-pick" title="${escHtml(pickTitle)}">${escHtml(pickLbl)}</span>`);
         }
         const ocrPreview = String(item.ocr_text || "").trim();

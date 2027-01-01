@@ -108,6 +108,7 @@ from backend.catalog_bridge import (
     BaseCatalogAdapter,
     CatalogPhotoMeta,
     DarktableCatalogAdapter,
+    DigiKamCatalogAdapter,
     LightroomCatalogAdapter,
     detect_darktable_catalogs,
     export_catalog_actions,
@@ -345,7 +346,7 @@ _PROFILE_NAME_RE = re.compile(r"^[A-Za-z0-9 _-]{1,64}$")
 _VALID_CLEANUP_ACTIONS = ("trash", "vault", "quarantine", "hardlink")
 _VALID_THEMES = ("dark", "light")
 _VALID_DENSITIES = ("comfortable", "compact")
-_VALID_CATALOG_PROVIDERS = ("lightroom", "darktable")
+_VALID_CATALOG_PROVIDERS = ("lightroom", "darktable", "digikam")
 _VALID_AUTO_TAG_LANGUAGES = ("en", "de")
 _VALID_XMP_NAMINGS = ("filename", "stem")
 _VALID_LIBRARY_SORTS = (
@@ -881,9 +882,11 @@ class AppContext:
         self.lightroom_index = LightroomCatalogIndex()
         self.lightroom_adapter = LightroomCatalogAdapter(self.lightroom_index)
         self.darktable_adapter = DarktableCatalogAdapter()
+        self.digikam_adapter = DigiKamCatalogAdapter()
         self.catalog_adapters: dict[str, BaseCatalogAdapter] = {
             "lightroom": self.lightroom_adapter,
             "darktable": self.darktable_adapter,
+            "digikam": self.digikam_adapter,
         }
         self._extra_settings: dict[str, Any] = {}
         self._settings_io_lock = threading.Lock()
@@ -1191,6 +1194,18 @@ class AppContext:
                     logger.warning("Could not auto-load darktable catalog '%s': %s", cleaned_dt, e)
         elif dt_val is None:
             self.settings["darktable_catalog_path"] = None
+
+        dk_val = data.get("digikam_catalog_path")
+        if isinstance(dk_val, str) and dk_val.strip():
+            cleaned_dk = os.path.normpath(dk_val.strip())
+            self.settings["digikam_catalog_path"] = cleaned_dk
+            if os.path.isfile(cleaned_dk) and cleaned_dk.lower().endswith(".db"):
+                try:
+                    self.digikam_adapter.load_catalog_readonly(cleaned_dk)
+                except Exception as e:
+                    logger.warning("Could not auto-load digiKam catalog '%s': %s", cleaned_dk, e)
+        elif dk_val is None:
+            self.settings["digikam_catalog_path"] = None
 
         fc_enabled_val = data.get("face_culling_enabled")
         if isinstance(fc_enabled_val, bool):
@@ -2742,7 +2757,7 @@ def _resolve_catalog_and_xmp_edit_meta(
             cat_meta = None
 
     if path and cat_meta is None:
-        for attr in ("lightroom_adapter", "darktable_adapter"):
+        for attr in ("lightroom_adapter", "darktable_adapter", "digikam_adapter"):
             adapter = getattr(ctx, attr, None)
             if adapter is None or adapter is resolved_adapter:
                 continue
@@ -2775,6 +2790,16 @@ def _resolve_catalog_and_xmp_edit_meta(
         except Exception:
             xmp_edited = False
             xmp_edit_source = ""
+        if not xmp_edited:
+            try:
+                from backend.rt_art_adapter import read_rt_art_sidecar
+
+                rt_res = read_rt_art_sidecar(path)
+                if rt_res.get("edited"):
+                    xmp_edited = True
+                    xmp_edit_source = str(rt_res.get("edit_source") or "")
+            except Exception:
+                pass
 
     if lr_edited:
         eff_prov = catalog_provider
@@ -2783,7 +2808,12 @@ def _resolve_catalog_and_xmp_edit_meta(
                 eff_prov = str(ctx.get_catalog_provider() or "").strip().lower()
             except Exception:
                 eff_prov = ""
-        edit_source = "darktable History" if eff_prov == "darktable" else "Lightroom Catalog"
+        if eff_prov == "darktable":
+            edit_source = "darktable History"
+        elif eff_prov == "digikam":
+            edit_source = "digiKam History"
+        else:
+            edit_source = "Lightroom Catalog"
     elif xmp_edited and xmp_edit_source:
         edit_source = xmp_edit_source
     else:
@@ -4136,10 +4166,12 @@ def create_app(
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e))
 
-        expected_ext = ".db" if provider == "darktable" else ".lrcat"
+        expected_ext = ".db" if provider in ("darktable", "digikam") else ".lrcat"
         file_types = (
             ("darktable Library (*.db)", "All Files (*.*)")
             if provider == "darktable"
+            else ("digiKam Catalog (digikam4.db;*.db)", "All Files (*.*)")
+            if provider == "digikam"
             else ("Lightroom Classic Catalog (*.lrcat)", "All Files (*.*)")
         )
         chosen: Optional[str] = None

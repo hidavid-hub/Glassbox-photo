@@ -101,7 +101,10 @@ export function createCatalogBridgeController({
   }
 
   function normalizeCatalogProvider(provider) {
-    return String(provider || "").trim().toLowerCase() === "darktable" ? "darktable" : "lightroom";
+    const low = String(provider || "").trim().toLowerCase();
+    if (low === "darktable") return "darktable";
+    if (low === "digikam") return "digikam";
+    return "lightroom";
   }
 
   function getCatalogProviderMeta(provider = state.catalogProvider) {
@@ -119,6 +122,21 @@ export function createCatalogBridgeController({
         pluginFolderTitle: "Open darktable companion Lua script folder",
         detectTitle: "Auto-detect local darktable (library.db) catalogs",
         importHint: "run the GlassBox Photo Lua script in darktable",
+      };
+    }
+    if (norm === "digikam") {
+      return {
+        id: "digikam",
+        label: "digiKam",
+        shortLabel: "DK",
+        fileLabel: "digikam4.db",
+        connectText: "Connect digikam4.db…",
+        sendText: "Sync XMP",
+        sendTitle: "digiKam syncs ratings, labels & tags via standard .xmp sidecars",
+        pluginFolderText: "",
+        pluginFolderTitle: "",
+        detectTitle: "Auto-detect local digiKam (digikam4.db) catalogs",
+        importHint: "click Item → Reread Metadata from File in digiKam",
       };
     }
     return {
@@ -152,8 +170,12 @@ export function createCatalogBridgeController({
       el.btnLrDetect.title = meta.detectTitle;
     }
     if (el.btnLrPluginFolder) {
-      el.btnLrPluginFolder.textContent = meta.pluginFolderText;
-      el.btnLrPluginFolder.title = meta.pluginFolderTitle;
+      const hasPluginFolder = Boolean(meta.pluginFolderText);
+      el.btnLrPluginFolder.classList.toggle("hidden", !hasPluginFolder);
+      if (hasPluginFolder) {
+        el.btnLrPluginFolder.textContent = meta.pluginFolderText;
+        el.btnLrPluginFolder.title = meta.pluginFolderTitle;
+      }
     }
     el.btnInstallLrPlugin?.classList.toggle("hidden", meta.id !== "lightroom");
     if (el.btnInstallDtBridge) {

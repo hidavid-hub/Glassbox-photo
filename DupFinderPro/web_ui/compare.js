@@ -179,22 +179,38 @@ export function resolveDevelopInfo(meta, exif = null) {
     .toLowerCase();
 
   const isDarktable = providerRaw === "darktable" || /darktable/i.test(rawSource);
+  const isDigikam = providerRaw === "digikam" || /digikam/i.test(rawSource);
   const isLightroom = providerRaw === "lightroom" || /lightroom/i.test(rawSource);
+  const isRawTherapee = /rawtherapee|\.pp3/i.test(rawSource);
+  const isArt = /\bart\b|\.arp/i.test(rawSource);
 
   let label = "";
   let editSource = rawSource;
   let variantClass = "";
 
   if (lrEdited) {
-    label = isDarktable ? "DT Edited" : "LR Edited";
+    label = isDarktable ? "DT Edited" : isDigikam ? "DK Edited" : "LR Edited";
     if (!editSource) {
-      editSource = isDarktable ? "darktable History" : "Edited in Lightroom Catalog";
+      editSource = isDarktable
+        ? "darktable History"
+        : isDigikam
+          ? "digiKam History"
+          : "Edited in Lightroom Catalog";
     }
     variantClass = "is-lr-edited";
   } else if (xmpEdited) {
     if (isDarktable) {
       label = "DT Edited";
       if (!editSource) editSource = "darktable XMP";
+    } else if (isDigikam) {
+      label = "DK Edited";
+      if (!editSource) editSource = "digiKam XMP";
+    } else if (isRawTherapee) {
+      label = "RT Edited";
+      if (!editSource) editSource = "RawTherapee (.pp3)";
+    } else if (isArt) {
+      label = "ART Edited";
+      if (!editSource) editSource = "ART (.arp)";
     } else if (isLightroom) {
       label = "LR Edited";
       if (!editSource) editSource = "Lightroom XMP";
@@ -225,6 +241,9 @@ export function resolveDevelopInfo(meta, exif = null) {
     lrEdited,
     xmpEdited,
     isDarktable,
+    isDigikam,
+    isRawTherapee,
+    isArt,
     isPick,
     rating,
     label,

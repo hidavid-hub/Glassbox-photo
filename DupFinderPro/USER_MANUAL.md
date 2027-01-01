@@ -1,6 +1,6 @@
-# GlassBox Photo v9.19.2 — Complete Illustrated User Manual
+# GlassBox Photo v9.20.2 — Complete Illustrated User Manual
 
-Welcome to **GlassBox Photo v9.19.2** — your **100% Local, Privacy-First Photo Archive, Glass-Box AI Culling & Integrity Suite** for Windows 10/11 (Standalone & Source) and Linux (Source & Ubuntu CI).
+Welcome to **GlassBox Photo v9.20.2** — your **100% Local, Privacy-First Photo Archive, Glass-Box AI Culling & Integrity Suite** for Windows 10/11 (Standalone & Source) and Linux (Source & Ubuntu CI).
 
 Whether you just returned from vacation with 2,000 burst shots on an SD card or you manage a 250,000-photo multi-drive family and client archive alongside **darktable** or **Adobe Lightroom Classic**, this guide walks you through every button, badge, and workflow step by step — in plain English, with zero intimidating jargon.
 
@@ -797,6 +797,21 @@ You can connect GlassBox Photo and darktable in under 60 seconds using the built
    - Switch to **Adobe Lightroom Classic** and click **Library → Plug-in Extras → Import Actions from GlassBox Photo** *(also available under File → Plug-in Extras)*.
    - Lightroom flags every duplicate as **Rejected (`X`)** inside your catalog! Now simply press `Ctrl+Backspace` (*Photo → Delete Rejected Photos…*) inside Lightroom Classic whenever you're ready to remove them cleanly from both catalog and disk.
    - *(If you edited `.xmp` captions or tags directly on already-imported photos, select them in Lightroom Grid and choose **Metadata → Read Metadata from Files**.)*
+
+---
+
+### Read-Only FOSS Ecosystem: **digiKam (`digikam4.db`)**, **RawTherapee (`.pp3`)** & **ART (`.arp`)** *(New in v9.20.x)*
+
+GlassBox Photo natively extends its read-only philosophy across the wider FOSS photography ecosystem:
+
+- **digiKam (`digikam4.db`) Read-Only Catalog Bridge:**
+  1. Open **Settings (`⚙`) → Catalog** and select **`digiKam`** in the 3-way provider switcher (`Lightroom | darktable | digiKam`).
+  2. Click **`Auto-Detect`** (or **`Connect digikam4.db…`**) to attach your `digikam4.db` SQLite database strictly in read-only mode (`mode=ro` + `PRAGMA query_only=ON` — zero writes, zero WAL locks).
+  3. GlassBox Photo immediately surfaces your digiKam star ratings (`ImageInformation`), Pick Labels (`Accepted` / `Rejected`), Color Labels (`Red`–`Purple`), user tags, and develop history (`ImageHistory` / `ImageRelations`), and supports **Catalog vs. Disk Audit** (`Dashboard`) to spot untracked disk files or missing catalog entries.
+- **RawTherapee (`.pp3`) & ART (`.arp`) Auto-Detected Sidecars (Read-Only):**
+  - No setup required — whenever a photo has a matching `.pp3` (RawTherapee) or `.arp` (ART) sidecar (`IMG_1234.ARW.pp3` or `IMG_1234.pp3`), GlassBox Photo automatically reads `Rank`, `ColorLabel`, `InTrash`, `Notes`, and real develop edits (ignoring untouched default profiles) strictly read-only.
+  - Developed RawTherapee/ART masters are protected against accidental cleanup in Smart Select & Auto-Cull and reported under `sidecar_editors` in **Catalog vs. Disk Audit**.
+- **XMP Sidecar Naming Tip:** Keep **`IMG_1234.JPG.xmp (darktable / digiKam / RT / ART)`** selected for FOSS editors so RAW+JPEG pairs never collide; digiKam also reads **`IMG_1234.xmp (Lightroom / Adobe / digiKam compat)`** if you share folders with Adobe tools.
 
 ---
 

@@ -68,8 +68,19 @@ function buildCatalogAuditCardHtml(catalogAudit) {
   const providerRaw = String(catalogAudit.provider || "").trim().toLowerCase();
   const providerLabel = providerRaw === "darktable"
     ? "darktable"
-    : providerRaw === "lightroom"
-      ? "Lightroom Classic"
+    : providerRaw === "digikam"
+      ? "digiKam"
+      : providerRaw === "lightroom"
+        ? "Lightroom Classic"
+        : "";
+  const sidecarEditors = catalogAudit.sidecar_editors && typeof catalogAudit.sidecar_editors === "object"
+    ? catalogAudit.sidecar_editors
+    : null;
+  const rtEditedCount = Number(sidecarEditors?.rawtherapee || 0);
+  const artEditedCount = Number(sidecarEditors?.art || 0);
+  const sidecarBadgeHtml =
+    rtEditedCount > 0 || artEditedCount > 0
+      ? `<span class="audit-counter-badge" title="Developed RawTherapee (.pp3) / ART (.arp) sidecars detected read-only">RT/ART Edited (${(rtEditedCount + artEditedCount).toLocaleString()})</span>`
       : "";
 
   const rawUntracked =
@@ -141,10 +152,11 @@ function buildCatalogAuditCardHtml(catalogAudit) {
       <summary class="dash-collapsible-summary">
         <div class="dash-collapsible-summary-main">
           <div class="catalog-audit-title-group">
-            <h3 data-help-title="Catalog vs. Disk Audit" data-help-body="Compares your Lightroom or darktable catalog against your real folders on disk to find photos that are missing from your catalog or no longer on your drive.">Catalog vs. Disk Audit${providerLabel ? ` <span class="set-card-subtitle">(${escapeHtml(providerLabel)})</span>` : ""}</h3>
+            <h3 data-help-title="Catalog vs. Disk Audit" data-help-body="Compares your Lightroom, darktable, or digiKam catalog against your real folders on disk to find photos that are missing from your catalog or no longer on your drive.">Catalog vs. Disk Audit${providerLabel ? ` <span class="set-card-subtitle">(${escapeHtml(providerLabel)})</span>` : ""}</h3>
             <div class="catalog-audit-counters">
               <span class="audit-counter-badge is-untracked" title="Files on disk inside scanned folders not yet imported into your catalog">Untracked on Disk (${untrackedCount.toLocaleString()})</span>
               <span class="audit-counter-badge is-missing" title="Catalog entries whose files are missing on disk">Missing on Disk (${missingCount.toLocaleString()})</span>
+              ${sidecarBadgeHtml}
             </div>
           </div>
         </div>

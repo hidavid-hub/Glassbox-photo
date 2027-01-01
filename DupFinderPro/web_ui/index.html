@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>GlassBox Photo v9.19.2</title>
+  <title>GlassBox Photo v9.20.2</title>
   <link rel="icon" type="image/png" href="/static/glassbox_icon.png" />
   <link rel="stylesheet" href="/static/styles_tokens.css" />
   <link rel="stylesheet" href="/static/styles.css" />
@@ -24,7 +24,7 @@
             <img src="/static/glassbox_icon.png" alt="" width="24" height="24" />
           </span>
           <span class="brand-name" id="app-name">GlassBox Photo</span>
-          <span class="version-badge" id="app-version">v9.19.2</span>
+          <span class="version-badge" id="app-version">v9.20.2</span>
         </div>
         <div id="workspace-switcher" class="workspace-switcher" role="tablist" aria-label="Workspace Mode">
           <button type="button" id="btn-ws-session" class="ws-tab active" role="tab" aria-selected="true" data-help-title="Session Mode" data-help-body="Quickly scan one or more folders to find duplicates, sort photo bursts, or pick your best shots — without adding them to your main Library.">Session</button>
@@ -211,6 +211,7 @@
                 <div class="segmented-control segmented-sm catalog-provider-control" id="catalog-provider-control" role="radiogroup" aria-label="Photo Catalog Provider">
                   <button class="seg-btn active" type="button" data-catalog-provider="lightroom" aria-pressed="true">Lightroom</button>
                   <button class="seg-btn" type="button" data-catalog-provider="darktable" aria-pressed="false">darktable</button>
+                  <button class="seg-btn" type="button" data-catalog-provider="digikam" aria-pressed="false">digiKam</button>
                 </div>
                 <div class="settings-cache-meta" id="lr-status-text">Not connected</div>
                 <div class="settings-btn-row lr-btn-row">
@@ -227,6 +228,7 @@
                   <input type="checkbox" id="chk-catalog-edited-previews" class="file-checkbox" checked />
                   <span>Show edited catalog previews (LR / darktable cache)</span>
                 </label>
+                <div class="settings-cache-meta" id="rt-art-sidecar-hint" style="margin-top:4px;">&#10003; RawTherapee (<code>.pp3</code>) &amp; ART (<code>.arp</code>) sidecars auto-detected (read-only)</div>
                 <div class="settings-hint hidden" id="catalog-preview-cache-hint"></div>
               </div>
 
@@ -236,8 +238,8 @@
                   <div class="settings-autotag-field">
                     <label class="settings-sub-label" for="select-xmp-naming">XMP Sidecar Naming</label>
                     <select class="input-select select-compact settings-select" id="select-xmp-naming">
-                      <option value="filename">IMG_1234.JPG.xmp (darktable)</option>
-                      <option value="stem">IMG_1234.xmp (Adobe/LR)</option>
+                      <option value="filename">IMG_1234.JPG.xmp (darktable / digiKam / RT / ART)</option>
+                      <option value="stem">IMG_1234.xmp (Lightroom / Adobe / digiKam compat)</option>
                     </select>
                   </div>
                   <div class="settings-autotag-row">
@@ -356,7 +358,7 @@
               <div class="settings-section">
                 <div class="settings-about-brand">
                   <span class="settings-section-title">GlassBox Photo</span>
-                  <span class="version-badge" id="settings-about-version">v9.19.2</span>
+                  <span class="version-badge" id="settings-about-version">v9.20.2</span>
                 </div>
                 <div class="settings-hint">Local AI-powered duplicate photo, video &amp; audio finder with Recovery Vault and Lightroom / darktable sync.</div>
                 <div class="settings-btn-row update-check-actions">
@@ -1017,7 +1019,7 @@
       </aside>
     </div>
 
-    <!-- Persistent Library Workspace (v9.19.2) -->
+    <!-- Persistent Library Workspace (v9.20.2) -->
     <section id="library-workspace" class="library-workspace hidden" aria-label="Persistent Library Workspace">
       <div class="library-topbar">
         <div class="library-topbar-search">
@@ -1183,6 +1185,12 @@
     <button class="ctx-item" data-ctx="identify-faces" role="menuitem">Assign / Train Faces&hellip;</button>
     <button class="ctx-item" data-ctx="extract-ocr" role="menuitem">Extract Text (OCR)&hellip;</button>
     <button class="ctx-item" data-ctx="edit-xmp" role="menuitem">Edit XMP Metadata&hellip;</button>
+    <div class="ctx-submenu-wrap" id="ctx-xmp-template-wrap">
+      <button type="button" class="ctx-item ctx-has-submenu" id="ctx-apply-xmp-template" aria-haspopup="menu" aria-expanded="false" role="menuitem">
+        <span>Apply XMP Template</span><span class="ctx-submenu-arrow" aria-hidden="true">&#9656;</span>
+      </button>
+      <div class="ctx-submenu" id="ctx-xmp-template-submenu" role="menu"></div>
+    </div>
     <button type="button" class="ctx-item" id="ctx-assign-gps" data-ctx="assign-gps" role="menuitem">Assign GPS Location on Map&hellip;</button>
     <button class="ctx-item" data-ctx="vlm-caption" role="menuitem">Generate AI Captions (.xmp)&hellip;</button>
     <button class="ctx-item" data-ctx="vlm-compare" role="menuitem">Compare Selected with Local VLM&hellip;</button>
@@ -1212,7 +1220,7 @@
     </div>
   </div>
 
-  <!-- Fullscreen Knockout Survey View Overlay (v9.19.2) -->
+  <!-- Fullscreen Knockout Survey View Overlay (v9.20.2) -->
   <div class="survey-overlay hidden" id="survey-overlay" role="dialog" aria-modal="true" aria-label="Knockout Survey View"></div>
 
   <!-- In-App Confirmation Modal (PyWebView-safe replacement for window.confirm) -->
@@ -1433,7 +1441,7 @@
       <div class="modal-header-row">
         <div class="about-title-group">
           <h3 class="modal-title" id="about-modal-title">GlassBox Photo</h3>
-          <span class="version-badge" id="about-version-badge">v9.19.2</span>
+          <span class="version-badge" id="about-version-badge">v9.20.2</span>
         </div>
         <button type="button" class="icon-btn icon-btn-sm" id="btn-about-close-x" title="Close (Esc)" aria-label="Close">&times;</button>
       </div>
@@ -1736,7 +1744,7 @@
     </div>
   </div>
 
-  <!-- Document Deduplication (OCR) Modal (v9.19.2) -->
+  <!-- Document Deduplication (OCR) Modal (v9.20.2) -->
   <div class="modal-backdrop hidden" id="ocr-doc-modal" role="dialog" aria-modal="true" aria-labelledby="ocr-doc-modal-title">
     <div class="modal-card modal-card-wide">
       <div class="modal-header-row">
@@ -1755,7 +1763,7 @@
     </div>
   </div>
 
-  <!-- Library Video Player & Frame Grab Modal (v9.19.2) -->
+  <!-- Library Video Player & Frame Grab Modal (v9.20.2) -->
   <div class="modal-backdrop hidden" id="lib-video-modal" role="dialog" aria-modal="true" aria-labelledby="lib-video-modal-title">
     <div class="modal-card modal-card-wide">
       <div class="modal-header-row">
@@ -2336,7 +2344,7 @@
     </div>
   </div>
 
-  <!-- XMP Sidecar Conflict Diff Modal (v9.19.2) -->
+  <!-- XMP Sidecar Conflict Diff Modal (v9.20.2) -->
   <div class="modal-backdrop hidden" id="xmp-conflict-modal" role="dialog" aria-modal="true" aria-labelledby="xmp-conflict-modal-title">
     <div class="modal-card modal-card-wide xmp-conflict-modal-card">
       <div class="modal-header-row">
@@ -2355,7 +2363,7 @@
     </div>
   </div>
 
-  <!-- Assign GPS Location on Map Modal (v9.19.2: Pin + GPX Track Log) -->
+  <!-- Assign GPS Location on Map Modal (v9.20.2: Pin + GPX Track Log) -->
   <div id="geo-assign-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="geo-assign-modal-title">
     <div class="modal-card modal-card-wide modal-card-geo-assign">
       <div class="modal-header-row">

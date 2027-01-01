@@ -1,4 +1,4 @@
-# GlassBox Photo v9.19.2
+# GlassBox Photo v9.20.2
 
 [![Latest Release](https://img.shields.io/github/v/release/hidavid-hub/Glassbox-photo?style=flat-square)](https://github.com/hidavid-hub/Glassbox-photo/releases/latest)
 [[User Manual]](https://hidavid-hub.github.io/Glassbox-photo/DupFinderPro/USER_MANUAL.html)
@@ -10,7 +10,7 @@
 
 Built on multi-core Python engines (`ONNX Runtime`, `PyAV`, `LibRaw`, `SQLite WAL`) and a zero-build desktop Web-UI (`FastAPI` + `PyWebView`).
 
-- **Index, Never Own:** Your original photos, RAWs, Adobe Lightroom Classic `.lrcat`, and darktable `library.db` remain **100% read-only**. Non-destructive edits live strictly in `.xmp` sidecars or catalog bridge actions.
+- **Index, Never Own:** Your original photos, RAWs, Adobe Lightroom Classic `.lrcat`, darktable `library.db`, digiKam `digikam4.db`, and RawTherapee/ART `.pp3`/`.arp` sidecars remain **100% read-only**. Non-destructive edits live strictly in `.xmp` sidecars or catalog bridge actions.
 - **Glass-Box AI:** Every quality, sharpness, aesthetic, face, and personal-taste score is displayed separately and explained transparently — never hidden behind a black-box number.
 - **Zero Cloud, Zero Telemetry, Zero Subscriptions:** Runs completely offline on your PC (with an optional, off-by-default LAN QR Mobile Companion for couch-culling & Wi-Fi photo transfer).
 

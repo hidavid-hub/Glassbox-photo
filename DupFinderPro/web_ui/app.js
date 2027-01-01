@@ -5227,6 +5227,19 @@ function showContextMenu(x, y, path, options = {}) {
   if (editXmpBtn) {
     editXmpBtn.disabled = isProtected || isOffline || isAudio;
   }
+  const applyTplBtn = el.contextMenu.querySelector("#ctx-apply-xmp-template");
+  const tplSubmenu = el.contextMenu.querySelector("#ctx-xmp-template-submenu");
+  const tplWrap = el.contextMenu.querySelector("#ctx-xmp-template-wrap");
+  if (applyTplBtn && tplSubmenu && tplWrap) {
+    const tplDisabled = isProtected || isOffline || isAudio;
+    applyTplBtn.disabled = tplDisabled;
+    applyTplBtn.setAttribute("aria-expanded", "false");
+    tplWrap.classList.remove("is-open");
+    tplSubmenu.classList.toggle("is-disabled", tplDisabled);
+    if (!tplDisabled) {
+      populateContextXmpTemplateSubmenu(tplSubmenu);
+    }
+  }
   const compareAbBtn = el.contextMenu.querySelector("#ctx-compare-ab") || el.contextMenu.querySelector('[data-ctx="compare-ab"]');
   if (compareAbBtn) {
     const canCompare =
@@ -5309,10 +5322,63 @@ function showContextMenu(x, y, path, options = {}) {
   const top = Math.min(y, window.innerHeight - rect.height - 8);
   el.contextMenu.style.left = `${Math.max(8, left)}px`;
   el.contextMenu.style.top = `${Math.max(8, top)}px`;
+  const tplSubmenuPos = el.contextMenu.querySelector("#ctx-xmp-template-submenu");
+  if (tplSubmenuPos) {
+    tplSubmenuPos.classList.toggle("flip-left", Math.max(8, left) + rect.width + 240 > window.innerWidth);
+  }
+}
+
+let _ctxXmpTemplateLoadSeq = 0;
+
+async function populateContextXmpTemplateSubmenu(submenuEl) {
+  if (!submenuEl) return;
+  const seq = ++_ctxXmpTemplateLoadSeq;
+  submenuEl.innerHTML = `<div class="ctx-submenu-empty">Loading templates&hellip;</div>`;
+  try {
+    const data = await apiFetch("/api/xmp/templates");
+    if (seq !== _ctxXmpTemplateLoadSeq) return;
+    const templates = Array.isArray(data?.templates) ? data.templates : [];
+    const itemsHtml = templates.length
+      ? templates
+          .map(
+            (t) =>
+              `<button type="button" class="ctx-item" data-ctx="apply-xmp-template" data-template-id="${escapeHtml(String(t.id || ""))}" data-template-name="${escapeHtml(String(t.name || ""))}" role="menuitem">${escapeHtml(String(t.name || "Untitled"))}</button>`
+          )
+          .join("")
+      : `<div class="ctx-submenu-empty">No templates saved yet</div>`;
+    submenuEl.innerHTML = `${itemsHtml}<div class="ctx-sep"></div><button type="button" class="ctx-item" data-ctx="edit-xmp" role="menuitem">+ Manage Templates&hellip;</button>`;
+  } catch {
+    if (seq !== _ctxXmpTemplateLoadSeq) return;
+    submenuEl.innerHTML = `<div class="ctx-submenu-empty">Could not load templates</div><div class="ctx-sep"></div><button type="button" class="ctx-item" data-ctx="edit-xmp" role="menuitem">+ Manage Templates&hellip;</button>`;
+  }
+}
+
+async function applyXmpTemplateFromContextMenu(templateId, templateName, paths, source) {
+  if (!templateId || !Array.isArray(paths) || !paths.length) return;
+  setActionBusy(true);
+  try {
+    const res = await apiFetch("/api/xmp/templates/apply", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ template_id: templateId, paths }),
+    });
+    const updated = Number(res?.updated ?? paths.length);
+    const label = templateName || templateId;
+    showToast(`Applied XMP template "${label}" to ${updated} photo${updated === 1 ? "" : "s"} (Ctrl+Z to undo).`, "success");
+    if (typeof fetchUndoRedoState === "function") fetchUndoRedoState();
+    if (source === "library" && typeof libraryView?.loadItems === "function") {
+      libraryView.loadItems();
+    }
+  } catch (err) {
+    showToast(`Failed to apply XMP template: ${err?.message || err}`, "error");
+  } finally {
+    setActionBusy(false);
+  }
 }
 
 function hideContextMenu() {
   el.contextMenu.classList.add("hidden");
+  el.contextMenu.querySelector("#ctx-xmp-template-wrap")?.classList.remove("is-open");
   state.contextPath = null;
   state.contextSource = "session";
   state.contextLibraryItem = null;
@@ -8937,6 +9003,13 @@ function wireEvents() {
     });
   });
   el.contextMenu.addEventListener("click", (e) => {
+    const tplParentBtn = e.target.closest("#ctx-apply-xmp-template");
+    if (tplParentBtn && !tplParentBtn.disabled) {
+      const wrap = el.contextMenu.querySelector("#ctx-xmp-template-wrap");
+      const open = wrap?.classList.toggle("is-open");
+      tplParentBtn.setAttribute("aria-expanded", open ? "true" : "false");
+      return;
+    }
     const item = e.target.closest("[data-ctx]");
     if (!item || item.disabled || !state.contextPath) return;
     const p = state.contextPath;
@@ -8990,6 +9063,17 @@ function wireEvents() {
       } else {
         openXmpEditorModal([p]);
       }
+    }
+    else if (action === "apply-xmp-template") {
+      const tplId = item.dataset.templateId || "";
+      const tplName = item.dataset.templateName || "";
+      const tplTargets =
+        source === "library" && libraryView.selectedPaths.size > 1 && libraryView.selectedPaths.has(p)
+          ? [...libraryView.selectedPaths]
+          : source !== "library" && state.selectedPaths.size > 1 && state.selectedPaths.has(p)
+            ? [...state.selectedPaths]
+            : [p];
+      applyXmpTemplateFromContextMenu(tplId, tplName, tplTargets, source);
     }
     else if (action === "compare-ab") {
       if (source === "library" && libraryView.selectedPaths.size >= 2) {

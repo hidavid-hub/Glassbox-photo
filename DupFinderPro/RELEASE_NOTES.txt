@@ -1,9 +1,59 @@
 ================================================================================
 GLASSBOX PHOTO — RELEASE NOTES
-Version: 9.19.2
+Version: 9.20.2
 Date:    2027-01-01
 ================================================================================
 
+v9.20.2 — CROSS-CATALOG AUDIT (DIGIKAM / RAWTHERAPEE / ART) & FOSS DOCS
+--------------------------------------------------------------------------------
+1. Cross-Catalog Audit & Edit Protection (`backend/catalog_bridge.py`,
+   `web_api/routers/catalog.py`, `web_api/server.py`):
+   - Extended `BaseCatalogAdapter.audit_folders()` & `GET /api/catalog/audit` to
+     work seamlessly with `DigiKamCatalogAdapter` and report developed
+     RawTherapee (`.pp3`) & ART (`.arp`) sidecar counts (`sidecar_editors`).
+   - Updated `_resolve_catalog_and_xmp_edit_meta()` to inspect `digikam_adapter`
+     (`"digiKam History"`) and fall back to read-only `read_rt_art_sidecar()`
+     (`"RawTherapee (.pp3)"` / `"ART (.arp)"`) so Session Mode & Inspector
+     protect developed FOSS masters from accidental cleanup.
+   - Added startup auto-reconnect for saved `digikam_catalog_path` in
+     `AppContext._load_settings()`.
+
+2. FOSS Community Documentation & Tests (`README.md`, `DupFinderPro/README.md`,
+   `DupFinderPro/USER_MANUAL.md`, `DupFinderPro/USER_MANUAL.html`,
+   `tests/test_v9202_foss_ecosystem_audit.py`):
+   - Documented digiKam (`digikam4.db`), RawTherapee (`.pp3`), and ART (`.arp`)
+     read-only workflows and XMP sidecar naming guidance.
+   - Added end-to-end tests for digiKam catalog audit, RT/ART sidecar edit
+     detection, and Settings UI controls, and registered them in Ubuntu CI.
+
+================================================================================
+v9.20.1 — DIGIKAM (DIGIKAM4.DB) READ-ONLY CATALOG BRIDGE
+--------------------------------------------------------------------------------
+1. Read-Only digiKam Catalog Adapter (`backend/catalog_bridge.py`,
+   `web_api/server.py`, `web_api/routers/catalog.py`, `web_ui/index.html`):
+   - Added `DigiKamCatalogAdapter` and `detect_digikam_catalogs()` opening
+     `digikam4.db` strictly read-only (`mode=ro` + `PRAGMA query_only=ON`).
+   - Indexes digiKam ratings (`ImageInformation`), Pick Labels (Accepted /
+     Rejected), Color Labels (Red / Yellow / Green / Blue / Purple), user tags
+     (`Tags`/`ImageTags`), and develop history (`ImageHistory`/`ImageRelations`).
+   - Added **`digiKam`** alongside **`Lightroom`** and **`darktable`** in the
+     Settings → Catalog provider selector (`_VALID_CATALOG_PROVIDERS`).
+
+================================================================================
+v9.20.0 — RAWTHERAPEE (.PP3) & ART (.ARP) READ-ONLY SIDECAR ADAPTER
+--------------------------------------------------------------------------------
+1. Pure-Python Read-Only `.pp3` / `.arp` Parser (`backend/rt_art_adapter.py`,
+   `backend/library_sync.py`, `build_exe.py`):
+   - Supports both `IMG_1234.ARW.pp3` / `IMG_1234.pp3` (RawTherapee) and
+     `IMG_1234.ARW.arp` / `IMG_1234.arp` (ART) sidecar naming conventions.
+   - Parses `Rank` (`1–5`), `ColorLabel` (`Red`/`Yellow`/`Green`/`Blue`/`Purple`),
+     `InTrash` (`-1` rejected), `Notes`, and real develop edits (exposure
+     compensation, crop, B&W, sharpening, tone curves, log encoding, etc.) while
+     ignoring untouched default profiles.
+   - Integrated read-only into `LibrarySyncWorker` so RawTherapee & ART edits
+     appear in Library Mode and protect developed masters from accidental cleanup.
+
+================================================================================
 v9.19.2 — 60-FPS GPU ZOOM COMPOSITING, UI CONTRAST AUDIT & DOCS SYNC
 --------------------------------------------------------------------------------
 1. 60-FPS GPU-Composited Pan/Zoom (`web_ui/compare.js`, `web_ui/styles.css`):

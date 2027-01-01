@@ -38,6 +38,7 @@ from config import (
     LIGHTROOM_PLUGIN_DIR,
     LIGHTROOM_REJECTS_FILE,
 )
+from utils.helpers import win_long_path
 
 logger = logging.getLogger(__name__)
 
@@ -263,6 +264,7 @@ class BaseCatalogAdapter(ABC):
                 "untracked": [],
                 "missing": [],
                 "truncated": False,
+                "sidecar_editors": {"rawtherapee": 0, "art": 0, "total": 0},
             }
 
         ext_set = {
@@ -278,8 +280,12 @@ class BaseCatalogAdapter(ABC):
             if isinstance(p, str) and p.strip()
         }
 
+        from backend.rt_art_adapter import find_rt_art_sidecar, read_rt_art_sidecar
+
         untracked: list[dict[str, Any]] = []
         untracked_count = 0
+        rt_edited_count = 0
+        art_edited_count = 0
         seen_disk: set[str] = set()
         for root_dir in audited_folders:
             for dirpath, _dirnames, filenames in os.walk(root_dir):
@@ -292,6 +298,14 @@ class BaseCatalogAdapter(ABC):
                     if key in seen_disk:
                         continue
                     seen_disk.add(key)
+                    sc_path, sc_editor = find_rt_art_sidecar(full_path)
+                    if sc_path and sc_editor:
+                        rt_info = read_rt_art_sidecar(full_path)
+                        if rt_info.get("edited"):
+                            if sc_editor == "rawtherapee":
+                                rt_edited_count += 1
+                            elif sc_editor == "art":
+                                art_edited_count += 1
                     if key not in indexed_norm_set:
                         untracked_count += 1
                         if len(untracked) < safe_limit:
@@ -350,6 +364,11 @@ class BaseCatalogAdapter(ABC):
             "untracked": untracked,
             "missing": missing,
             "truncated": truncated,
+            "sidecar_editors": {
+                "rawtherapee": rt_edited_count,
+                "art": art_edited_count,
+                "total": rt_edited_count + art_edited_count,
+            },
         }
 
 
@@ -505,6 +524,22 @@ def _read_darktable_schema_version(cur: sqlite3.Cursor) -> Optional[int]:
 _DT_VERSION_WARNED: set[tuple[str, int]] = set()
 
 
+_MAX_CATALOG_SNAPSHOT_BYTES = 4 * 1024 * 1024 * 1024  # 4 GB safety cap for temp snapshots
+
+
+def _harden_readonly_sqlite(conn: sqlite3.Connection) -> None:
+    """Applies defensive SQLite PRAGMAs for untrusted external catalog databases."""
+    for pragma in (
+        "PRAGMA query_only = ON",
+        "PRAGMA trusted_schema = OFF",
+        "PRAGMA cell_size_check = ON",
+    ):
+        try:
+            conn.execute(pragma)
+        except sqlite3.Error:
+            pass
+
+
 def _read_darktable_sqlite_readonly(
     db_path: str,
 ) -> tuple[dict[str, CatalogPhotoMeta], Optional[int]]:
@@ -512,6 +547,7 @@ def _read_darktable_sqlite_readonly(
     uri_path = f"{Path(db_path).resolve().as_uri()}?mode=ro"
     conn = sqlite3.connect(uri_path, uri=True, timeout=3.0)
     try:
+        _harden_readonly_sqlite(conn)
         cur = conn.cursor()
         schema_version = _read_darktable_schema_version(cur)
         if schema_version is not None and (schema_version < 1 or schema_version > 60):
@@ -889,6 +925,8 @@ class DarktableCatalogAdapter(BaseCatalogAdapter):
                     norm_path,
                     lock_err,
                 )
+                if os.path.getsize(norm_path) > _MAX_CATALOG_SNAPSHOT_BYTES:
+                    raise ValueError("darktable catalog exceeds 4 GB temporary snapshot safety limit.")
                 tmp_dir_path = tempfile.mkdtemp(prefix="dupfinder_dt_")
                 base_name = os.path.basename(norm_path)
                 tmp_db_path = os.path.join(tmp_dir_path, base_name)
@@ -1017,6 +1055,355 @@ class DarktableCatalogAdapter(BaseCatalogAdapter):
     ) -> dict[str, Any]:
         target = output_file if output_file else DARKTABLE_REJECTS_FILE
         return export_darktable_rejects(paths, output_file=target)
+
+
+# ---------------------------------------------------------------------------
+# digiKam (`digikam4.db`) Read-Only Catalog Bridge (v9.20.1)
+# ---------------------------------------------------------------------------
+
+_DIGIKAM_COLOR_TAGS: dict[str, str] = {
+    "color label red": "Red",
+    "color label orange": "Red",
+    "color label yellow": "Yellow",
+    "color label green": "Green",
+    "color label blue": "Blue",
+    "color label magenta": "Purple",
+    "color label purple": "Purple",
+}
+
+
+def detect_digikam_catalogs(
+    search_roots: Optional[list[str]] = None,
+) -> list[dict[str, Any]]:
+    """Detects digiKam `digikam4.db` SQLite catalogs in standard locations or custom roots."""
+    candidates: list[str] = []
+    if search_roots:
+        for root in search_roots:
+            if not root:
+                continue
+            p = os.path.normpath(str(root))
+            if os.path.isfile(win_long_path(p)) and p.lower().endswith(".db"):
+                candidates.append(p)
+            elif os.path.isdir(win_long_path(p)):
+                cand = os.path.join(p, "digikam4.db")
+                if os.path.isfile(win_long_path(cand)):
+                    candidates.append(cand)
+    else:
+        home = os.path.expanduser("~")
+        default_dirs = [
+            os.path.join(home, "Pictures"),
+            os.path.join(home, "Bilder"),
+            os.path.join(home, ".local", "share", "digikam"),
+            os.path.join(home, ".config", "digikam"),
+        ]
+        for env_key in ("APPDATA", "LOCALAPPDATA"):
+            env_val = os.environ.get(env_key)
+            if env_val:
+                default_dirs.append(os.path.join(env_val, "digikam"))
+        for d in default_dirs:
+            cand = os.path.join(d, "digikam4.db")
+            if os.path.isfile(win_long_path(cand)):
+                candidates.append(os.path.normpath(cand))
+
+    results: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for p in candidates:
+        key = os.path.normcase(p)
+        if key in seen:
+            continue
+        seen.add(key)
+        try:
+            st = os.stat(win_long_path(p))
+            results.append(
+                {
+                    "path": p,
+                    "name": os.path.basename(p),
+                    "size_bytes": int(st.st_size),
+                    "mtime": float(st.st_mtime),
+                    "provider": "digikam",
+                }
+            )
+        except OSError:
+            continue
+    return results
+
+
+def _resolve_digikam_root_path(identifier: str, specific_path: str) -> str:
+    """Reconstructs a filesystem root path from digiKam `AlbumRoots.identifier` & `specificPath`."""
+    from urllib.parse import unquote
+
+    spec = unquote(str(specific_path or "").strip())
+    ident = str(identifier or "").strip()
+    # Handle Windows/Linux drive/mount hints like `volumeid:?path=C:/My%20Photos` or `volumeid:?uuid=...`
+    if "path=" in ident.lower():
+        idx = ident.lower().find("path=")
+        base = unquote(ident[idx + 5 :].split("&", 1)[0].strip())
+        if base:
+            if spec and spec != "/":
+                return os.path.normpath(os.path.join(base, spec.lstrip("/\\")))
+            return os.path.normpath(base)
+    return os.path.normpath(spec) if spec else ""
+
+
+def _read_digikam_sqlite_readonly(db_path: str) -> dict[str, CatalogPhotoMeta]:
+    """Reads `digikam4.db` strictly read-only (`mode=ro` + defensive SQLite PRAGMAs)."""
+    norm_db = os.path.normpath(db_path)
+    if not os.path.isfile(win_long_path(norm_db)):
+        raise FileNotFoundError(f"digiKam catalog not found: {norm_db}")
+
+    uri = f"{Path(norm_db).resolve().as_uri()}?mode=ro"
+    conn = sqlite3.connect(uri, uri=True, timeout=5.0)
+    try:
+        _harden_readonly_sqlite(conn)
+        conn.row_factory = sqlite3.Row
+        tables = {
+            str(r[0]).lower()
+            for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
+        }
+        if not {"albumroots", "albums", "images"}.issubset(tables):
+            raise ValueError("Selected SQLite file is not a valid digiKam digikam4.db catalog")
+
+        root_map: dict[int, str] = {}
+        for row in conn.execute("SELECT id, identifier, specificPath FROM AlbumRoots"):
+            root_map[int(row["id"])] = _resolve_digikam_root_path(
+                str(row["identifier"] or ""),
+                str(row["specificPath"] or ""),
+            )
+
+        album_map: dict[int, str] = {}
+        for row in conn.execute("SELECT id, albumRoot, relativePath FROM Albums"):
+            base = root_map.get(int(row["albumRoot"]), "")
+            rel = str(row["relativePath"] or "").strip("/\\")
+            album_dir = os.path.normpath(os.path.join(base, rel)) if (base and rel) else (base or rel)
+            album_map[int(row["id"])] = album_dir
+
+        ratings_map: dict[int, int] = {}
+        if "imageinformation" in tables:
+            for row in conn.execute("SELECT imageid, rating FROM ImageInformation"):
+                try:
+                    r_val = int(row["rating"])
+                    if r_val > 0:
+                        ratings_map[int(row["imageid"])] = min(5, r_val)
+                except (TypeError, ValueError):
+                    pass
+
+        tags_by_image: dict[int, list[str]] = {}
+        color_by_image: dict[int, str] = {}
+        pick_by_image: dict[int, int] = {}
+        if {"imagetags", "tags"}.issubset(tables):
+            for row in conn.execute(
+                "SELECT it.imageid, t.name FROM ImageTags it JOIN Tags t ON t.id = it.tagid"
+            ):
+                iid = int(row["imageid"])
+                tname = str(row["name"] or "").strip()
+                if not tname:
+                    continue
+                low = tname.lower()
+                if low in _DIGIKAM_COLOR_TAGS:
+                    color_by_image[iid] = _DIGIKAM_COLOR_TAGS[low]
+                elif low == "pick label rejected":
+                    pick_by_image[iid] = -1
+                elif low == "pick label accepted":
+                    pick_by_image[iid] = 1
+                elif not low.startswith("_digikam_internal_tags_") and not low.startswith("color label ") and not low.startswith("pick label "):
+                    tags_by_image.setdefault(iid, []).append(tname)
+
+        edited_ids: set[int] = set()
+        if "imagehistory" in tables:
+            for row in conn.execute("SELECT imageid, history FROM ImageHistory"):
+                if str(row["history"] or "").strip():
+                    edited_ids.add(int(row["imageid"]))
+        if "imagerelations" in tables:
+            for row in conn.execute("SELECT subject FROM ImageRelations WHERE type = 2"):
+                edited_ids.add(int(row["subject"]))
+
+        index: dict[str, CatalogPhotoMeta] = {}
+        for row in conn.execute("SELECT id, album, name, status FROM Images"):
+            if row["status"] is not None and int(row["status"]) != 1:
+                continue
+            iid = int(row["id"])
+            album_dir = album_map.get(int(row["album"]), "")
+            fname = str(row["name"] or "").strip()
+            if not album_dir or not fname:
+                continue
+            full_path = os.path.normpath(os.path.join(album_dir, fname))
+            key = os.path.normcase(full_path)
+            p_flag = pick_by_image.get(iid, 0)
+            is_ed = iid in edited_ids
+            user_tags = tags_by_image.get(iid, [])
+            index[key] = CatalogPhotoMeta(
+                rating=ratings_map.get(iid, 0),
+                pick=p_flag,
+                rejected=(p_flag == -1),
+                label=color_by_image.get(iid, ""),
+                edited=is_ed,
+                edit_count=1 if is_ed else 0,
+                collections=len(user_tags),
+                source="digikam",
+                image_id=iid,
+            )
+        return index
+    finally:
+        conn.close()
+
+
+class DigiKamCatalogAdapter(BaseCatalogAdapter):
+    """Thread-safe read-only adapter for digiKam's `digikam4.db` SQLite catalog (v9.20.1)."""
+
+    provider: str = "digikam"
+
+    def __init__(self) -> None:
+        self._lock = threading.RLock()
+        self.catalog_path: Optional[str] = None
+        self._index: dict[str, CatalogPhotoMeta] = {}
+        self._last_mtime: float = 0.0
+        self._last_check_ts: float = 0.0
+        self.indexed_count: int = 0
+        self.rated_count: int = 0
+        self.edited_count: int = 0
+        self.last_error: Optional[str] = None
+
+    def load_catalog_readonly(self, catalog_path: str) -> dict[str, Any]:
+        if not isinstance(catalog_path, str) or not catalog_path.strip() or "\x00" in catalog_path:
+            raise ValueError("A valid digiKam digikam4.db file path is required.")
+        norm = os.path.normpath(os.path.abspath(os.path.expanduser(catalog_path.strip())))
+        if not norm.lower().endswith(".db"):
+            raise ValueError("Selected digiKam catalog file must have a .db extension.")
+        if not os.path.isfile(win_long_path(norm)):
+            raise ValueError(f"digiKam catalog file not found: {norm}")
+        tmp_dir_path: Optional[str] = None
+        try:
+            try:
+                index = _read_digikam_sqlite_readonly(norm)
+            except sqlite3.OperationalError as lock_err:
+                logger.info(
+                    "digiKam catalog '%s' appears locked (%s); reading temporary WAL-aware snapshot.",
+                    norm,
+                    lock_err,
+                )
+                if os.path.getsize(win_long_path(norm)) > _MAX_CATALOG_SNAPSHOT_BYTES:
+                    raise ValueError("digiKam catalog exceeds 4 GB temporary snapshot safety limit.")
+                tmp_dir_path = tempfile.mkdtemp(prefix="dupfinder_dk_")
+                base_name = os.path.basename(norm)
+                tmp_db_path = os.path.join(tmp_dir_path, base_name)
+                shutil.copy2(win_long_path(norm), tmp_db_path)
+                for suffix in ("-wal", "-shm"):
+                    sidecar_src = f"{norm}{suffix}"
+                    if os.path.isfile(win_long_path(sidecar_src)):
+                        try:
+                            shutil.copy2(win_long_path(sidecar_src), f"{tmp_db_path}{suffix}")
+                        except OSError:
+                            pass
+                index = _read_digikam_sqlite_readonly(tmp_db_path)
+        except Exception as exc:
+            with self._lock:
+                self.last_error = str(exc)
+            raise
+        finally:
+            if tmp_dir_path and os.path.isdir(tmp_dir_path):
+                shutil.rmtree(tmp_dir_path, ignore_errors=True)
+
+        mtime = float(_get_catalog_mtime_ns(norm))
+        rated = sum(1 for m in index.values() if m.rating > 0)
+        edited = sum(1 for m in index.values() if m.edited)
+        with self._lock:
+            self.catalog_path = norm
+            self._index = index
+            self._last_mtime = mtime
+            self.indexed_count = len(index)
+            self.rated_count = rated
+            self.edited_count = edited
+            self.last_error = None
+        return {
+            "provider": self.provider,
+            "catalog_path": norm,
+            "indexed_count": len(index),
+            "rated_count": rated,
+            "edited_count": edited,
+        }
+
+    def refresh_if_changed(self, min_interval_s: float = 2.0) -> bool:
+        now = time.monotonic()
+        with self._lock:
+            cat_path = self.catalog_path
+            prev_mtime = self._last_mtime
+            if min_interval_s > 0.0 and (now - self._last_check_ts) < min_interval_s:
+                return False
+            self._last_check_ts = now
+        if not cat_path or not os.path.isfile(win_long_path(cat_path)):
+            return False
+        try:
+            cur_mtime = float(_get_catalog_mtime_ns(cat_path))
+            if cur_mtime and cur_mtime != prev_mtime:
+                self.load_catalog_readonly(cat_path)
+                return True
+        except Exception as exc:
+            with self._lock:
+                self.last_error = str(exc)
+        return False
+
+    def disconnect(self) -> None:
+        with self._lock:
+            self.catalog_path = None
+            self._index = {}
+            self._last_mtime = 0.0
+            self.indexed_count = 0
+            self.rated_count = 0
+            self.edited_count = 0
+            self.last_error = None
+
+    def is_connected(self) -> bool:
+        with self._lock:
+            return self.catalog_path is not None
+
+    def get_indexed_paths(self) -> list[str]:
+        with self._lock:
+            return list(self._index.keys())
+
+    def lookup(self, path: str) -> Optional[CatalogPhotoMeta]:
+        if not path or not isinstance(path, str):
+            return None
+        key = os.path.normcase(os.path.normpath(path))
+        with self._lock:
+            return self._index.get(key) if self._index else None
+
+    def get_status(self) -> dict[str, Any]:
+        with self._lock:
+            return {
+                "provider": self.provider,
+                "connected": self.catalog_path is not None,
+                "catalog_path": self.catalog_path,
+                "indexed_count": self.indexed_count,
+                "photo_count": self.indexed_count,
+                "rated_count": self.rated_count,
+                "edited_count": self.edited_count,
+                "stack_leader_count": 0,
+                "schema_version": "digikam4",
+                "pending_rejects": 0,
+                "plugin_dir": "",
+                "rejects_file": "",
+                "error": self.last_error,
+            }
+
+    def detect_catalogs(
+        self, search_roots: Optional[list[str]] = None
+    ) -> list[dict[str, Any]]:
+        return detect_digikam_catalogs(search_roots=search_roots)
+
+    def export_rejects(
+        self,
+        paths: list[str],
+        output_file: Optional[str] = None,
+    ) -> dict[str, Any]:
+        clean = _clean_unique_paths(paths)
+        return {
+            "ok": True,
+            "provider": self.provider,
+            "exported": len(clean),
+            "count": len(clean),
+            "rejects_file": "",
+            "note": "digiKam syncs ratings & rejects via standard .xmp sidecars.",
+        }
 
 
 def _clean_unique_paths(paths: Optional[list[Any]]) -> list[str]:

@@ -82,6 +82,7 @@ BACKEND_HIDDEN_IMPORTS = (
     "backend.qr_svg",
     "backend.quality_utils",
     "backend.raw_jpeg_pairing",
+    "backend.rt_art_adapter",
     "backend.scanner",
     "backend.tag_bank",
     "backend.text_search",

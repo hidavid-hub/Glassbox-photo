@@ -134,6 +134,9 @@ jobs:
           tests/test_v9190_clipping_blinkies.py
           tests/test_v9191_composition_guides.py
           tests/test_v9192_overlay_perf_and_contrast.py
+          tests/test_v9200_rt_art_sidecar_adapter.py
+          tests/test_v9201_digikam_catalog_bridge.py
+          tests/test_v9202_foss_ecosystem_audit.py
           tests/test_v9131_perf_engine.py
           tests/test_v9132_cache_and_ui_perf.py
           tests/test_v9133_catalog_bridge_pro.py
