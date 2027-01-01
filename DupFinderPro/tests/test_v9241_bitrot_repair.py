@@ -100,6 +100,8 @@ def test_api_integrity_repair_endpoint(monkeypatch, tmp_path: Path) -> None:
     sha = hashlib.sha256(b"HEALTHY_DATA").hexdigest()
 
     app = srv.create_app()
+    app.state.ctx.folders = [str(tmp_path)]
+    app.state.ctx.invalidate_allowed_roots_cache()
     client = TestClient(app)
 
     # Default dry_run=True

@@ -346,7 +346,8 @@ def test_mobile_upload_indexes_exif_and_xxhash_and_emits_sse(tmp_path: Path):
             payload = up1.json()
             assert payload["status"] == "imported"
             assert payload["library_indexed"] is True
-            saved_path = os.path.realpath(payload["saved_path"])
+            assert "saved_path" not in payload  # LAN clients must not receive raw host paths
+            saved_path = os.path.realpath(str(import_dir / payload["filename"]))
             digest = payload["xxhash"]
 
             # Verify xxHash64 baseline & EXIF metadata are immediately stored in library.db

@@ -79,6 +79,8 @@ def test_api_backup_sidecar_diff_endpoint(tmp_path: Path) -> None:
     (prim / "a.arw.xmp").write_text("<xmp>v1</xmp>", encoding="utf-8")
 
     app = srv.create_app()
+    app.state.ctx.folders = [str(prim), str(back)]
+    app.state.ctx.invalidate_allowed_roots_cache()
     client = TestClient(app)
 
     resp = client.post(
