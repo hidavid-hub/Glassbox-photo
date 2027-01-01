@@ -4102,6 +4102,20 @@
               contain embedded camera/smartphone EXIF GPS are <strong>never overwritten or cleared</strong> — their
               original geotag is preserved, synced cleanly to <code>.xmp</code>, and confirmed via toast notification.
             </li>
+            <li><strong>Smart HDR, Focus-Stack &amp; Panorama Set Protection:</strong> In Library Stacks, GlassBox
+              automatically detects multi-frame <strong>HDR / AEB</strong>, <strong>Focus-Stack</strong>, and
+              <strong>Panorama</strong> sets from EXIF metadata, protects them from <strong>★ Auto-Cull Stacks</strong>
+              / <strong>★ Pick Best</strong>, and adds 1-click <strong>↗ Send Set to DT/LR</strong> named-group + tag
+              handoff (<code>GlassBox|HDR</code>, <code>GlassBox|FocusStack</code>, <code>GlassBox|Pano</code>).</li>
+            <li><strong>XMP/IPTC Metadata Templates &amp; Copyright Presets:</strong> Save reusable presets
+              (<code>dc:creator</code>, <code>dc:rights</code>, <code>xmpRights:UsageTerms</code>, location, base tags)
+              in the Edit XMP Modal, apply with full <kbd>Ctrl</kbd>+<kbd>Z</kbd> Undo, or auto-apply during
+              <strong>💾 Import Card…</strong> while keeping the SD card 100% read-only.</li>
+            <li><strong>Instant 2-Photo Compare A/B &amp; Wipe Slider (<kbd>W</kbd>):</strong> Select any 2+ photos in
+              Library Mode and click <strong><code>Compare A/B</code></strong> in the bottom floating action bar or
+              right-click → <strong><code>Compare A/B (Side-by-Side / Wipe)</code></strong>, then press <kbd>W</kbd> to
+              toggle Side-by-Side vs. Wipe Slider with synchronized <strong>AF Points</strong>,
+              <strong>Peaking</strong>, <strong>Blinkies</strong>, and <strong>Grid</strong> overlays.</li>
           </ul>
         </article>
 
@@ -4823,9 +4837,10 @@
                 </tr>
                 <tr class="shortcut-row" data-cat="loupe">
                   <td><span class="ui-badge red">Fast-Cull Loupe</span></td>
-                  <td><kbd>A</kbd> / <kbd>Shift</kbd>+<kbd>A</kbd> / <kbd>G</kbd></td>
+                  <td><kbd>A</kbd> / <kbd>Shift</kbd>+<kbd>A</kbd> / <kbd>Shift</kbd>+<kbd>P</kbd> / <kbd>G</kbd></td>
                   <td><kbd>A</kbd>: Toggle 8-brand <strong>Camera AF-Point Overlay</strong> ·
                     <kbd>Shift</kbd>+<kbd>A</kbd>: <strong><code>1:1</code> Zoom to AF Point</strong> ·
+                    <kbd>Shift</kbd>+<kbd>P</kbd>: Toggle <strong>Focus Peaking 2.0</strong> (<kbd>Shift</kbd>+Click <code>Peaking</code> cycles Green / Red / Yellow / Cyan) ·
                     <kbd>G</kbd>: Cycle vector <strong>Composition Guides</strong> (<code>3×3</code> Rule of Thirds → <code>φ</code> Golden Ratio → <code>+</code> Crosshair → Off).</td>
                 </tr>
                 <tr class="shortcut-row" data-cat="loupe">

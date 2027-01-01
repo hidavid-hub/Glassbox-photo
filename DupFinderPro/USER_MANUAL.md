@@ -1129,16 +1129,16 @@ Press **`?`** on your keyboard anywhere in GlassBox Photo (outside text inputs) 
 | **`1` – `5`** | Set **`1★` – `5★` Star Rating** in `.xmp` sidecar |
 | **`6` – `9`** | Set **Color Label** in `.xmp` (**`6`** Red · **`7`** Yellow · **`8`** Green · **`9`** Blue) |
 | **`M`** | **Mark / Toggle Selection** for Vault or Trash cleanup |
-| **`A`** | Toggle **`Auto-Advance: On / Off`** *(persisted in `settings.json`)* |
-| **`T`** | Open **Edit XMP Metadata** (Rating, Color Label, Title, Location, Caption & AI `#tags`) |
+| **`T`** | Open **Edit XMP Metadata & Copyright Templates** (Rating, Color Label, Title, Location, Caption, Copyright Presets & AI `#tags`) |
 | **`E`** / **`Z`** | Jump to **`1:1` Eye Focus** / Toggle **`1:1` Pixel Zoom** *(auto-upgrades RAWs to sensor demosaic)* |
 | **`A`** / **`Shift + A`** *(Loupe / Compare)* | Toggle **Camera AF-Point Overlay** (8 camera brands) / **`Shift+A`** jumps to **`1:1` zoom on active AF point** |
+| **`Shift + P`** *(Loupe / Compare)* | Toggle **Focus Peaking 2.0** *(`Shift+Click` `Peaking` cycles Green / Red / Yellow / Cyan)* |
 | **`U`** *(Library Grid)* | Toggle **1-Click `Unreviewed Only`** culling filter |
 | **`H`** | Toggle live **RGB & Luminance Histogram + EXIF** overlay |
 | **`Shift+H`** | Toggle live **Highlight/Shadow Clipping „Blinkies“** (Red = blown highlights, Blue = crushed shadows) |
 | **`G`** | Cycle **Composition Guides** (`3×3` Rule of Thirds → `φ` Golden Ratio → `+` Center Crosshair → Off) |
 | **`\` *(Hold)*** | **Before / After Original RAW Preview** (`ORIGINAL / RAW` pill badge vs. Lightroom/darktable edited preview) |
-| **Right-Click** *(Photo / Pane A/B / Filmstrip)* | Open full **Context Menu** directly in Photo Review (**Assign GPS Location on Map…**, **Identify Faces**, Edit XMP, Auto-Tag, OCR, VLM, Rename, Albums) |
+| **Right-Click** *(Library Grid / Photo Review)* | Open full **Context Menu** (**Compare A/B (Side-by-Side / Wipe)** when 2+ selected, **Assign GPS Location on Map / GPX…**, **Identify Faces**, Edit XMP & Templates, Auto-Tag, OCR, VLM, Rename, Albums) |
 | **`←` / `→`** *(or Mouse Wheel)* | Step backward / forward along the **Fixed Center-Playhead (`▼`) Filmstrip** |
 | **`Esc`** | Close open Context Menu first, then close Fast-Cull Loupe |
 
