@@ -511,7 +511,12 @@ def build_integrity_backup_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
             raise HTTPException(
                 status_code=400, detail="Both 'primary_dir' and 'backup_dir' are required."
             )
-        limit = max(1, min(5000, int(payload.get("limit") or 500)))
+        require_allowed_path(p_dir, allow_vault=False, allow_reference=True)
+        require_allowed_path(b_dir, allow_vault=False, allow_reference=True)
+        try:
+            limit = max(1, min(5000, int(payload.get("limit") or 500)))
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise HTTPException(status_code=400, detail="Invalid 'limit' parameter.") from exc
         try:
             return audit_sidecar_drift(p_dir, b_dir, limit=limit)
         except ValueError as exc:
@@ -530,6 +535,13 @@ def build_integrity_backup_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
             raise HTTPException(
                 status_code=400,
                 detail="Both 'corrupt_path' and 'healthy_backup_path' are required.",
+            )
+        require_allowed_path(corrupt_path, allow_vault=False, allow_reference=False)
+        require_allowed_path(healthy_backup_path, allow_vault=False, allow_reference=True)
+        if ctx.is_path_protected(corrupt_path):
+            raise HTTPException(
+                status_code=403,
+                detail="Cannot overwrite a file inside a protected reference folder.",
             )
         try:
             res = repair_bitrot_from_backup(
@@ -568,7 +580,7 @@ def build_integrity_backup_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
         body = payload if isinstance(payload, dict) else {}
         scope = str(body.get("scope") or "important").strip().lower()
         store = ctx.get_library_store()
-        integ = store.get_integrity_status() if hasattr(store, "get_integrity_status") else {}
+        integ = store.get_integrity_summary(limit_issues=250) if hasattr(store, "get_integrity_summary") else {}
         catalog_important = _default_collect_catalog_important_paths(min_rating=4)
         backup = audit_backup_redundancy(
             store,
@@ -580,6 +592,8 @@ def build_integrity_backup_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
         p_dir = str(body.get("primary_dir") or "").strip()
         b_dir = str(body.get("backup_dir") or "").strip()
         if p_dir and b_dir and os.path.isdir(p_dir) and os.path.isdir(b_dir):
+            require_allowed_path(p_dir, allow_vault=False, allow_reference=True)
+            require_allowed_path(b_dir, allow_vault=False, allow_reference=True)
             try:
                 sidecar_diff = audit_sidecar_drift(p_dir, b_dir, limit=250)
             except ValueError:

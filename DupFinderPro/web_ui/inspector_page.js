@@ -261,6 +261,10 @@ async function saveInlineXmp() {
     }
     renderItem(currentItem, { updateList: false, preserveXmpInputs: true });
     channel?.postMessage({ type: "xmp_updated", path, patch });
+    apiFetch("/api/inspector/focus", {
+      method: "POST",
+      body: { item: { path }, source: "popout", xmp_patch: patch, focus: false },
+    }).catch(() => {});
     showToast("Saved Title, Caption & Tags to .xmp", "success");
   } catch (err) {
     showToast(`XMP save failed: ${err.message}`, "error");
@@ -452,14 +456,8 @@ async function applyQuickXmp(patch, { advanceIfPositive = false } = {}) {
     channel?.postMessage(msg);
     apiFetch("/api/inspector/focus", {
       method: "POST",
-      body: { item: { path }, source: "popout", xmp_patch: patch },
-    })
-      .then((res) => {
-        if (res && typeof res.seq === "number") {
-          lastServerSeq = Math.max(lastServerSeq, res.seq);
-        }
-      })
-      .catch(() => {});
+      body: { item: { path }, source: "popout", xmp_patch: patch, focus: false },
+    }).catch(() => {});
     showToast(
       "rating" in patch
         ? (patch.rating > 0 ? `Saved ${patch.rating}★ to .xmp` : "Cleared rating (.xmp)")

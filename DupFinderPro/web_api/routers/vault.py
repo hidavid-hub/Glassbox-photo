@@ -272,8 +272,13 @@ def build_vault_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
 
         for raw_name in payload.vaulted_names:
             name = os.path.basename(raw_name)
+            if not name or name.lower() == "vault_metadata.json":
+                continue
             src = os.path.join(vault_dir, name)
             try:
+                if os.path.islink(src):
+                    errors.append(f"{name}: symlinks are not deleted")
+                    continue
                 if os.path.isfile(src):
                     os.remove(src)
                 if name in vault_data:

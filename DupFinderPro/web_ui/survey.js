@@ -692,6 +692,9 @@ export class SurveyOverlay {
 
   _onKeyDown(e) {
     if (!this.isOpen) return;
+    if (document.querySelector(".modal-backdrop:not(.hidden), .cmd-palette-backdrop:not(.hidden)")) {
+      return;
+    }
     const tag = (e.target?.tagName || "").toLowerCase();
     if (tag === "input" || tag === "textarea" || tag === "select" || e.target?.isContentEditable) {
       return;

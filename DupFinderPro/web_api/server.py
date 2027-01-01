@@ -2580,10 +2580,11 @@ class AppContext:
                     "processed_paths": sorted(self.state.processed_paths),
                 }
             os.makedirs(SESSIONS_DIR, exist_ok=True)
-            tmp_path = f"{LAST_SESSION_FILE}.tmp"
-            with open(tmp_path, "w", encoding="utf-8") as f:
-                json.dump(payload, f)
-            os.replace(tmp_path, LAST_SESSION_FILE)
+            with self._settings_io_lock:
+                tmp_path = f"{LAST_SESSION_FILE}.{os.getpid()}.{threading.get_ident()}.tmp"
+                with open(tmp_path, "w", encoding="utf-8") as f:
+                    json.dump(payload, f)
+                os.replace(tmp_path, LAST_SESSION_FILE)
         except OSError as e:
             logger.warning("Failed to persist scan session: %s", e)
 
@@ -2973,6 +2974,11 @@ def create_app(
 
     @app.middleware("http")
     async def security_middleware(request: Request, call_next):
+        raw_host = (request.headers.get("host") or "").strip().lower()
+        if raw_host:
+            host_only = raw_host.split("]", 1)[0] + "]" if raw_host.startswith("[") else raw_host.split(":", 1)[0]
+            if host_only not in ("127.0.0.1", "localhost", "[::1]", "testserver"):
+                return Response(content="Forbidden", status_code=403)
         if request.method in ("POST", "DELETE", "PUT", "PATCH"):
             origin = request.headers.get("origin")
             if origin and not _is_localhost_origin(origin):

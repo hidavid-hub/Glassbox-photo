@@ -576,14 +576,17 @@ def build_survey_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
         item = payload.get("item") if isinstance(payload, dict) else None
         source = str(payload.get("source") or "main").strip().lower() if isinstance(payload, dict) else "main"
         xmp_patch = payload.get("xmp_patch") if isinstance(payload, dict) else None
+        want_focus = bool(payload.get("focus", True)) if isinstance(payload, dict) else True
         if isinstance(item, dict) and isinstance(item.get("path"), str) and item["path"]:
             with ctx.lock:
-                seq = int(getattr(ctx, "_inspector_focus_seq", 0)) + 1
-                ctx._inspector_focus_seq = seq
-                if source != "popout" or not isinstance(getattr(ctx, "_inspector_focus_item", None), dict):
+                seq = int(getattr(ctx, "_inspector_focus_seq", 0))
+                if source != "popout":
+                    seq += 1
+                    ctx._inspector_focus_seq = seq
                     ctx._inspector_focus_item = dict(item)
             if source == "popout":
-                ctx.broadcast("inspector_focus", {"seq": seq, "source": "popout", "path": item["path"]})
+                if want_focus:
+                    ctx.broadcast("inspector_focus", {"seq": seq, "source": "popout", "path": item["path"]})
                 if isinstance(xmp_patch, dict) and xmp_patch:
                     ctx.broadcast("inspector_xmp", {"path": item["path"], "patch": xmp_patch})
             return {"ok": True, "seq": seq}

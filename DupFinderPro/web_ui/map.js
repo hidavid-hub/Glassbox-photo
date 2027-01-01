@@ -196,11 +196,22 @@ export class WorldMapView {
   }
 
   async load({ rootId = null, rootIds = null, includeOffline = true } = {}) {
-    this.rootId = rootId;
-    this.rootIds = Array.isArray(rootIds)
+    const nextRootIds = Array.isArray(rootIds)
       ? rootIds.map((r) => String(r)).filter(Boolean)
       : (rootId !== null && rootId !== undefined ? [String(rootId)] : []);
-    this.includeOffline = Boolean(includeOffline);
+    const nextInc = Boolean(includeOffline);
+    const scopeChanged =
+      String(this.rootId ?? "") !== String(rootId ?? "") ||
+      this.includeOffline !== nextInc ||
+      this.rootIds.join(",") !== nextRootIds.join(",");
+    this.rootId = rootId;
+    this.rootIds = nextRootIds;
+    this.includeOffline = nextInc;
+    if (scopeChanged) {
+      this.trips = [];
+      this.activeTripId = null;
+      this.activeDayNum = null;
+    }
     await this.fetchClusters(true);
   }
 
@@ -580,6 +591,7 @@ export class WorldMapView {
     const zLbl = this.containerEl?.querySelector("#lib-map-zoom-label");
     if (zLbl) zLbl.textContent = `Z${this.zoom.toFixed(1)}`;
     this._updateViewport();
+    this._scheduleZoomFetch();
   }
 
   async toggleTripsPanel() {

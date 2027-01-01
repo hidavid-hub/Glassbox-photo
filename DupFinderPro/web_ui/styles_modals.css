@@ -2463,7 +2463,7 @@ kbd {
 .rev-face-card-media {
   position: relative;
   aspect-ratio: 4 / 3;
-  background: var(--bg-canvas, #0b0e14);
+  background: var(--bg-app);
   overflow: hidden;
 }
 
@@ -2869,7 +2869,7 @@ kbd {
 .photobook-photo-media {
   position: relative;
   aspect-ratio: 3 / 2;
-  background: var(--bg-canvas, #0b0e14);
+  background: var(--bg-app);
   display: flex;
   align-items: center;
   justify-content: center;

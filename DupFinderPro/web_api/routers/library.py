@@ -1797,12 +1797,15 @@ def build_library_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
             )
             from backend.local_hooks import get_hook_manager
 
-            preset_id = str(export_action.get("value") or "web_2048_no_gps")
+            raw_preset_id = str(export_action.get("value") or "web_2048_no_gps")
+            preset_id = "".join(c if (c.isalnum() or c in "_-") else "_" for c in raw_preset_id)[:40] or "web_2048_no_gps"
             preset = resolve_export_preset(preset_id) or {}
             get_exports = deps.get("get_exports_dir")
             exports_root = _Path(get_exports()) if callable(get_exports) else (_Path.home() / ".GlassBoxPhoto" / "exports")
             safe_rule = "".join(c if (c.isalnum() or c in "_-") else "_" for c in str(dry_res["rule_id"]))[:40]
-            out_dir = exports_root / f"rule_{safe_rule}_{preset_id}"
+            out_dir = (exports_root / f"rule_{safe_rule}_{preset_id}").resolve()
+            if not out_dir.is_relative_to(exports_root.resolve()):
+                raise HTTPException(status_code=400, detail="Invalid export preset directory.")
             exp_opts = PrivacyExportOptions(
                 output_dir=str(out_dir),
                 fmt=str(preset.get("fmt") or "jpeg"),
@@ -1913,11 +1916,20 @@ def build_library_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
             raise HTTPException(status_code=400, detail="trip_id is required.")
         try:
             max_per_day = max(1, min(16, int(payload.get("max_photos_per_day") or 6)))
-        except (TypeError, ValueError) as exc:
-            raise HTTPException(status_code=400, detail="max_photos_per_day must be an integer.") from exc
+            raw_gap = payload.get("gap_hours")
+            gap_hours = 36.0 if raw_gap is None else float(raw_gap)
+            if not math.isfinite(gap_hours):
+                raise ValueError("gap_hours must be finite.")
+            gap_hours = max(1.0, min(720.0, gap_hours))
+            raw_year = payload.get("year")
+            year_val = int(raw_year) if raw_year is not None and str(raw_year).strip() else None
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise HTTPException(status_code=400, detail="Invalid trip preview parameters.") from exc
         lib_store = ctx.get_library_store()
         detected = detect_library_trips(
             lib_store,
+            gap_hours=gap_hours,
+            year=year_val,
             min_photos_per_trip=1,
             max_trips=200,
             max_highlights_per_day=max_per_day,
@@ -1954,11 +1966,20 @@ def build_library_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
         try:
             max_per_day = max(1, min(16, int(payload.get("max_photos_per_day") or 6)))
             max_dim_val = int(payload.get("max_dim") or 960)
-        except (TypeError, ValueError) as exc:
-            raise HTTPException(status_code=400, detail="max_photos_per_day and max_dim must be integers.") from exc
+            raw_gap = payload.get("gap_hours")
+            gap_hours = 36.0 if raw_gap is None else float(raw_gap)
+            if not math.isfinite(gap_hours):
+                raise ValueError("gap_hours must be finite.")
+            gap_hours = max(1.0, min(720.0, gap_hours))
+            raw_year = payload.get("year")
+            year_val = int(raw_year) if raw_year is not None and str(raw_year).strip() else None
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise HTTPException(status_code=400, detail="Invalid trip export parameters.") from exc
         lib_store = ctx.get_library_store()
         detected = detect_library_trips(
             lib_store,
+            gap_hours=gap_hours,
+            year=year_val,
             min_photos_per_trip=1,
             max_trips=200,
             max_highlights_per_day=max_per_day,

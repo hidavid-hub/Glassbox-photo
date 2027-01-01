@@ -332,37 +332,51 @@
     }
   }
 
-  async function loadPhotos(append) {
-    const offset = append ? state.items.length : 0;
-    const params = new URLSearchParams({
-      scope: state.scope,
-      limit: String(state.limit),
-      offset: String(offset),
-    });
-    if (state.scope === "album" && state.albumId) {
-      params.set("album_id", String(state.albumId));
-    }
-    const q = state.searchQuery.trim();
-    if (q) {
-      params.set("q", q);
-    }
-    if (state.ratingMin >= 1 && state.ratingMin <= 5) {
-      params.set("rating_min", String(state.ratingMin));
-    }
-    if (state.colorLabel) {
-      params.set("xmp_label", state.colorLabel);
-    }
+  let _loadSeq = 0;
 
-    const data = await mobileFetch(`/mobile/api/photos?${params.toString()}`);
-    const newItems = Array.isArray(data.items) ? data.items : [];
-    if (append) {
-      state.items = state.items.concat(newItems);
-    } else {
-      state.items = newItems;
+  async function loadPhotos(append) {
+    if (append && state.loading) return;
+    const seq = ++_loadSeq;
+    state.loading = true;
+    try {
+      const offset = append ? state.items.length : 0;
+      const params = new URLSearchParams({
+        scope: state.scope,
+        limit: String(state.limit),
+        offset: String(offset),
+      });
+      if (state.scope === "album" && state.albumId) {
+        params.set("album_id", String(state.albumId));
+      }
+      const q = state.searchQuery.trim();
+      if (q) {
+        params.set("q", q);
+      }
+      if (state.ratingMin >= 1 && state.ratingMin <= 5) {
+        params.set("rating_min", String(state.ratingMin));
+      }
+      if (state.colorLabel) {
+        params.set("xmp_label", state.colorLabel);
+      }
+
+      const data = await mobileFetch(`/mobile/api/photos?${params.toString()}`);
+      if (seq !== _loadSeq) return;
+      const newItems = Array.isArray(data.items) ? data.items : [];
+      if (append) {
+        const seen = new Set(state.items.map((it) => String(it?.path || "")));
+        const uniqueNew = newItems.filter((it) => it?.path && !seen.has(String(it.path)));
+        state.items = state.items.concat(uniqueNew);
+      } else {
+        state.items = newItems;
+      }
+      state.total = Number(data.total ?? state.items.length);
+      state.hasMore = Boolean(data.hasMore ?? data.has_more);
+      renderGrid(append);
+    } finally {
+      if (seq === _loadSeq) {
+        state.loading = false;
+      }
     }
-    state.total = Number(data.total ?? state.items.length);
-    state.hasMore = Boolean(data.hasMore ?? data.has_more);
-    renderGrid(append);
   }
 
   // =========================================================================
@@ -520,7 +534,7 @@
       !state.loading &&
       state.loupeIndex >= state.items.length - 4
     ) {
-      loadPhotos(true);
+      loadPhotos(true).catch(() => {});
     }
   }
 
@@ -1245,7 +1259,7 @@
       (entries) => {
         for (const entry of entries) {
           if (entry.isIntersecting && state.hasMore && !state.loading) {
-            loadPhotos(true);
+            loadPhotos(true).catch(() => {});
             break;
           }
         }

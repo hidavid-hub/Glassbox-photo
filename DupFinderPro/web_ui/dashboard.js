@@ -1472,6 +1472,42 @@ function renderOpticalLabV2Html(v2, selectedIdx = 0) {
   `;
 }
 
+function gearRatePillHtml(pctVal, kind = "blurry") {
+  const num = Number(pctVal || 0);
+  const label = `${num.toFixed(1)}%`;
+  let cls = "is-neutral";
+  if (kind === "keeper") {
+    if (num >= 40) cls = "is-good";
+    else if (num >= 15) cls = "is-warn";
+    else cls = "is-neutral";
+  } else if (kind === "blink") {
+    if (num >= 20) cls = "is-bad";
+    else if (num >= 8) cls = "is-warn";
+    else if (num > 0) cls = "is-good";
+    else cls = "is-neutral";
+  } else {
+    // blurry
+    if (num >= 25) cls = "is-bad";
+    else if (num >= 10) cls = "is-warn";
+    else if (num > 0) cls = "is-good";
+    else cls = "is-neutral";
+  }
+  return `<span class="gear-pill ${cls}">${escapeHtml(label)}</span>`;
+}
+
+function gearMiniBarHtml(valueLabel, pct, fillClass = "") {
+  const clamped = Math.max(0, Math.min(100, Math.round(Number(pct || 0))));
+  const fillCls = fillClass ? `gear-mini-fill ${fillClass}` : "gear-mini-fill";
+  return `
+    <span class="gear-bar-cell">
+      <span class="gear-bar-val">${escapeHtml(valueLabel)}</span>
+      <span class="gear-mini-track" aria-hidden="true">
+        <span class="${fillCls}" style="width: ${clamped}%"></span>
+      </span>
+    </span>
+  `;
+}
+
 export function renderGearAnalytics(
   container,
   data,
@@ -1483,6 +1519,20 @@ export function renderGearAnalytics(
   if (!container) return;
   const activeSource = data?.source === "library" || opticalLabOptions?.source === "library" ? "library" : "session";
   const libraryAvailable = Boolean(data?.library_available || activeSource === "library");
+  const s = data?.summary || {};
+  const hasSummaryMeta = Boolean(data?.has_data && s && Number(s.total_files || 0) > 0);
+  const wastePctStr = Number(s.waste_pct || 0) > 0 ? ` · ${Number(s.waste_pct).toFixed(1)}% dup` : "";
+  const sourceMetaHtml = hasSummaryMeta
+    ? `
+      <div class="gear-source-meta">
+        <span class="gear-meta-pill" title="${Number(s.exif_files || 0).toLocaleString()} files with EXIF metadata"><strong>${Number(s.total_files || 0).toLocaleString()}</strong> files</span>
+        <span class="gear-meta-pill" title="Duplicate waste: ${escapeHtml(formatBytes(s.duplicate_waste_bytes || 0))}"><strong>${escapeHtml(formatBytes(s.total_bytes || 0))}</strong>${escapeHtml(wastePctStr)}</span>
+        <span class="gear-meta-pill"><strong>${Number(s.unique_lenses || 0).toLocaleString()}</strong> lenses</span>
+        <span class="gear-meta-pill"><strong>${Number(s.unique_cameras || 0).toLocaleString()}</strong> cameras</span>
+      </div>
+    `
+    : `<span class="set-card-subtitle">${activeSource === "library" ? "Analyzing persistent Library (library.db)" : "Analyzing active Session scan"}</span>`;
+
   const sourceSwitcherHtml = `
     <div class="optlab-source-bar">
       <div class="optlab-source-pills" role="tablist" aria-label="Analytics data source">
@@ -1490,7 +1540,7 @@ export function renderGearAnalytics(
         <button type="button" class="btn btn-xs ${activeSource === "library" ? "btn-primary" : "btn-secondary"}" data-gear-source="library" ${libraryAvailable ? "" : "disabled"} title="${libraryAvailable ? "Run Gear & Optical Lab across your entire persistent Library archive" : "Index folders in Library Mode first to enable archive-wide Optical Lab"}">Full Library Archive</button>
         <button type="button" class="btn btn-xs btn-secondary" data-gear-refresh="1" data-help-title="Refresh Statistics" data-help-body="Recalculates all Gear, Lens, People &amp; Optical Lab statistics fresh from your Library or Session.">&#8635; Refresh</button>
       </div>
-      <span class="set-card-subtitle">${activeSource === "library" ? "Analyzing persistent Library (library.db)" : "Analyzing active Session scan"}</span>
+      ${sourceMetaHtml}
     </div>
   `;
 
@@ -1510,21 +1560,24 @@ export function renderGearAnalytics(
 
   if (!data || !data.has_data || !data.summary || !data.summary.total_files) {
     container.innerHTML = `
-      ${sourceSwitcherHtml}
-      <div class="empty-state">
-        <h3>No Gear &amp; Optical Lab Telemetry</h3>
-        <p>${activeSource === "library" ? "Sync folders in Library Mode to analyze your entire archive." : "Run a scan first — or switch to Full Library Archive above to inspect your indexed archive."}</p>
+      <div class="gear-dashboard-container">
+        ${sourceSwitcherHtml}
+        <div class="empty-state">
+          <h3>No Gear &amp; Optical Lab Telemetry</h3>
+          <p>${activeSource === "library" ? "Sync folders in Library Mode to analyze your entire archive." : "Run a scan first — or switch to Full Library Archive above to inspect your indexed archive."}</p>
+        </div>
       </div>
     `;
     bindSourceSwitcher();
     return;
   }
 
-  const s = data.summary;
   const hists = data.histograms || {};
   const storage = data.storage || {};
+  const insights = data.insights || {};
   const rawLenses = Array.isArray(data.lenses) ? [...data.lenses] : [];
   const rawCameras = Array.isArray(data.cameras) ? [...data.cameras] : [];
+  const topPeople = Array.isArray(insights.top_people) ? insights.top_people : [];
   const opticalLabView = buildOpticalLabSectionHtml(data.optical_lab, opticalLabOptions);
 
   const sortKey = sortState?.key || "photo_count";
@@ -1542,213 +1595,249 @@ export function renderGearAnalytics(
   sortRows(rawLenses);
 
   const arrow = (key) => (sortKey === key ? (sortDir === 1 ? " ▲" : " ▼") : "");
+  const sortCls = (key) => (sortKey === key ? "gear-sort-btn is-sorted" : "gear-sort-btn");
+
+  const maxLensShots = Math.max(1, ...rawLenses.map((r) => Number(r.photo_count || 0)));
+  const maxLensSharp = Math.max(1, ...rawLenses.map((r) => Number(r.median_sharpness || 0)));
+  const visibleCameras = rawCameras.slice(0, 12);
+  const maxCamShots = Math.max(1, ...visibleCameras.map((r) => Number(r.photo_count || 0)));
+  const maxPersonShots = Math.max(1, ...topPeople.map((p) => Number(p.photo_count || 0)));
 
   const lensRowsHtml = rawLenses.length
     ? rawLenses
-        .map(
-          (r) => `
+        .map((r) => {
+          const shots = Number(r.photo_count || 0);
+          const shotSharePct = (shots / maxLensShots) * 100;
+          const sharp = Number(r.median_sharpness || 0);
+          const sharpPct = sharp > 0 ? (sharp / maxLensSharp) * 100 : 0;
+          const keeperPct = Number(r.best_keeper_rate_pct || 0);
+          return `
             <tr class="gear-row-clickable" data-gear-filter-kind="lens" data-gear-filter-value="${escapeHtml(r.name)}" title="Click to filter Results by lens: ${escapeHtml(r.name)}">
               <td class="gear-td-name" title="${escapeHtml(r.name)}">${escapeHtml(r.name)}</td>
-              <td class="gear-td-num">${Number(r.photo_count || 0).toLocaleString()}</td>
-              <td class="gear-td-num">${r.median_sharpness > 0 ? Math.round(r.median_sharpness) : "—"}</td>
-              <td class="gear-td-num ${r.blurry_rate_pct >= 25 ? "is-warn" : ""}">${Number(r.blurry_rate_pct || 0).toFixed(1)}%</td>
-              <td class="gear-td-num ${r.blink_rate_pct >= 20 ? "is-warn" : ""}">${Number(r.blink_rate_pct || 0).toFixed(1)}%</td>
-              <td class="gear-td-num">${Number(r.best_keeper_rate_pct || 0).toFixed(1)}%</td>
+              <td class="gear-td-num">${gearMiniBarHtml(shots.toLocaleString(), shotSharePct)}</td>
+              <td class="gear-td-num">${sharp > 0 ? gearMiniBarHtml(String(Math.round(sharp)), sharpPct, "is-teal") : "—"}</td>
+              <td class="gear-td-num">${gearRatePillHtml(r.blurry_rate_pct, "blurry")}</td>
+              <td class="gear-td-num">${gearRatePillHtml(r.blink_rate_pct, "blink")}</td>
+              <td class="gear-td-num">
+                <span class="gear-bar-cell">
+                  ${gearRatePillHtml(keeperPct, "keeper")}
+                  <span class="gear-mini-track" aria-hidden="true">
+                    <span class="gear-mini-fill is-green" style="width: ${Math.max(0, Math.min(100, Math.round(keeperPct)))}%"></span>
+                  </span>
+                </span>
+              </td>
               <td class="gear-td-num">${escapeHtml(formatBytes(r.total_bytes || 0))}</td>
             </tr>
-          `
-        )
+          `;
+        })
         .join("")
     : `<tr><td colspan="7" class="gear-chart-empty">No lens metadata available.</td></tr>`;
 
-  const cameraRowsHtml = rawCameras.length
-    ? rawCameras
-        .slice(0, 12)
-        .map(
-          (r) => `
+  const cameraRowsHtml = visibleCameras.length
+    ? visibleCameras
+        .map((r) => {
+          const shots = Number(r.photo_count || 0);
+          const shotSharePct = (shots / maxCamShots) * 100;
+          return `
             <tr class="gear-row-clickable" data-gear-filter-kind="camera" data-gear-filter-value="${escapeHtml(r.name)}" title="Click to filter Results by camera: ${escapeHtml(r.name)}">
               <td class="gear-td-name" title="${escapeHtml(r.name)}">${escapeHtml(r.name)}</td>
-              <td class="gear-td-num">${Number(r.photo_count || 0).toLocaleString()}</td>
+              <td class="gear-td-num">${gearMiniBarHtml(shots.toLocaleString(), shotSharePct, "is-teal")}</td>
               <td class="gear-td-num">${r.median_sharpness > 0 ? Math.round(r.median_sharpness) : "—"}</td>
-              <td class="gear-td-num">${Number(r.blurry_rate_pct || 0).toFixed(1)}%</td>
+              <td class="gear-td-num">${gearRatePillHtml(r.blurry_rate_pct, "blurry")}</td>
               <td class="gear-td-num">${escapeHtml(formatBytes(r.total_bytes || 0))}</td>
             </tr>
-          `
-        )
+          `;
+        })
         .join("")
     : `<tr><td colspan="5" class="gear-chart-empty">No camera metadata available.</td></tr>`;
 
+  const peopleRowsHtml = topPeople.length
+    ? topPeople
+        .map((p) => {
+          const cnt = Number(p.photo_count || 0);
+          const sharePct = (cnt / maxPersonShots) * 100;
+          return `
+            <tr class="gear-row-clickable" data-people-filter-id="${escapeHtml(p.person_id)}" data-people-filter-name="${escapeHtml(p.name)}" title="Click to filter Results to ${escapeHtml(p.name)}">
+              <td class="gear-td-name" title="${escapeHtml(p.name)}">${p.is_priority ? `<span class="gear-priority-star" aria-hidden="true">★</span>` : ""}${escapeHtml(p.name)}</td>
+              <td class="gear-td-num">${gearMiniBarHtml(cnt.toLocaleString(), sharePct, "is-purple")}</td>
+              <td class="gear-td-num">${Number(p.smile_rate_pct || 0).toFixed(1)}%</td>
+              <td class="gear-td-num">${Number(p.eye_contact_rate_pct || 0).toFixed(1)}%</td>
+              <td class="gear-td-num">${gearRatePillHtml(p.blink_rate_pct, "blink")}</td>
+            </tr>
+          `;
+        })
+        .join("")
+    : `<tr><td colspan="5" class="gear-chart-empty">No named people indexed yet. Run People / Face clustering to populate portrait stats.</td></tr>`;
+
+  const yearCount = Array.isArray(storage.by_year) ? storage.by_year.length : 0;
+  const formatCount = Array.isArray(storage.by_format) ? storage.by_format.length : 0;
+
   container.innerHTML = `
-    ${sourceSwitcherHtml}
+    <div class="gear-dashboard-container">
+      ${sourceSwitcherHtml}
 
-    <div class="kpi-grid">
-      <div class="kpi-card">
-        <div class="kpi-label">Analyzed Files</div>
-        <div class="kpi-value">${Number(s.total_files || 0).toLocaleString()}</div>
-        <div class="kpi-sub">${Number(s.exif_files || 0).toLocaleString()} with EXIF</div>
-      </div>
-      <div class="kpi-card">
-        <div class="kpi-label">Total Archive Size</div>
-        <div class="kpi-value">${escapeHtml(formatBytes(s.total_bytes || 0))}</div>
-        <div class="kpi-sub">${escapeHtml(formatBytes(s.duplicate_waste_bytes || 0))} waste (${Number(s.waste_pct || 0).toFixed(1)}%)</div>
-      </div>
-      <div class="kpi-card">
-        <div class="kpi-label">Unique Lenses</div>
-        <div class="kpi-value accent">${Number(s.unique_lenses || 0).toLocaleString()}</div>
-      </div>
-      <div class="kpi-card">
-        <div class="kpi-label">Unique Cameras</div>
-        <div class="kpi-value">${Number(s.unique_cameras || 0).toLocaleString()}</div>
-      </div>
-    </div>
-
-    ${opticalLabView.html}
-
-    <div class="gear-charts-grid">
-      <div class="chart-card">
-        <h3>Focal Length Distribution <span class="set-card-subtitle">(35mm eq.)</span></h3>
-        ${buildSvgBarChartHtml(hists.focal_length, { ariaLabel: "Focal length histogram" })}
-      </div>
-      <div class="chart-card">
-        <h3>Aperture Distribution <span class="set-card-subtitle">(f-stop)</span></h3>
-        ${buildSvgBarChartHtml(hists.aperture, { barClass: "gear-svg-bar is-teal", ariaLabel: "Aperture histogram" })}
-      </div>
-      <div class="chart-card">
-        <h3>Shutter Speed Distribution</h3>
-        ${buildSvgBarChartHtml(hists.shutter, { barClass: "gear-svg-bar is-green", emptyText: "No shutter speed EXIF data.", ariaLabel: "Shutter speed histogram" })}
-      </div>
-      <div class="chart-card">
-        <h3>ISO Sensitivity Distribution</h3>
-        ${buildSvgBarChartHtml(hists.iso, { barClass: "gear-svg-bar is-amber", ariaLabel: "ISO histogram" })}
-      </div>
-    </div>
-
-    <div class="gear-charts-grid">
-      <div class="chart-card">
-        <h3>Storage by Year</h3>
-        ${buildSvgBarChartHtml(storage.by_year, {
-          valueKey: "bytes",
-          formatVal: (v) => formatBytes(v),
-          barClass: "gear-svg-bar is-purple",
-          emptyText: "No capture year metadata available.",
-          ariaLabel: "Storage by year",
-        })}
-      </div>
-      <div class="chart-card">
-        <h3>Storage by Format</h3>
-        ${buildSvgBarChartHtml(storage.by_format, {
-          valueKey: "bytes",
-          formatVal: (v) => formatBytes(v),
-          barClass: "gear-svg-bar is-green",
-          emptyText: "No files in scan.",
-          ariaLabel: "Storage by format",
-        })}
-      </div>
-    </div>
-
-    <details class="chart-card dash-collapsible" open>
-      <summary class="dash-collapsible-summary">
-        <div class="dash-collapsible-summary-main">
-          <h3>Library Health &amp; People Insights</h3>
-        </div>
-        <span class="dash-collapse-chevron" aria-hidden="true">▾</span>
-      </summary>
-      <div class="dash-collapsible-body">
-        <div class="kpi-grid" style="margin-bottom: 12px;">
-        <div class="kpi-card">
+      <div class="kpi-grid gear-kpi-grid">
+        <div class="kpi-card gear-kpi-card is-accent-amber">
           <div class="kpi-label">Clutter Reclaimable</div>
-          <div class="kpi-value ${Number(data.insights?.clutter_count || 0) > 0 ? "is-warn" : ""}">${escapeHtml(formatBytes(Number(data.insights?.clutter_bytes || 0)))}</div>
-          <div class="kpi-sub">${Number(data.insights?.clutter_count || 0).toLocaleString()} flagged photo(s)</div>
+          <div class="kpi-value ${Number(insights.clutter_count || 0) > 0 ? "is-warn" : ""}">${escapeHtml(formatBytes(Number(insights.clutter_bytes || 0)))}</div>
+          <div class="kpi-sub">${Number(insights.clutter_count || 0).toLocaleString()} flagged photo(s)</div>
         </div>
-        <div class="kpi-card">
+        <div class="kpi-card gear-kpi-card is-accent-red">
           <div class="kpi-label">Blurry Reclaimable</div>
-          <div class="kpi-value ${Number(data.insights?.blurry_count || 0) > 0 ? "is-warn" : ""}">${escapeHtml(formatBytes(Number(data.insights?.blurry_bytes || 0)))}</div>
-          <div class="kpi-sub">${Number(data.insights?.blurry_count || 0).toLocaleString()} soft/blurry photo(s)</div>
+          <div class="kpi-value ${Number(insights.blurry_count || 0) > 0 ? "is-warn" : ""}">${escapeHtml(formatBytes(Number(insights.blurry_bytes || 0)))}</div>
+          <div class="kpi-sub">${Number(insights.blurry_count || 0).toLocaleString()} soft/blurry photo(s)</div>
         </div>
-        <div class="kpi-card">
+        <div class="kpi-card gear-kpi-card is-accent-green">
           <div class="kpi-label">Smiling Photos</div>
-          <div class="kpi-value">${Number(data.insights?.smiling_count || 0).toLocaleString()}</div>
-          <div class="kpi-sub">${Number(data.insights?.eye_contact_count || 0).toLocaleString()} with eye contact</div>
+          <div class="kpi-value">${Number(insights.smiling_count || 0).toLocaleString()}</div>
+          <div class="kpi-sub">${Number(insights.eye_contact_count || 0).toLocaleString()} with eye contact</div>
         </div>
-        <div class="kpi-card">
+        <div class="kpi-card gear-kpi-card is-accent-blue">
           <div class="kpi-label">Blinks / Exposure</div>
-          <div class="kpi-value">${Number(data.insights?.blink_count || 0).toLocaleString()}</div>
-          <div class="kpi-sub">${Number(data.insights?.exposure_issue_count || 0).toLocaleString()} over/underexposed</div>
+          <div class="kpi-value">${Number(insights.blink_count || 0).toLocaleString()}</div>
+          <div class="kpi-sub">${Number(insights.exposure_issue_count || 0).toLocaleString()} over/underexposed</div>
         </div>
       </div>
-      ${
-        Array.isArray(data.insights?.top_people) && data.insights.top_people.length > 0
-          ? `
+
+      <div class="gear-charts-grid gear-storage-grid">
+        <div class="dash-card gear-card">
+          <div class="gear-card-header">
+            <div class="gear-card-title-group">
+              <h3>Storage by Year</h3>
+            </div>
+            ${yearCount > 0 ? `<span class="gear-card-badge">${yearCount} year${yearCount === 1 ? "" : "s"}</span>` : ""}
+          </div>
+          ${buildSvgBarChartHtml(storage.by_year, {
+            valueKey: "bytes",
+            formatVal: (v) => formatBytes(v),
+            barClass: "gear-svg-bar is-purple",
+            emptyText: "No capture year metadata available.",
+            ariaLabel: "Storage by year",
+          })}
+        </div>
+        <div class="dash-card gear-card">
+          <div class="gear-card-header">
+            <div class="gear-card-title-group">
+              <h3>Storage by Format</h3>
+            </div>
+            ${formatCount > 0 ? `<span class="gear-card-badge">${formatCount} format${formatCount === 1 ? "" : "s"}</span>` : ""}
+          </div>
+          ${buildSvgBarChartHtml(storage.by_format, {
+            valueKey: "bytes",
+            formatVal: (v) => formatBytes(v),
+            barClass: "gear-svg-bar is-green",
+            emptyText: "No files in scan.",
+            ariaLabel: "Storage by format",
+          })}
+        </div>
+      </div>
+
+      <div class="gear-two-col-grid">
+        <div class="dash-card gear-card">
+          <div class="gear-card-header">
+            <div class="gear-card-title-group">
+              <h3 data-help-title="Top People Stats" data-help-body="Shows how often each person appears in photos with smiles, eye contact, or blinks. Click any row to filter. Note: in Full Library mode, group photos where anyone blinked can raise Blink %.">Top People</h3>
+              <span class="set-card-subtitle">(click row to filter)</span>
+            </div>
+            <span class="gear-card-badge">${topPeople.length.toLocaleString()} ${topPeople.length === 1 ? "person" : "people"}</span>
+          </div>
+          <div class="gear-table-wrap">
+            <table class="gear-table">
+              <thead>
+                <tr>
+                  <th>Person</th>
+                  <th class="gear-th-num">Photos</th>
+                  <th class="gear-th-num">Smile %</th>
+                  <th class="gear-th-num">Eye Contact %</th>
+                  <th class="gear-th-num">Blink %</th>
+                </tr>
+              </thead>
+              <tbody>${peopleRowsHtml}</tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="dash-card gear-card">
+          <div class="gear-card-header">
+            <div class="gear-card-title-group">
+              <h3>Camera Bodies</h3>
+              <span class="set-card-subtitle">(click row to filter)</span>
+            </div>
+            <span class="gear-card-badge">${rawCameras.length.toLocaleString()} camera${rawCameras.length === 1 ? "" : "s"}</span>
+          </div>
+          <div class="gear-table-wrap">
+            <table class="gear-table">
+              <thead>
+                <tr>
+                  <th>Camera</th>
+                  <th class="gear-th-num">Shots</th>
+                  <th class="gear-th-num">Med. Sharp</th>
+                  <th class="gear-th-num">Blurry %</th>
+                  <th class="gear-th-num">Size</th>
+                </tr>
+              </thead>
+              <tbody>${cameraRowsHtml}</tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="dash-card gear-card">
+        <div class="gear-card-header">
+          <div class="gear-card-title-group">
+            <h3>Lens Performance Breakdown</h3>
+            <span class="set-card-subtitle">(click header to sort &middot; click row to filter)</span>
+          </div>
+          <span class="gear-card-badge">${rawLenses.length.toLocaleString()} lens${rawLenses.length === 1 ? "" : "es"}</span>
+        </div>
         <div class="gear-table-wrap">
           <table class="gear-table">
             <thead>
               <tr>
-                <th data-help-title="Top People Stats" data-help-body="Shows how often each person appears in photos with smiles, eye contact, or blinks. Click any row to filter. Note: in Full Library mode, group photos where anyone blinked can raise Blink %.">Top People <span class="set-card-subtitle">(click row to filter)</span></th>
-                <th class="gear-th-num">Photos</th>
-                <th class="gear-th-num">Smile %</th>
-                <th class="gear-th-num">Eye Contact %</th>
-                <th class="gear-th-num">Blink %</th>
+                <th><button type="button" class="${sortCls("name")}" data-gear-sort="name" title="Sort lenses alphabetically">Lens${arrow("name")}</button></th>
+                <th class="gear-th-num"><button type="button" class="${sortCls("photo_count")}" data-gear-sort="photo_count" title="Sort by total shot count">Shots${arrow("photo_count")}</button></th>
+                <th class="gear-th-num"><button type="button" class="${sortCls("median_sharpness")}" data-gear-sort="median_sharpness" title="Sort by median sharpness score">Med. Sharp${arrow("median_sharpness")}</button></th>
+                <th class="gear-th-num"><button type="button" class="${sortCls("blurry_rate_pct")}" data-gear-sort="blurry_rate_pct" title="Sort by percentage of blurry shots">Blurry %${arrow("blurry_rate_pct")}</button></th>
+                <th class="gear-th-num"><button type="button" class="${sortCls("blink_rate_pct")}" data-gear-sort="blink_rate_pct" title="Sort by percentage of blink shots">Blink %${arrow("blink_rate_pct")}</button></th>
+                <th class="gear-th-num"><button type="button" class="${sortCls("best_keeper_rate_pct")}" data-gear-sort="best_keeper_rate_pct" title="Sort by keeper / winner rate">Keeper %${arrow("best_keeper_rate_pct")}</button></th>
+                <th class="gear-th-num"><button type="button" class="${sortCls("total_bytes")}" data-gear-sort="total_bytes" title="Sort by total storage size">Size${arrow("total_bytes")}</button></th>
               </tr>
             </thead>
-            <tbody>
-              ${data.insights.top_people
-                .map(
-                  (p) => `
-                <tr class="gear-row-clickable" data-people-filter-id="${escapeHtml(p.person_id)}" data-people-filter-name="${escapeHtml(p.name)}" title="Click to filter Results to ${escapeHtml(p.name)}">
-                  <td class="gear-td-name">${p.is_priority ? "★ " : ""}${escapeHtml(p.name)}</td>
-                  <td class="gear-td-num">${Number(p.photo_count || 0).toLocaleString()}</td>
-                  <td class="gear-td-num">${Number(p.smile_rate_pct || 0).toFixed(1)}%</td>
-                  <td class="gear-td-num">${Number(p.eye_contact_rate_pct || 0).toFixed(1)}%</td>
-                  <td class="gear-td-num ${Number(p.blink_rate_pct || 0) >= 20 ? "is-warn" : ""}">${Number(p.blink_rate_pct || 0).toFixed(1)}%</td>
-                </tr>
-              `
-                )
-                .join("")}
-            </tbody>
+            <tbody>${lensRowsHtml}</tbody>
           </table>
         </div>
-      `
-          : ""
-      }
       </div>
-    </details>
 
-    <div class="chart-card">
-      <h3>Lens Performance Breakdown <span class="set-card-subtitle">(click header to sort &middot; click row to filter)</span></h3>
-      <div class="gear-table-wrap">
-        <table class="gear-table">
-          <thead>
-            <tr>
-              <th><button type="button" class="gear-sort-btn" data-gear-sort="name" title="Sort lenses alphabetically">Lens${arrow("name")}</button></th>
-              <th class="gear-th-num"><button type="button" class="gear-sort-btn" data-gear-sort="photo_count" title="Sort by total shot count">Shots${arrow("photo_count")}</button></th>
-              <th class="gear-th-num"><button type="button" class="gear-sort-btn" data-gear-sort="median_sharpness" title="Sort by median sharpness score">Med. Sharp${arrow("median_sharpness")}</button></th>
-              <th class="gear-th-num"><button type="button" class="gear-sort-btn" data-gear-sort="blurry_rate_pct" title="Sort by percentage of blurry shots">Blurry %${arrow("blurry_rate_pct")}</button></th>
-              <th class="gear-th-num"><button type="button" class="gear-sort-btn" data-gear-sort="blink_rate_pct" title="Sort by percentage of blink shots">Blink %${arrow("blink_rate_pct")}</button></th>
-              <th class="gear-th-num"><button type="button" class="gear-sort-btn" data-gear-sort="best_keeper_rate_pct" title="Sort by keeper / winner rate">Keeper %${arrow("best_keeper_rate_pct")}</button></th>
-              <th class="gear-th-num"><button type="button" class="gear-sort-btn" data-gear-sort="total_bytes" title="Sort by total storage size">Size${arrow("total_bytes")}</button></th>
-            </tr>
-          </thead>
-          <tbody>${lensRowsHtml}</tbody>
-        </table>
-      </div>
-    </div>
+      <details class="dash-card gear-card dash-collapsible" open>
+        <summary class="dash-collapsible-summary">
+          <div class="dash-collapsible-summary-main">
+            <h3>EXIF Shooting Distributions <span class="set-card-subtitle">(Focal Length &middot; Aperture &middot; Shutter &middot; ISO)</span></h3>
+          </div>
+          <span class="dash-collapse-chevron" aria-hidden="true">▾</span>
+        </summary>
+        <div class="dash-collapsible-body">
+          <div class="gear-charts-grid">
+            <div class="chart-card">
+              <h3>Focal Length Distribution <span class="set-card-subtitle">(35mm eq.)</span></h3>
+              ${buildSvgBarChartHtml(hists.focal_length, { ariaLabel: "Focal length histogram" })}
+            </div>
+            <div class="chart-card">
+              <h3>Aperture Distribution <span class="set-card-subtitle">(f-stop)</span></h3>
+              ${buildSvgBarChartHtml(hists.aperture, { barClass: "gear-svg-bar is-teal", ariaLabel: "Aperture histogram" })}
+            </div>
+            <div class="chart-card">
+              <h3>Shutter Speed Distribution</h3>
+              ${buildSvgBarChartHtml(hists.shutter, { barClass: "gear-svg-bar is-green", emptyText: "No shutter speed EXIF data.", ariaLabel: "Shutter speed histogram" })}
+            </div>
+            <div class="chart-card">
+              <h3>ISO Sensitivity Distribution</h3>
+              ${buildSvgBarChartHtml(hists.iso, { barClass: "gear-svg-bar is-amber", ariaLabel: "ISO histogram" })}
+            </div>
+          </div>
+        </div>
+      </details>
 
-    <div class="chart-card">
-      <h3>Camera Bodies <span class="set-card-subtitle">(click row to filter)</span></h3>
-      <div class="gear-table-wrap">
-        <table class="gear-table">
-          <thead>
-            <tr>
-              <th>Camera</th>
-              <th class="gear-th-num">Shots</th>
-              <th class="gear-th-num">Med. Sharp</th>
-              <th class="gear-th-num">Blurry %</th>
-              <th class="gear-th-num">Size</th>
-            </tr>
-          </thead>
-          <tbody>${cameraRowsHtml}</tbody>
-        </table>
-      </div>
+      ${opticalLabView.html}
     </div>
   `;
 

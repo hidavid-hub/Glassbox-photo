@@ -10,6 +10,7 @@ from datetime import datetime
 from io import BytesIO
 import json
 import logging
+import math
 import os
 import re
 import subprocess
@@ -1737,8 +1738,10 @@ def build_creative_media_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
         raw_paths = payload.get("paths")
         if not isinstance(raw_paths, list) or not raw_paths:
             raise HTTPException(status_code=400, detail="At least one photo path is required.")
-        clean_paths = [str(p).strip() for p in raw_paths if isinstance(p, str) and p.strip()]
-        for p in clean_paths[:1000]:
+        clean_paths = [str(p).strip() for p in raw_paths if isinstance(p, str) and p.strip()][:1000]
+        if not clean_paths:
+            raise HTTPException(status_code=400, detail="At least one photo path is required.")
+        for p in clean_paths:
             require_allowed_path(p, allow_vault=False, allow_reference=True)
 
         preset = resolve_export_preset(str(payload.get("preset_id") or "")) or {}
@@ -1755,6 +1758,10 @@ def build_creative_media_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
             )
 
         try:
+            raw_wm_op = payload.get("watermark_opacity") if payload.get("watermark_opacity") is not None else preset.get("watermark_opacity", 0.45)
+            wm_op = float(raw_wm_op)
+            if not math.isfinite(wm_op):
+                raise ValueError("watermark_opacity must be finite.")
             opts = PrivacyExportOptions(
                 output_dir=out_dir,
                 fmt=str(payload.get("format") or preset.get("fmt") or "jpeg"),
@@ -1768,11 +1775,11 @@ def build_creative_media_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
                 watermark_enabled=bool(payload.get("watermark_enabled", preset.get("watermark_enabled", False))),
                 watermark_text=str(payload.get("watermark_text") or ""),
                 watermark_position=str(payload.get("watermark_position") or preset.get("watermark_position") or "bottom_right"),
-                watermark_opacity=float(payload.get("watermark_opacity") if payload.get("watermark_opacity") is not None else preset.get("watermark_opacity", 0.45)),
+                watermark_opacity=wm_op,
                 dry_run=bool(payload.get("dry_run", False)),
             )
             res = export_privacy_safe_batch(clean_paths, opts)
-        except (TypeError, ValueError) as exc:
+        except (TypeError, ValueError, OverflowError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return {"ok": True, **res}
 
@@ -1801,8 +1808,8 @@ def build_creative_media_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
                     if it.get("path"):
                         clean_paths.append(str(it["path"]))
         elif isinstance(raw_paths, list):
-            clean_paths = [str(p).strip() for p in raw_paths if isinstance(p, str) and p.strip()]
-            for p in clean_paths[:1000]:
+            clean_paths = [str(p).strip() for p in raw_paths if isinstance(p, str) and p.strip()][:1000]
+            for p in clean_paths:
                 require_allowed_path(p, allow_vault=False, allow_reference=True)
 
         if not clean_paths:
@@ -1810,6 +1817,8 @@ def build_creative_media_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
 
         try:
             bleed_val = float(payload.get("bleed_mm") if payload.get("bleed_mm") is not None else 3.0)
+            if not math.isfinite(bleed_val):
+                raise ValueError("bleed_mm must be finite.")
             res = check_photos_print_readiness(
                 clean_paths,
                 preset_id=str(payload.get("preset_id") or "20x30"),
@@ -1817,7 +1826,7 @@ def build_creative_media_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
                 height_cm=payload.get("height_cm"),
                 bleed_mm=bleed_val,
             )
-        except (TypeError, ValueError) as exc:
+        except (TypeError, ValueError, OverflowError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return {"ok": True, **res}
 

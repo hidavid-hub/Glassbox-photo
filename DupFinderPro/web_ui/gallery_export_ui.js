@@ -337,6 +337,10 @@ export function createGalleryExportController(options = {}) {
       resultBanner.classList.add("hidden");
       resultBanner.innerHTML = "";
     }
+    if (proofingLanResult) {
+      proofingLanResult.classList.add("hidden");
+      proofingLanResult.innerHTML = "";
+    }
   }
 
   async function openExternalPath(path, target) {
@@ -755,17 +759,21 @@ export function createGalleryExportController(options = {}) {
       scopePill.textContent = label;
     }
 
+    const suggested = String(opts?.defaultTitle || "").trim() || colName || DEFAULT_TITLE;
     if (inputTitle) {
-      const suggested = String(opts?.defaultTitle || "").trim() || colName || DEFAULT_TITLE;
       inputTitle.value = suggested;
     }
+    if (inputProofingTitle) {
+      inputProofingTitle.value = suggested;
+    }
 
+    const reqLayout = opts?.layout || opts?.initialLayout;
     const initialLayout =
-      opts?.layout === "contact_sheet"
+      reqLayout === "contact_sheet"
         ? "contact_sheet"
-        : opts?.layout === "gallery"
+        : reqLayout === "gallery"
           ? "gallery"
-          : opts?.layout === "client_proofing"
+          : reqLayout === "client_proofing"
             ? "client_proofing"
             : "privacy_web";
     updateLayoutUI(initialLayout);

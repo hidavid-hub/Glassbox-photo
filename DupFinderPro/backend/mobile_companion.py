@@ -405,22 +405,26 @@ def _render_preview_jpeg(
             else:
                 dt_adapter = getattr(ctx, "darktable_adapter", None)
                 lr_index = getattr(ctx, "lightroom_index", None)
-            if dt_adapter is not None:
-                dt_meta = dt_adapter.get_photo_meta(path)
-                if dt_meta is not None and dt_meta.edited:
+            if dt_adapter is not None and hasattr(dt_adapter, "lookup") and getattr(dt_adapter, "catalog_path", None):
+                dt_meta = dt_adapter.lookup(path)
+                dt_edited = bool(dt_meta.get("edited")) if isinstance(dt_meta, dict) else bool(getattr(dt_meta, "edited", False))
+                dt_img_id = dt_meta.get("image_id") if isinstance(dt_meta, dict) else getattr(dt_meta, "image_id", None)
+                if dt_meta is not None and dt_edited:
                     dt_jpg = resolve_darktable_edited_preview(
                         dt_adapter.catalog_path,
-                        getattr(dt_meta, "image_id", None),
+                        dt_img_id,
                         target_size=max_dim,
                     )
                     if dt_jpg:
                         return dt_jpg
-            if lr_index is not None:
-                lr_meta = lr_index.get_photo_meta(path)
-                if lr_meta is not None and lr_meta.edited:
+            if lr_index is not None and hasattr(lr_index, "lookup") and getattr(lr_index, "catalog_path", None):
+                lr_meta = lr_index.lookup(path)
+                lr_edited = bool(lr_meta.get("edited")) if isinstance(lr_meta, dict) else bool(getattr(lr_meta, "edited", False))
+                lr_img_id = lr_meta.get("image_id") if isinstance(lr_meta, dict) else getattr(lr_meta, "image_id", None)
+                if lr_meta is not None and lr_edited:
                     lr_jpg = resolve_lightroom_edited_preview(
                         lr_index.catalog_path,
-                        getattr(lr_meta, "image_id", None),
+                        lr_img_id,
                         target_size=max_dim,
                     )
                     if lr_jpg:
@@ -1255,22 +1259,23 @@ def create_mobile_subapp(
                     "ok": True,
                     "status": "duplicate_skipped",
                     "filename": clean_name,
-                    "existing_path": existing,
+                    "existing_filename": os.path.basename(existing),
                     "xxhash": digest,
                     "size": total_bytes,
                 }
 
-            # Collision-safe destination filename (different content, same name)
-            dest_name = clean_name
-            dest_path = os.path.join(import_dir, dest_name)
-            stem, dot_ext = os.path.splitext(clean_name)
-            counter = 1
-            while os.path.exists(win_long_path(dest_path)):
-                dest_name = f"{stem}_{counter}{dot_ext}"
+            # Collision-safe destination filename (serialized under manager._lock to prevent TOCTOU overwrites)
+            with manager._lock:
+                dest_name = clean_name
                 dest_path = os.path.join(import_dir, dest_name)
-                counter += 1
+                stem, dot_ext = os.path.splitext(clean_name)
+                counter = 1
+                while os.path.exists(win_long_path(dest_path)):
+                    dest_name = f"{stem}_{counter}{dot_ext}"
+                    dest_path = os.path.join(import_dir, dest_name)
+                    counter += 1
 
-            os.replace(win_long_path(tmp_path), win_long_path(dest_path))
+                os.replace(win_long_path(tmp_path), win_long_path(dest_path))
             resolved_dest = os.path.realpath(dest_path)
 
             # Auto-index into library.db if dest_path falls inside any registered Library root
@@ -1388,7 +1393,7 @@ def create_mobile_subapp(
                 "ok": True,
                 "status": "imported",
                 "filename": dest_name,
-                "saved_path": dest_path,
+                "saved_filename": dest_name,
                 "xxhash": digest,
                 "size": total_bytes,
                 "library_indexed": library_indexed,
@@ -1694,5 +1699,11 @@ class MobileCompanionManager:
                 pass
         if thread is not None and thread.is_alive():
             thread.join(timeout=3.0)
+            if thread.is_alive() and server is not None:
+                try:
+                    server.force_exit = True
+                except Exception:
+                    pass
+                thread.join(timeout=1.0)
         logger.info("Mobile Companion LAN server stopped.")
         return self.get_status()

@@ -431,7 +431,7 @@ def build_workflow_tools_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
                     progress_cb=_on_progress,
                 )
                 _apply_ingest_xmp_template(res)
-                copied = res.get("copied_paths") or []
+                copied = res.get("imported_paths") or []
                 if copied and hasattr(ctx, "thumb_prewarmer") and ctx.thumb_prewarmer is not None:
                     res["prewarm_queued"] = ctx.thumb_prewarmer.enqueue(copied)
             except ValueError as exc:
@@ -469,7 +469,7 @@ def build_workflow_tools_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
                     progress_cb=_on_progress,
                 )
                 _apply_ingest_xmp_template(res)
-                copied = res.get("copied_paths") or []
+                copied = res.get("imported_paths") or []
                 if copied and hasattr(ctx, "thumb_prewarmer") and ctx.thumb_prewarmer is not None:
                     res["prewarm_queued"] = ctx.thumb_prewarmer.enqueue(copied)
                 with ingest_lock:

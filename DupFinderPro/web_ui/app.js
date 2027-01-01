@@ -966,6 +966,7 @@ function showConfirmModal(title, message, confirmLabel = "Confirm") {
       el.confirmModalOk.removeEventListener("click", onOk);
       el.confirmModalCancel.removeEventListener("click", onCancel);
       el.confirmModal.removeEventListener("click", onBackdrop);
+      document.removeEventListener("keydown", onKeyDown, true);
       resolve(result);
     };
     const onOk = () => cleanup(true);
@@ -973,10 +974,18 @@ function showConfirmModal(title, message, confirmLabel = "Confirm") {
     const onBackdrop = (e) => {
       if (e.target === el.confirmModal) cleanup(false);
     };
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        cleanup(false);
+      }
+    };
 
     el.confirmModalOk.addEventListener("click", onOk);
     el.confirmModalCancel.addEventListener("click", onCancel);
     el.confirmModal.addEventListener("click", onBackdrop);
+    document.addEventListener("keydown", onKeyDown, true);
   });
 }
 
@@ -2266,6 +2275,9 @@ function switchTab(tabName) {
     fetchVault();
   } else if (tabName === "results" && state.workspace === "library") {
     libraryView.activate();
+  } else if (state.sets.length > 0) {
+    renderResults();
+    updateSelectionUI();
   }
 }
 
@@ -6867,7 +6879,7 @@ const galleryExportController = createGalleryExportController({
   onXmpSynced: () => {
     try {
       libraryView?.queryItems?.();
-      libraryView?.renderFacets?.();
+      libraryView?.loadFacets?.();
     } catch {}
   },
 });
@@ -7335,6 +7347,9 @@ function switchWorkspace(mode, { persist = true } = {}) {
       title: catMeta.sendTitle,
     });
     libraryView.activate();
+  } else if (state.sets.length > 0) {
+    renderResults();
+    updateSelectionUI();
   }
 }
 

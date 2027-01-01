@@ -1,4 +1,4 @@
-# GlassBox Photo v9.31.3
+# GlassBox Photo v9.31.4
 
 [![Latest Release](https://img.shields.io/github/v/release/hidavid-hub/Glassbox-photo?style=flat-square)](https://github.com/hidavid-hub/Glassbox-photo/releases/latest)
 [[User Manual]](https://hidavid-hub.github.io/Glassbox-photo/DupFinderPro/USER_MANUAL.html)

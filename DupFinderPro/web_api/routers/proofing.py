@@ -8,9 +8,12 @@ Exposes:
 
 from __future__ import annotations
 
+import asyncio
 import json
+import math
 import os
 from pathlib import Path
+import threading
 import time
 from typing import Any, Optional
 from urllib.parse import parse_qs
@@ -154,10 +157,22 @@ def build_public_proofing_router(ctx: Any) -> APIRouter:
             headers=_PROOFING_SECURITY_HEADERS,
         )
 
+    _pin_fail_lock = threading.Lock()
+    _pin_failures: dict[tuple[str, str], list[float]] = {}
+
     @pub.post("/proofing/{token}/unlock")
     async def proofing_portal_unlock(token: str, request: Request) -> Response:
         mgr = ctx.get_proofing_portal()
         sess = _require_accessible_session(mgr, token)
+        client_ip = str(getattr(request.client, "host", "") or "unknown")
+        rate_key = (token, client_ip)
+        now = time.monotonic()
+        with _pin_fail_lock:
+            recent = [t for t in _pin_failures.get(rate_key, []) if (now - t) < 300.0]
+            if len(recent) >= 10:
+                _pin_failures[rate_key] = recent
+                raise HTTPException(status_code=429, detail="Too many PIN attempts. Try again in a few minutes.")
+            _pin_failures[rate_key] = recent
         content_type = (request.headers.get("content-type") or "").lower()
         body_bytes = await request.body()
         if len(body_bytes) > 4096:
@@ -175,11 +190,20 @@ def build_public_proofing_router(ctx: Any) -> APIRouter:
                     candidate = str(data.get("pin") or "")
             except json.JSONDecodeError:
                 candidate = ""
-        if not sess.verify_pin(candidate):
+        ok_pin = await asyncio.to_thread(sess.verify_pin, candidate)
+        if not ok_pin:
+            with _pin_fail_lock:
+                _pin_failures.setdefault(rate_key, []).append(time.monotonic())
             raise HTTPException(status_code=403, detail="Invalid PIN.")
+        with _pin_fail_lock:
+            _pin_failures.pop(rate_key, None)
         cookie_val = sess.make_unlock_cookie_value()
         resp: Response = (
-            RedirectResponse(url=f"/proofing/{sess.token}", status_code=303)
+            RedirectResponse(
+                url=f"/proofing/{sess.token}",
+                status_code=303,
+                headers=_PROOFING_SECURITY_HEADERS,
+            )
             if is_form
             else JSONResponse(content={"status": "unlocked"}, headers=_PROOFING_SECURITY_HEADERS)
         )
@@ -303,9 +327,15 @@ def build_proofing_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
         eff_naming = str(req.naming or "").strip()
         if not eff_naming:
             try:
-                eff_naming = str(ctx.get_settings().get("xmp_naming") or "filename").strip() or "filename"
+                eff_naming = str(ctx.get_settings().get("xmp_sidecar_naming") or "filename").strip() or "filename"
             except Exception:
                 eff_naming = "filename"
+        try:
+            from backend.xmp_writer import normalize_xmp_naming
+
+            eff_naming = normalize_xmp_naming(eff_naming)
+        except Exception:
+            pass
         res = mgr.sync_feedback_to_xmp(
             token,
             naming=eff_naming,
@@ -353,9 +383,7 @@ def build_proofing_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
         from backend.qr_svg import render_qr_svg
 
         mgr = ctx.get_proofing_portal()
-        sess = mgr.get_session(token)
-        if sess is None or getattr(sess, "revoked", False):
-            raise HTTPException(status_code=404, detail="Proofing session not found.")
+        _require_accessible_session(mgr, token)
         base, _is_lan = _ensure_lan_base_url(ctx, request, auto_start=True)
         url = f"{base}/proofing/{token}"
         svg = render_qr_svg(url, border=2)

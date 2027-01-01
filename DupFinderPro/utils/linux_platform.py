@@ -298,7 +298,7 @@ def install_linux_desktop_entry(
         "Type=Application\n"
         "Name=GlassBox Photo\n"
         "Comment=100% Local Privacy-First Photo Archive, AI Culling & Backup Integrity Suite\n"
-        f"Exec={exec_command} %F\n"
+        f"Exec={exec_command}\n"
         f"Icon={icon_val}\n"
         "Terminal=false\n"
         "Categories=Graphics;Photography;Utility;\n"
@@ -318,7 +318,7 @@ def install_linux_desktop_entry(
         "[Desktop Action ScanWithGlassBox]\n"
         "Name=Scan with GlassBox Photo\n"
         f"Icon={icon_val}\n"
-        f"Exec={exec_command} %f\n",
+        f"Exec={exec_command} --folder %f\n",
         encoding="utf-8",
     )
 
@@ -328,7 +328,10 @@ def install_linux_desktop_entry(
     nautilus_file = nautilus_dir / "Scan with GlassBox Photo"
     nautilus_file.write_text(
         "#!/bin/sh\n"
-        f"exec {exec_command} \"$@\"\n",
+        "args=\"\"\n"
+        "for p in \"$@\"; do\n"
+        f"  exec {exec_command} --folder \"$p\"\n"
+        "done\n",
         encoding="utf-8",
     )
     try:

@@ -1,9 +1,62 @@
 ================================================================================
 GLASSBOX PHOTO — RELEASE NOTES
-Version: 9.31.3
+Version: 9.31.4
 Date:    2027-01-01
 ================================================================================
 
+v9.31.4 — 4-WORKER DEEP AUDIT HARDENING, GEAR & STORAGE STUDIO REDESIGN & MANUAL GUIDES
+--------------------------------------------------------------------------------
+1. Gear & Storage Studio Redesign (`web_ui/dashboard.js`, `styles_dashboard.css`,
+   `styles.css`):
+   - Fixed top-right `Refresh` button clipping inside `.dashboard-subtabs` and
+     `.tab-panel`.
+   - Wrapped Gear & Storage in a clean centered `max-width: 1480px` container
+     for crisp presentation on both 1440p and ultrawide (2560px+) monitors.
+   - Rebuilt the layout into 4 accent KPI cards, 2-column Storage charts,
+     side-by-side **Top People** and **Camera Bodies** cards, and a full-width
+     sortable **Lens Performance Breakdown** card with inline mini visual bars
+     and color-coded health pills (`Blink %`, `Blurry %`, `Keeper %`).
+
+2. Backend Entry/Exit, Security & Concurrency Hardening:
+   - Enforced `require_allowed_path` + `is_path_protected` on
+     `/api/integrity/repair`, `/api/backup/sidecar-diff`, and
+     `/api/backup/health-report`; fixed `get_integrity_summary()` lookup so
+     Archive Health reports include full integrity counts.
+   - Truncated `clean_paths[:1000]` before path-guard validation in
+     `/api/export/privacy-batch` & `/api/export/print-check`, sanitized culling
+     rule export `preset_id`, added `NaN`/`Infinity`/`OverflowError` guards
+     (including `get_face_crop` `bbox`), and added localhost `Host` header
+     DNS-rebinding protection in `security_middleware`.
+   - Closed 53 unclosed SQLite handle call sites across `LibraryStore` via a
+     dedicated `_connection()` context manager; serialized LAN upload
+     collision-safe `os.replace` under lock and removed raw host path leaks;
+     added `server.force_exit = True` fallback in `MobileCompanionManager.stop()`.
+   - Fixed `DarktableCatalogAdapter` / `LightroomCatalogIndex` preview lookups
+     in `mobile_companion.py`, `xmp_sidecar_naming` & revoked QR `410 Gone` +
+     PIN brute-force rate limiting in `proofing.py`, `imported_paths` prewarm
+     key in `workflow_tools.py`, `can_undo()` & live `library.db` mirroring in
+     `xmp.py`, and Linux Dolphin/Nautilus `--folder` CLI flags in
+     `utils/linux_platform.py`.
+
+3. Frontend Cross-View Sync & UX Polish:
+   - Fixed Pop-Out Inspector Auto-Advance & `pollServerFocus` backwards-snap
+     race, mirrored inline XMP edits across browser profiles via SSE, and
+     fixed `#toast-container` ID in `inspector.html` so Pop-Out toasts render.
+   - Made Map -> Grid Trip auto-scoping opt-in for the Grid button so Region
+     Pins and sidebar facets are never overwritten; invalidated Trips cache on
+     root changes; triggered cluster pin fetch after `_fitRoutePoints()`.
+   - Fixed Export Modal opening the requested `client_proofing` tab cleanly
+     and clearing stale QR/votes on reopen; deduplicated `/mobile` infinite
+     scroll with `state.loading` + `loadSeq`; added `Esc` handling on Confirm
+     modal + modal guard in Survey overlay; replaced undefined CSS tokens
+     (`--bg-panel`, `--bg-canvas`) for Light & Studio Gray themes.
+
+4. User Manual Enhancement (`USER_MANUAL.md`, `USER_MANUAL.html`):
+   - Added a clear **Chapter Goal & Simple Step-by-Step Guide** callout at the
+     start of every chapter (Chapters 1–10) in both Markdown and interactive
+     HTML manuals.
+
+================================================================================
 v9.31.3 — CLIENT PROOFING 2.0, TRIP <-> GRID SYNC, POP-OUT PRO & STARTUP HARDENING
 --------------------------------------------------------------------------------
 1. Client Proofing (LAN) 2.0 & Selective Vote Review (`backend/proofing_portal.py`,

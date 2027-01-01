@@ -467,8 +467,10 @@ def build_people_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
         parsed_bbox: Optional[list[float]] = None
         if bbox:
             try:
+                import math as _math
+
                 parts = [float(x) for x in bbox.split(",")]
-                if len(parts) == 4:
+                if len(parts) == 4 and all(_math.isfinite(v) for v in parts):
                     parsed_bbox = parts
             except ValueError:
                 parsed_bbox = None

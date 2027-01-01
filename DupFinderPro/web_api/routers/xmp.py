@@ -870,7 +870,7 @@ def build_xmp_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
             "preserved_existing_gps": preserved_existing_gps,
             "unmatched": unmatched,
             "preserved_files": preserved_files,
-            "can_undo": bool(ctx.state.can_undo) if hasattr(ctx.state, "can_undo") else False,
+            "can_undo": bool(ctx.state.can_undo()) if callable(getattr(ctx.state, "can_undo", None)) else False,
             "errors": errors,
         }
 
@@ -966,12 +966,37 @@ def build_xmp_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
             overwrite_existing=payload.overwrite_existing,
         )
         ctx.state.execute_command(cmd)
+        # Mirror newly written XMP tags/metadata straight into library.db
+        try:
+            lib_store = ctx.get_library_store() if hasattr(ctx, "get_library_store") else None
+            if lib_store is not None and hasattr(lib_store, "upsert_xmp_metadata_by_path"):
+                for p_str in validated_paths:
+                    meta = read_xmp_metadata(p_str, use_cache=False, preferred_naming=naming)
+                    tags = read_xmp_tags(p_str, use_cache=False, preferred_naming=naming)
+                    sc_path = meta.get("sidecar_path")
+                    sc_mtime = 0.0
+                    if isinstance(sc_path, str) and sc_path:
+                        try:
+                            sc_mtime = float(os.stat(win_long_path(sc_path)).st_mtime)
+                        except OSError:
+                            sc_mtime = 0.0
+                    lib_store.upsert_xmp_metadata_by_path(
+                        p_str,
+                        rating=meta.get("rating"),
+                        label=meta.get("label"),
+                        title=meta.get("title"),
+                        description=meta.get("description"),
+                        xmp_tags=tags,
+                        xmp_mtime=sc_mtime,
+                    )
+        except Exception:
+            pass
         return {
             "ok": True,
             "updated": int(cmd.files_written),
             "sidecars": list(cmd.applied_sidecars),
             "errors": list(cmd.errors),
-            "can_undo": bool(ctx.state.can_undo) if hasattr(ctx.state, "can_undo") else False,
+            "can_undo": bool(ctx.state.can_undo()) if callable(getattr(ctx.state, "can_undo", None)) else False,
             "undo_label": str(getattr(ctx.state, "undo_label", "") or cmd.undo_label),
             "template_name": str(tpl.get("name") or "Custom Template"),
         }

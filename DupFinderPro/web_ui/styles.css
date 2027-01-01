@@ -405,8 +405,11 @@
 .tab-panel {
   display: none;
   flex-direction: column;
+  width: 100%;
+  min-width: 0;
   height: 100%;
   min-height: 0;
+  overflow: hidden;
 }
 
 .tab-panel.active {

@@ -590,7 +590,7 @@ class ProofingPortalManager:
 """
         out_file = Path(output_path)
         out_file.parent.mkdir(parents=True, exist_ok=True)
-        tmp = out_file.with_suffix(".tmp")
+        tmp = out_file.with_suffix(f".{os.getpid()}.{threading.get_ident()}.tmp")
         tmp.write_text(html_doc, encoding="utf-8")
         os.replace(tmp, out_file)
         return {
@@ -652,13 +652,18 @@ class ProofingPortalManager:
         }
 
     def render_thumb_jpeg(self, token: str, photo_id: str, max_dim: int = 960) -> Optional[bytes]:
+        from utils.helpers import win_long_path
+
         real_path = self.get_photo_path(token, photo_id)
-        if not real_path or not os.path.isfile(real_path):
+        if not real_path or not os.path.isfile(win_long_path(real_path)):
             return None
         bounded = max(160, min(1600, int(max_dim or 960)))
         try:
-            with open_image_safe(real_path, max_dim=bounded) as img:
-                img = ImageOps.exif_transpose(img)
+            with open_image_safe(win_long_path(real_path), max_dim=bounded) as img:
+                try:
+                    img = ImageOps.exif_transpose(img)
+                except Exception:
+                    pass
                 if img.mode not in ("RGB", "L"):
                     img = img.convert("RGB")
                 img.thumbnail((bounded, bounded), Image.Resampling.LANCZOS)
@@ -684,7 +689,7 @@ class ProofingPortalManager:
                 }
                 for tok, s in self._sessions.items()
             }
-            tmp = self._state_file.with_suffix(".tmp")
+            tmp = self._state_file.with_suffix(f".{os.getpid()}.{threading.get_ident()}.tmp")
             tmp.write_text(json.dumps(payload, indent=2), encoding="utf-8")
             os.replace(tmp, self._state_file)
         except OSError as exc:

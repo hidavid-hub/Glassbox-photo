@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import base64
 from collections import Counter
+from contextlib import contextmanager
 import copy
 import json
 import logging
@@ -334,7 +335,7 @@ class LibraryStore:
         if not rows:
             return 0
         updated = 0
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             cur = conn.executemany(
                 "UPDATE media_items SET people_names = ?, updated_at = ? WHERE canonical_path = ? COLLATE NOCASE",
                 rows,
@@ -376,6 +377,15 @@ class LibraryStore:
                 pass
             raise
         return conn
+
+    @contextmanager
+    def _connection(self):
+        conn = self._connect()
+        try:
+            with conn:
+                yield conn
+        finally:
+            conn.close()
 
     def _quarantine_corrupt_db(self) -> None:
         db_str = str(self.db_path)
@@ -765,7 +775,7 @@ class LibraryStore:
         clean_serial = str(volume_serial or "").strip().upper()[:64]
         now = time.time()
         prot = 1 if is_protected else 0
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             conn.execute(
                 """
                 INSERT INTO library_roots (
@@ -790,7 +800,7 @@ class LibraryStore:
             return self._row_to_root(row)
 
     def remove_root(self, root_id: int) -> bool:
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             mids = [
                 int(r["id"])
                 for r in conn.execute(
@@ -815,20 +825,20 @@ class LibraryStore:
             return cur.rowcount > 0
 
     def list_roots(self) -> list[dict[str, Any]]:
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             rows = conn.execute(
                 "SELECT * FROM library_roots ORDER BY created_at ASC, id ASC"
             ).fetchall()
             return [self._row_to_root(r) for r in rows]
 
     def get_root_paths(self) -> list[str]:
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             rows = conn.execute("SELECT path FROM library_roots").fetchall()
             return [str(r["path"]) for r in rows if r["path"]]
 
     def set_root_offline(self, root_id: int, is_offline: bool) -> int:
         flag = 1 if is_offline else 0
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             conn.execute(
                 "UPDATE library_roots SET is_offline = ? WHERE id = ?",
                 (flag, int(root_id)),
@@ -841,7 +851,7 @@ class LibraryStore:
             return int(cur.rowcount)
 
     def update_root_sync_meta(self, root_id: int, item_count: int, synced_at: float) -> None:
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             conn.execute(
                 "UPDATE library_roots SET item_count = ?, last_synced_at = ? WHERE id = ?",
                 (int(item_count), float(synced_at), int(root_id)),
@@ -999,7 +1009,7 @@ class LibraryStore:
     # -- Incremental Sync Helpers ------------------------------------------
 
     def get_existing_mtimes(self, root_id: int) -> dict[str, tuple[float, int]]:
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             rows = conn.execute(
                 "SELECT canonical_path, mtime, size FROM media_items WHERE root_id = ?",
                 (int(root_id),),
@@ -1010,7 +1020,7 @@ class LibraryStore:
             }
 
     def get_existing_sync_signatures(self, root_id: int) -> dict[str, tuple[float, int, float]]:
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             rows = conn.execute(
                 "SELECT canonical_path, mtime, size, xmp_mtime FROM media_items WHERE root_id = ?",
                 (int(root_id),),
@@ -1159,7 +1169,7 @@ class LibraryStore:
                 updated_at = excluded.updated_at
         """
 
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             if params_preserve:
                 conn.executemany(
                     insert_head
@@ -1234,7 +1244,7 @@ class LibraryStore:
         """Updates `ocr_text` and syncs `media_ocr_fts` for an existing Library item."""
         cpath = _canonical_path(canonical_path)
         cleaned = str(ocr_text or "").strip()
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             row = conn.execute(
                 "SELECT id FROM media_items WHERE canonical_path = ?",
                 (cpath,),
@@ -1261,7 +1271,7 @@ class LibraryStore:
             return {}
         fts_expr = " AND ".join(f'"{tok}"*' for tok in tokens[:12])
         eff_limit = max(1, min(1000, int(limit or 300)))
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             try:
                 rows = conn.execute(
                     """
@@ -1284,7 +1294,7 @@ class LibraryStore:
 
     def delete_missing_for_root(self, root_id: int, seen_paths: set[str]) -> int:
         seen_norm = {os.path.normcase(_canonical_path(p)) for p in seen_paths}
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             rows = conn.execute(
                 "SELECT id, canonical_path FROM media_items WHERE root_id = ?",
                 (int(root_id),),
@@ -1318,7 +1328,7 @@ class LibraryStore:
             return deleted
 
     def get_all_online_id_paths(self) -> list[tuple[int, str]]:
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             rows = conn.execute(
                 "SELECT id, canonical_path FROM media_items WHERE is_offline = 0 ORDER BY id ASC"
             ).fetchall()
@@ -1338,7 +1348,7 @@ class LibraryStore:
         norm_roots = self._normalize_root_ids(root_id, root_ids)
         self._append_root_filter(where, params, norm_roots)
         where_sql = (" WHERE " + " AND ".join(where)) if where else ""
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             rows = conn.execute(
                 f"SELECT id, canonical_path FROM media_items{where_sql} ORDER BY id ASC",  # nosec B608
                 params,
@@ -1346,7 +1356,7 @@ class LibraryStore:
             return [(int(r["id"]), str(r["canonical_path"])) for r in rows]
 
     def get_online_image_id_signatures(self) -> list[tuple[int, str, int, float]]:
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             rows = conn.execute(
                 "SELECT id, canonical_path, size, mtime FROM media_items WHERE is_offline = 0 AND media_type = 'image' ORDER BY id ASC"
             ).fetchall()
@@ -1356,7 +1366,7 @@ class LibraryStore:
             ]
 
     def get_all_online_video_id_paths(self) -> list[tuple[int, str]]:
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             rows = conn.execute(
                 "SELECT id, canonical_path FROM media_items WHERE is_offline = 0 AND media_type = 'video' ORDER BY id ASC"
             ).fetchall()
@@ -1383,7 +1393,7 @@ class LibraryStore:
             vec_f16 = (vec / norm).astype(np.float16).tobytes()
             rows_to_insert.append((mid, round(max(0.0, float(ts)), 2), clean_model, int(vec.shape[0]), vec_f16, now))
 
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             conn.execute(
                 "DELETE FROM video_frames WHERE media_id = ? AND model_id = ?",
                 (mid, clean_model),
@@ -1396,7 +1406,7 @@ class LibraryStore:
         return len(rows_to_insert)
 
     def get_video_frame_count(self, model_id: Optional[str] = None) -> int:
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             if model_id:
                 row = conn.execute(
                     "SELECT COUNT(*) FROM video_frames WHERE model_id = ?",
@@ -1425,7 +1435,7 @@ class LibraryStore:
         eff_min_sim = float(min_sim)
 
         best_by_media: dict[int, tuple[float, float]] = {}
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             cur = conn.execute(
                 "SELECT media_id, timestamp_sec, embedding FROM video_frames WHERE model_id = ? AND dim = ?",
                 (clean_model, dim),
@@ -1549,7 +1559,7 @@ class LibraryStore:
             "GROUP BY gy, gx "
             "ORDER BY cnt DESC, label ASC"
         )
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             rows = conn.execute(sql, [cell_deg, cell_deg, *params]).fetchall()
 
         if not rows:
@@ -1752,7 +1762,7 @@ class LibraryStore:
         }
 
     def list_collections(self) -> list[dict[str, Any]]:
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             rows = conn.execute(
                 """
                 SELECT
@@ -1772,7 +1782,7 @@ class LibraryStore:
             return [self._row_to_collection(r) for r in rows]
 
     def get_collection(self, collection_id: int) -> Optional[dict[str, Any]]:
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             row = conn.execute(
                 """
                 SELECT
@@ -1807,7 +1817,7 @@ class LibraryStore:
             raise ValueError("Collection kind must be 'manual' or 'smart'.")
         clean_query = sanitize_smart_query(query or {}) if clean_kind == "smart" else {}
         now = time.time()
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             try:
                 cur = conn.execute(
                     """
@@ -1847,7 +1857,7 @@ class LibraryStore:
         query: Optional[dict[str, Any]] = None,
     ) -> Optional[dict[str, Any]]:
         cid = int(collection_id)
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             existing = conn.execute(
                 "SELECT id, name, kind, query_json FROM collections WHERE id = ?",
                 (cid,),
@@ -1874,7 +1884,7 @@ class LibraryStore:
         return self.get_collection(cid)
 
     def delete_collection(self, collection_id: int) -> bool:
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             cur = conn.execute("DELETE FROM collections WHERE id = ?", (int(collection_id),))
             if cur.rowcount > 0:
                 self.invalidate_facets_cache()
@@ -1884,7 +1894,7 @@ class LibraryStore:
         cid = int(collection_id)
         now = time.time()
         clean_paths = [_canonical_path(p) for p in (paths or []) if isinstance(p, str) and p.strip()]
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             exists = conn.execute(
                 "SELECT kind FROM collections WHERE id = ?",
                 (cid,),
@@ -1914,7 +1924,7 @@ class LibraryStore:
     def remove_collection_items(self, collection_id: int, paths: list[str]) -> dict[str, int]:
         cid = int(collection_id)
         clean_paths = [_canonical_path(p) for p in (paths or []) if isinstance(p, str) and p.strip()]
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             exists = conn.execute(
                 "SELECT kind FROM collections WHERE id = ?",
                 (cid,),
@@ -2513,7 +2523,7 @@ class LibraryStore:
         self._append_root_filter(where, params, norm_roots)
         where_sql = " WHERE " + " AND ".join(where)
 
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             if gran == "year":
                 rows = conn.execute(
                     f"""
@@ -2579,7 +2589,7 @@ class LibraryStore:
             active_sql = (" WHERE " + " AND ".join(active_where)) if active_where else ""
             base_sql = (" WHERE " + " AND ".join(base_where)) if base_where else ""
 
-            with self._connect() as conn:
+            with self._lock, self._connection() as conn:
                 counts_row = conn.execute(
                     f"""
                     SELECT
@@ -2707,7 +2717,7 @@ class LibraryStore:
             return result
 
     def get_stats(self) -> dict[str, Any]:
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             roots_cnt = int(conn.execute("SELECT COUNT(*) FROM library_roots").fetchone()[0])
             row = conn.execute(
                 """
@@ -2767,7 +2777,7 @@ class LibraryStore:
             "ORDER BY COALESCE(last_scrubbed_at, 0.0) ASC, id ASC"
             f"{limit_sql}"
         )
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             rows = conn.execute(sql, params).fetchall()
         return [
             {
@@ -2808,7 +2818,7 @@ class LibraryStore:
             else:
                 rows_params.append((status, ts, None, None, None, mid))
 
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             for status, ts, xh, xsz, xmt, mid in rows_params:
                 if xh is not None:
                     conn.execute(
@@ -2838,7 +2848,7 @@ class LibraryStore:
             params.append(int(root_id))
         where_sql = " WHERE " + " AND ".join(where)
 
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             agg = conn.execute(
                 f"SELECT COUNT(*) AS total_online, "  # nosec B608
                 "SUM(CASE WHEN last_scrubbed_at IS NOT NULL THEN 1 ELSE 0 END) AS scrubbed, "
@@ -2921,7 +2931,7 @@ class LibraryStore:
         # If we have explicit PeopleStore paths, query matching rows directly (in chunks if needed)
         matched_rows: list[sqlite3.Row] = []
         seen_ids: set[int] = set()
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             if clean_name:
                 name_where = ["year IS NOT NULL", "media_type = 'image'", "LOWER(people_names) LIKE ?"]
                 name_params: list[Any] = [f'%"{clean_name.lower()}"%']
@@ -3043,7 +3053,7 @@ class LibraryStore:
             where.append("is_offline = 0")
 
         sql = f"SELECT * FROM media_items WHERE {' AND '.join(where)} ORDER BY COALESCE(exif_ts, mtime) ASC"  # nosec B608
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             rows = conn.execute(sql, params).fetchall()
 
         def _haversine_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
@@ -3133,7 +3143,7 @@ class LibraryStore:
     def checkpoint_wal(self, mode: str = "PASSIVE") -> tuple[int, int, int]:
         """Runs a non-blocking SQLite WAL checkpoint to bound `.wal` file growth during large syncs."""
         safe_mode = mode.upper() if str(mode).upper() in ("PASSIVE", "FULL", "RESTART", "TRUNCATE") else "PASSIVE"
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             row = conn.execute(f"PRAGMA wal_checkpoint({safe_mode});").fetchone()
             if row is not None and len(row) >= 3:
                 return (int(row[0]), int(row[1]), int(row[2]))
@@ -3212,7 +3222,7 @@ class LibraryStore:
         from backend.highlight_picker import BLUR_ABSOLUTE_FLOOR
 
         where_sql = "" if include_offline else " WHERE is_offline = 0"
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             roots_rows = conn.execute(
                 "SELECT id, path, label, is_offline FROM library_roots ORDER BY created_at ASC, id ASC"
             ).fetchall()
@@ -3348,7 +3358,7 @@ class LibraryStore:
 
     def list_all_items_for_taste(self) -> list[dict[str, Any]]:
         """Returns compact per-item metadata dicts for Personal Taste training & scoring."""
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             rows = conn.execute(
                 """
                 SELECT
@@ -3396,7 +3406,7 @@ class LibraryStore:
         if not clean_ids:
             return set()
         placeholders = ",".join("?" for _ in clean_ids)
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             rows = conn.execute(
                 f"SELECT DISTINCT canonical_path FROM collection_items WHERE collection_id IN ({placeholders})",  # nosec B608
                 clean_ids,
@@ -3414,7 +3424,7 @@ class LibraryStore:
         ]
         if not params:
             return 0
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             conn.executemany(
                 "UPDATE media_items SET taste_score = ? WHERE id = ?",
                 params,
@@ -3423,7 +3433,7 @@ class LibraryStore:
 
     def clear_taste_scores(self) -> int:
         """Clears all `taste_score` values in `media_items`."""
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             cur = conn.execute("UPDATE media_items SET taste_score = NULL WHERE taste_score IS NOT NULL")
             return int(cur.rowcount)
 
@@ -3454,7 +3464,7 @@ class LibraryStore:
         """Returns persisted `{winners, losers}` path lists (oldest first)."""
         winners: list[str] = []
         losers: list[str] = []
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             rows = conn.execute(
                 "SELECT canonical_path, mark FROM survey_marks ORDER BY updated_at ASC, rowid ASC"
             ).fetchall()
@@ -3473,7 +3483,7 @@ class LibraryStore:
         l_list = [p for p in self._clean_mark_paths(losers, limit) if os.path.normcase(p) not in w_set]
         now = time.time()
         rows = [(p, "winner", now) for p in w_list] + [(p, "loser", now) for p in l_list]
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             conn.execute("DELETE FROM survey_marks")
             if rows:
                 conn.executemany(
@@ -3488,7 +3498,7 @@ class LibraryStore:
         clean = str(digest or "").strip().lower()
         if not clean:
             return None
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             row = conn.execute(
                 "SELECT canonical_path FROM media_items WHERE xxhash = ? LIMIT 1",
                 (clean,),
@@ -3594,7 +3604,7 @@ class LibraryStore:
 
     def list_stack_exclusions(self) -> list[str]:
         """Returns canonical paths excluded from automatic stacking, ordered by `created_at ASC`."""
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             rows = conn.execute(
                 "SELECT canonical_path FROM stack_exclusions ORDER BY created_at ASC"
             ).fetchall()
@@ -3602,7 +3612,7 @@ class LibraryStore:
 
     def count_stack_exclusions(self) -> int:
         """Returns the number of paths currently excluded from automatic stacking."""
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             row = conn.execute("SELECT COUNT(*) AS cnt FROM stack_exclusions").fetchone()
             return int(row["cnt"] or 0) if row is not None else 0
 
@@ -3611,7 +3621,7 @@ class LibraryStore:
         if not isinstance(path, str) or not path.strip():
             return False
         canon = _canonical_path(path)
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             conn.execute(
                 "INSERT OR IGNORE INTO stack_exclusions (canonical_path, created_at) VALUES (?, ?)",
                 (canon, time.time()),
@@ -3623,7 +3633,7 @@ class LibraryStore:
         if not isinstance(path, str) or not path.strip():
             return False
         canon = _canonical_path(path)
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             cur = conn.execute(
                 "DELETE FROM stack_exclusions WHERE canonical_path = ? COLLATE NOCASE",
                 (canon,),
@@ -3632,7 +3642,7 @@ class LibraryStore:
 
     def clear_stack_exclusions(self) -> int:
         """Deletes all rows from `stack_exclusions` and returns the count deleted."""
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             cur = conn.execute("DELETE FROM stack_exclusions")
             return int(cur.rowcount or 0)
 
@@ -3644,7 +3654,7 @@ class LibraryStore:
         if not cpaths:
             return {}
         out: dict[str, float] = {}
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             for start in range(0, len(cpaths), 400):
                 chunk = cpaths[start : start + 400]
                 placeholders = ",".join("?" for _ in chunk)
@@ -3665,7 +3675,7 @@ class LibraryStore:
         if not cpaths:
             return {}
         out: dict[str, dict[str, Any]] = {}
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             for start in range(0, len(cpaths), 400):
                 chunk = cpaths[start : start + 400]
                 placeholders = ",".join("?" for _ in chunk)
@@ -3687,7 +3697,7 @@ class LibraryStore:
         """Fetches compact media metadata rows for Library-wide Gear & Optical Lab analytics."""
         lim = max(1, min(200000, int(limit)))
         where = "" if include_offline else "WHERE is_offline = 0"
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connection() as conn:
             rows = conn.execute(
                 f"""
                 SELECT canonical_path, size, mtime, exif_ts, year, media_type,

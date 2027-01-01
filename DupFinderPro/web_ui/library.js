@@ -497,7 +497,7 @@ export class LibraryView {
           tripOnly: true,
         };
         this.filters.offset = 0;
-        this.setViewMode("grid", { fromTripAction: true });
+        this.setViewMode("grid");
         this.renderFacets();
         this.queryItems();
       },
@@ -550,7 +550,7 @@ export class LibraryView {
       this.queryItems();
     });
 
-    this.el.btnViewGrid?.addEventListener("click", () => this.setViewMode("grid"));
+    this.el.btnViewGrid?.addEventListener("click", () => this.setViewMode("grid", { autoScopeActiveTrip: true }));
     this.el.btnViewMap?.addEventListener("click", () => this.setViewMode("map"));
     this.el.btnAddFolder?.addEventListener("click", () => this.addRootFolder());
     this.el.btnSync?.addEventListener("click", () => this.startSync());
@@ -2078,12 +2078,12 @@ export class LibraryView {
     this.refreshAll();
   }
 
-  setViewMode(mode, { fromTripAction = false } = {}) {
+  setViewMode(mode, { autoScopeActiveTrip = false } = {}) {
     const prevMode = this.viewMode;
     const next = mode === "map" ? "map" : "grid";
-    // When switching directly from Map -> Grid while a Trip is selected on the Map,
+    // When clicking the Grid toolbar button from Map while a Trip is selected on the Map,
     // automatically scope the Grid to that Trip (with a 1-click Show Trip / Show All toggle).
-    if (!fromTripAction && prevMode === "map" && next === "grid" && this.mapView?.activeTripId) {
+    if (autoScopeActiveTrip && prevMode === "map" && next === "grid" && this.mapView?.activeTripId) {
       const activeTrip = (this.mapView.trips || []).find((t) => t.trip_id === this.mapView.activeTripId);
       if (activeTrip && typeof this.mapView.onOpenTripInGrid === "function") {
         this.mapView.onOpenTripInGrid({
