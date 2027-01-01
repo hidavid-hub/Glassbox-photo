@@ -1,6 +1,6 @@
-# GlassBox Photo v9.25.2 — Complete Illustrated User Manual
+# GlassBox Photo v9.28.2 — Complete Illustrated User Manual
 
-Welcome to **GlassBox Photo v9.25.2** — your **100% Local, Privacy-First Photo Archive, Glass-Box AI Culling & Integrity Suite** for Windows 10/11 (Standalone & Source) and Linux (AppImage, Source & Ubuntu CI).
+Welcome to **GlassBox Photo v9.28.2** — your **100% Local, Privacy-First Photo Archive, Glass-Box AI Culling & Integrity Suite** for Windows 10/11 (Standalone & Source) and Linux (AppImage, Source & Ubuntu CI).
 
 Whether you just returned from vacation with 2,000 burst shots on an SD card or you manage a 250,000-photo multi-drive family and client archive alongside **darktable** or **Adobe Lightroom Classic**, this guide walks you through every button, badge, and workflow step by step — in plain English, with zero intimidating jargon.
 
@@ -842,7 +842,42 @@ GlassBox Photo natively extends its read-only philosophy across the wider FOSS p
 
 ![Session Inspector Wrapped Toolbar & Fullscreen A/B Wipe Compare Overlay](manual_images/44_session_inspector_compare_ab.png)
 
-- **Session Inspector & Direct A/B Compare:** The Session Inspector zoom & overlay toolbar wraps cleanly on narrower panes (zero right-edge clipping on `OCR`, `XMP`, `\ Raw`, `Eye 1:1`), and selecting 2+ photos in Session Mode lets you right-click → **`Compare A/B (Side-by-Side / Wipe)`** to open the fullscreen comparison overlay directly.
+- **Session Inspector & Direct A/B Compare:** The Session Inspector zoom & overlay toolbar wraps cleanly on narrower panes (zero right-edge clipping on `OCR`, `XMP`, `\ Raw`, `Eye 1:1`), checking **2 photos** in Session loads them **automatically** into the right-hand **A/B Wipe** Inspector (or press **`C`** / click **`Compare Grid (N)`** for 3+ photos), and **`✕ Clear`** / **`Esc`** clears Session selection in 1 click.
+- **Unified Viewer Switcher (`Loupe | Compare A/B | Survey Grid`) & Studio Gray Theme (`v9.26.x`):** Switch seamlessly inside Smart Review and Knockout Survey without closing menus — GlassBox remembers whether you prefer `Compare A/B` or `Survey Grid` for future right-clicks. In Library Grid, the active Inspector card now stands out with a distinct **Amber focus ring** even among blue-selected cards. Click the top-right theme button to cycle **`Dark → Studio Gray → Light`** (with a color-neutral Studio Gray culling theme).
+
+![Unified Viewer Mode Switcher (Loupe | Compare A/B | Survey Grid) & Studio Gray Theme](manual_images/46_unified_viewer_studio_gray_theme.png)
+
+#### Local Client & Family Proofing Portal (Zero-Cloud LAN & Offline HTML Export) *(New in v9.26.x)*
+
+![Local Client & Family Proofing Portal — Read-Only LAN Gallery, Favorites, Star Votes & Offline Export](manual_images/45_proofing_portal_client_gallery.png)
+
+- **Strictly Isolated Read-Only Sessions (`/api/proofing/sessions` → `/proofing/<token>`):** Share a curated album or photo selection locally over Wi-Fi/LAN with family or clients via a 128-bit tokenized link + offline QR SVG — with optional **PBKDF2-protected PIN** (`HttpOnly; SameSite=Strict`), automatic expiration (`0.25h–72h`), and 1-click session revocation (`410 Gone`).
+- **Interactive Client Gallery & Non-Destructive `.xmp` Sync (`v9.26.1`):** Reviewers browse on tablet, phone, or laptop with 1-click **`♥` Favorites**, **`1–5★` Star Votes**, reviewer name, per-photo notes, filter pills (`All / ♥ Favorites / ★ Rated / Notes`), and fullscreen Lightbox zoom. Sync approved feedback non-destructively to `.xmp` (`POST /api/proofing/sessions/{token}/sync-xmp`, with `dry_run` preview) as `GlassBox|Proofing|Favorite`, `xmp:Rating`, and `dc:description`.
+- **100% Offline Proofing HTML Package & JSON Feedback Import (`v9.26.2`):** Export a single self-contained offline HTML file (`POST /api/proofing/sessions/{token}/export-offline`) with embedded previews and zero host paths so remote family/clients can send back a `proofing_feedback_*.json` file for allowlist-validated import (`POST /api/proofing/sessions/{token}/import-feedback`).
+
+#### Optical Lab 2.0: Lens Sharpness Curve, 3×3 AF Hit-Rate Heatmap & Focal Advisor *(New in v9.27.x)*
+
+![Optical Lab 2.0 — Outlier-Trimmed Lens Sharpness Curve, 3×3 AF Hit-Rate Heatmap & Focal-Length Advisor](manual_images/47_optical_lab_v2_charts_heatmap.png)
+
+- **Outlier-Trimmed Lens Sharpness Curve (`GET /api/library/optical-lab-v2`):** Snaps EXIF apertures to standard 1/3-stops (`f/1.0`–`f/22`), trims extreme shake outliers (`10%` trimmed mean), and automatically highlights each lens's real-world **Sweet-Spot Aperture** (`Sweet Spot: f/4 · S:...`) alongside median, P75, and `★` keeper rates.
+- **3×3 Center vs. Mid vs. Edge AF Hit-Rate Heatmap:** Correlates active camera AF points (`backend/af_points.py`, 8 camera brands) with per-photo sharpness into a color-coded 3×3 frame grid, plus a 7-range **Focal-Length Usage Advisor** (`<24mm` to `200mm+`) and a revision-keyed SQLite aggregation cache (`< 1 ms` repeat Dashboard loads).
+
+#### Privacy-Safe Web / Social Batch Export *(New in v9.28.0)*
+
+![Privacy-Safe Web / Social Batch Export — sRGB JPEG/WebP/AVIF with EXIF, GPS & Serial Number Stripping](manual_images/48_privacy_safe_web_export.png)
+
+- **Safe Online Sharing Without Touching Originals (`POST /api/export/privacy-batch`):** Export selected winners to **JPEG**, **WebP**, or **AVIF** with automatic **sRGB ICC color-space conversion**, configurable max long edge (`2048 px`, `3840 px`, or full-res), quality slider, and `dry_run` preview.
+- **Automatic GPS, Serial Number & MakerNote Stripping:** Removes `GPSInfo` (home/private coordinates), `CameraOwnerName`, `BodySerialNumber`, `LensSerialNumber`, and MakerNotes while optionally embedding only a clean ASCII copyright notice — original files remain **100% read-only and byte-identical**.
+
+#### Print DPI & Aspect-Ratio Crop Checker + Toggleable Watermark & Export Presets *(New in v9.28.1 – v9.28.2)*
+
+![Print DPI & Aspect-Ratio Crop Checker with 3mm Safe-Bleed Guides & Proofing Favorites Check](manual_images/49_print_dpi_crop_checker.png)
+
+- **Print DPI & Aspect-Ratio Crop Checker (`GET /api/export/print-presets`, `POST /api/export/print-check`):** 9 real-world print presets (`10×15`, `13×18`, `20×30`, `30×45`, `A4`, `A3`, `A2`, `Square 20×20`, `Photobook Spread 40×20`) + custom `cm` sizes. Auto-matches landscape/portrait orientation, computes exact effective DPI (including 3 mm bleed), crop-loss %, normalized crop/safe-bleed boxes, and sharpness/low-res warnings — directly usable on **Proofing `♥ Favorites`** via `proofing_token` (plus 1-click `POST /api/proofing/sessions/{token}/export-favorites`).
+
+![Batch Export Presets & Toggleable Subtle Watermark (ON / OFF)](manual_images/50_watermark_and_export_presets.png)
+
+- **Toggleable Subtle Watermark & 4 Export Preset Profiles (`GET /api/export/presets`):** Off by default (`watermark_enabled: false`) and freely toggleable on/off per export with configurable text, corner/center position, and opacity (`0.1–0.95`). Includes 4 reusable presets: `web_2048_no_gps`, `web_webp_compact`, `client_preview_watermark`, and `print_full_srgb`.
 
 ---
 
@@ -1149,18 +1184,21 @@ Press **`?`** on your keyboard anywhere in GlassBox Photo (outside text inputs) 
 | **`Z`** | **Synchronized `1:1` Eye-Jump** across **all** candidate tiles simultaneously |
 | **`P`** | Toggle neon-green **Sobel Focus Peaking** overlay across tiles |
 | **`1` – `9`** / **`←` `→`** | Focus candidate tile `1`–`9` directly / Step focus left or right |
+| **`PageUp` / `PageDown`** *(or **`[` / `]`**)* | Step to previous / next page in multi-page Survey grids |
 | **`Esc`** | Close Knockout Survey (all `★ WINNER` & knockout marks stay saved!) |
 
 #### Mode 2: Fullscreen Compare A/B (`Review Mode` / Stack `A/B Compare`)
 
 | Shortcut | Action |
 | :--- | :--- |
-| **`A`** | **Reject Left Photo (`× Reject A`)** & automatically load next active photo from the stack |
-| **`X`** | **Reject Right Photo (`× Reject B`)** & automatically load next active photo from the stack |
+| **`X`** | **Reject Right Photo (`× Reject B`)** & automatically load next active photo from the stack *(to reject Left, click **`× Reject A`** or press **`2`** to Keep B)* |
 | **`U`** | **Undo** last A/B stack rejection |
 | **`1`** / **`2`** | **Keep A (Left)** / **Keep B (Right)** |
 | **`W`** | Toggle **Wipe Slider** overlay vs. Side-by-Side view |
 | **`E`** | Jump to **`1:1` Eye Focus** *(press repeatedly to cycle faces)* |
+| **`A`** / **`Shift + A`** | Toggle **Camera AF-Point Overlay** (8 brands) / **`Shift+A`** jumps to **`1:1` AF Zoom** |
+| **`Shift + P`** / **`Shift + H`** / **`G`** | Toggle **Focus Peaking 2.0** / **Clipping Blinkies** / Cycle **Composition Guides** (`3×3` / `φ` / `+`) |
+| **`+` / `-` / `0`** | **Zoom In** / **Zoom Out** / **Reset Zoom (100%)** |
 | **`H`** | Toggle **Dual RGB Histograms & Live Camera EXIF** panel |
 | **`D`** / **`I`** | **Cleanup Marked** (`Vault` / `Trash`) & advance to next set / **Ignore Set** |
 | **`←` / `→` / `S` / `Esc`** | Previous / Next / Skip / Close Compare A/B |
@@ -1184,7 +1222,7 @@ Press **`?`** on your keyboard anywhere in GlassBox Photo (outside text inputs) 
 | **`Shift+H`** | Toggle live **Highlight/Shadow Clipping „Blinkies“** (Red = blown highlights, Blue = crushed shadows) |
 | **`G`** | Cycle **Composition Guides** (`3×3` Rule of Thirds → `φ` Golden Ratio → `+` Center Crosshair → Off) |
 | **`\` *(Hold)*** | **Before / After Original RAW Preview** (`ORIGINAL / RAW` pill badge vs. Lightroom/darktable edited preview) |
-| **Right-Click** *(Library Grid / Photo Review)* | Open full **Context Menu** (**Compare A/B (Side-by-Side / Wipe)** when 2+ selected, **Assign GPS Location on Map / GPX…**, **Identify Faces**, Edit XMP & Templates, Auto-Tag, OCR, VLM, Rename, Albums) |
+| **Right-Click** *(Session / Library / Review)* | Open the grouped **Context Menu** (**View & Cull** incl. inline **Compare A/B Wipe** in Session Inspector, **Metadata & GPS** incl. Map/GPX & XMP Templates, **`AI & Analysis ▸`**, **`File & Organize ▸`**) |
 | **`←` / `→`** *(or Mouse Wheel)* | Step backward / forward along the **Fixed Center-Playhead (`▼`) Filmstrip** |
 | **`Esc`** | Close open Context Menu first, then close Fast-Cull Loupe |
 

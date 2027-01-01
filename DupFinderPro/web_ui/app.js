@@ -384,7 +384,9 @@ const el = {
 
   selectSmartSelect: document.getElementById("select-smart-select"),
   selectionCountPill: document.getElementById("selection-count-pill"),
+  btnClearSessionSelection: document.getElementById("btn-clear-session-selection"),
   btnReviewMode: document.getElementById("btn-review-mode"),
+  btnCompareAbSession: document.getElementById("btn-compare-ab-session"),
   btnSurveyMode: document.getElementById("btn-survey-mode"),
   btnOpenInLibrary: document.getElementById("btn-open-in-library"),
   btnActionTrash: document.getElementById("btn-action-trash"),
@@ -758,6 +760,13 @@ const reviewOverlay = new ReviewOverlay(el.reviewOverlay, {
   onToggleWinner: (path) => {
     if (path) toggleWinnerMark(path);
   },
+  onPreferredCompareModeChange: (mode) => setPreferredCompareMode(mode),
+  onSwitchToSurvey: (paths, title) => {
+    setPreferredCompareMode("survey");
+    if (Array.isArray(paths) && paths.length >= 2) {
+      openSurveyMode(paths, title || `Survey (${paths.length} photos)`);
+    }
+  },
   onToggleLoser: (path) => {
     if (path) toggleLoserMark(path);
   },
@@ -1016,14 +1025,26 @@ async function openPath(path, target) {
 // ============================================================================
 // Theme & Layout Controls
 // ============================================================================
+function nextThemeInCycle(current) {
+  if (current === "dark") return "gray";
+  if (current === "gray") return "light";
+  return "dark";
+}
+
 function applyTheme(theme, persist = false) {
-  const validTheme = theme === "light" ? "light" : "dark";
+  const validTheme = theme === "light" ? "light" : theme === "gray" ? "gray" : "dark";
   state.theme = validTheme;
   document.documentElement.dataset.theme = validTheme;
   el.appShell?.setAttribute("data-theme", validTheme);
   localStorage.setItem("dupfinder_theme", validTheme);
-  el.iconSun.classList.toggle("hidden", validTheme !== "dark");
-  el.iconMoon.classList.toggle("hidden", validTheme === "dark");
+  el.iconSun.classList.toggle("hidden", validTheme === "light");
+  el.iconMoon.classList.toggle("hidden", validTheme !== "light");
+  if (el.btnThemeToggle) {
+    const labelMap = { dark: "Dark", gray: "Studio Gray", light: "Light" };
+    const nextLabel = labelMap[nextThemeInCycle(validTheme)];
+    el.btnThemeToggle.title = `Theme: ${labelMap[validTheme]} (click for ${nextLabel})`;
+    el.btnThemeToggle.style.opacity = validTheme === "gray" ? "0.85" : "";
+  }
   if (persist) {
     saveSettingsPatch({ theme: validTheme });
   }
@@ -3892,6 +3913,10 @@ function updateSelectionUI() {
   const busy = state.actionInProgress;
   el.selectionCountPill.textContent = `${count} selected`;
   el.selectionCountPill.classList.toggle("has-selection", count > 0);
+  if (el.btnClearSessionSelection) {
+    el.btnClearSessionSelection.classList.toggle("hidden", count === 0);
+    el.btnClearSessionSelection.disabled = busy || count === 0;
+  }
   el.btnActionTrash.disabled = busy || count === 0;
   el.btnActionQuarantine.disabled = busy || count === 0;
   el.btnActionVault.disabled = busy || count === 0;
@@ -3922,6 +3947,21 @@ function updateSelectionUI() {
     el.btnAutoTag.disabled = !canAutoTag;
   }
   el.btnReviewMode.disabled = busy || state.mode === "empty" || state.sets.length === 0;
+  if (el.btnCompareAbSession) {
+    const canCompareSel =
+      !busy &&
+      state.mode !== "empty" &&
+      state.mode !== "audio" &&
+      state.mode !== "videos" &&
+      count >= 2;
+    el.btnCompareAbSession.classList.toggle("hidden", count < 2);
+    el.btnCompareAbSession.disabled = !canCompareSel;
+    if (count === 2) {
+      el.btnCompareAbSession.textContent = `${t("sess.compare_ab", "Compare A/B")} (2)`;
+    } else if (count >= 3) {
+      el.btnCompareAbSession.textContent = t("sess.compare_grid", "Compare Grid ({n})").replace("{n}", String(count));
+    }
+  }
   if (el.btnSurveyMode) {
     el.btnSurveyMode.disabled =
       busy || state.mode === "empty" || state.mode === "audio" || state.mode === "videos" || state.sets.length === 0;
@@ -4255,6 +4295,14 @@ function togglePathSelection(path) {
   }
   updateSelectionUI();
   inspector.updateSelectionButtons(state.selectedPaths);
+  if (
+    state.selectedPaths.size === 2 &&
+    state.mode !== "empty" &&
+    state.mode !== "audio" &&
+    state.mode !== "videos"
+  ) {
+    compareSelectedInSession([...state.selectedPaths], { silent: true });
+  }
   if (state.quickFilter === "selected") {
     renderResults();
   }
@@ -4299,6 +4347,14 @@ function selectPathRange(targetPath) {
   state.lastSelectedPath = targetPath;
   updateSelectionUI();
   inspector.updateSelectionButtons(state.selectedPaths);
+  if (
+    state.selectedPaths.size === 2 &&
+    state.mode !== "empty" &&
+    state.mode !== "audio" &&
+    state.mode !== "videos"
+  ) {
+    compareSelectedInSession([...state.selectedPaths], { silent: true });
+  }
   if (state.quickFilter === "selected") {
     renderResults();
   }
@@ -5262,10 +5318,15 @@ function showContextMenu(x, y, path, options = {}) {
     compareAbBtn.classList.toggle("hidden", !canCompare);
     if (canCompare) {
       const n = canCompareLib ? libraryView.selectedPaths.size : state.selectedPaths.size;
-      compareAbBtn.textContent =
-        n === 2
-          ? t("ctx.compare_ab", "Compare A/B (Side-by-Side / Wipe)")
-          : t("ctx.compare_n", "Compare {n} Selected (Side-by-Side / Wipe)").replace("{n}", String(n));
+      const pref = getPreferredCompareMode();
+      if (pref === "survey") {
+        compareAbBtn.textContent = t("ctx.compare_n_grid", "Compare {n} Selected (Survey Grid)").replace("{n}", String(n));
+      } else {
+        compareAbBtn.textContent =
+          n === 2
+            ? t("ctx.compare_ab", "Compare A/B (Side-by-Side / Wipe)")
+            : t("ctx.compare_n", "Compare A/B ({n} in Filmstrip)").replace("{n}", String(n));
+      }
     }
   }
   const assignGpsBtn = el.contextMenu.querySelector("#ctx-assign-gps") || el.contextMenu.querySelector('[data-ctx="assign-gps"]');
@@ -5868,6 +5929,51 @@ if (typeof document !== "undefined") {
 // ============================================================================
 // Command Palette (Ctrl+K)
 // ============================================================================
+const PREFERRED_COMPARE_MODE_KEY = "glassbox_preferred_compare_mode";
+
+function getPreferredCompareMode() {
+  try {
+    return localStorage.getItem(PREFERRED_COMPARE_MODE_KEY) === "survey" ? "survey" : "compare";
+  } catch {
+    return "compare";
+  }
+}
+
+function setPreferredCompareMode(mode) {
+  const norm = mode === "survey" ? "survey" : "compare";
+  try {
+    localStorage.setItem(PREFERRED_COMPARE_MODE_KEY, norm);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function compareSelectedInSession(explicitPaths = null, { silent = false } = {}) {
+  const raw = Array.isArray(explicitPaths) && explicitPaths.length ? explicitPaths : [...state.selectedPaths];
+  const clean = raw.filter(Boolean);
+  if (clean.length < 2) return;
+  const metas = clean.map((sp) => {
+    const found = findMetaAndSet(sp);
+    return found?.meta ? { ...found.meta } : { path: sp, name: getFileBasename(sp) };
+  });
+  const syntheticSet = {
+    id: "session-compare-pair",
+    best_index: 0,
+    metas,
+  };
+  state.compareSetId = syntheticSet.id;
+  state.compareAPath = clean[0];
+  state.compareBPath = clean[1];
+  inspector.setMode("wipe");
+  inspector.render(syntheticSet, clean[0], clean[1], state.selectedPaths, false);
+  if (el.compareModeControl) el.compareModeControl.classList.remove("hidden");
+  if (!silent && (clean.length >= 3 || getPreferredCompareMode() === "survey")) {
+    openSurveyMode(clean, `Compare ${clean.length} Selected`);
+  } else if (!silent) {
+    showToast("A/B Wipe Compare loaded in Session Inspector (Shortcut: C · switch Side-by-Side / Wipe / Diff in Inspector).", "info");
+  }
+}
+
 function openReviewMode() {
   if (state.mode === "empty" || !state.sets.length) return;
   const visible = getVisibleSets();
@@ -6237,6 +6343,41 @@ const surveyOverlay = new SurveyOverlay(el.surveyOverlay, {
   onKnockoutChange: (path, isKnockedOut) => applySurveyKnockoutPath(path, isKnockedOut),
   onAskVlm: (paths, onFocusWinner) => vlmController.openCompare(paths, { onFocusWinner }),
   onEditXmp: (path) => openXmpEditorModal([path]),
+  onSwitchToViewer: (mode, paths, focusedPath) => {
+    if (mode === "compare") setPreferredCompareMode("compare");
+    const clean = (Array.isArray(paths) ? paths : []).filter(Boolean);
+    if (!clean.length) return;
+    let metas = [];
+    if (state.workspace === "library" && typeof libraryView !== "undefined" && libraryView) {
+      const byPath = new Map(
+        (Array.isArray(libraryView.items) ? libraryView.items : []).map((it) => [String(it.path || ""), it])
+      );
+      metas = _libraryItemsToReviewMetas(clean.map((p) => byPath.get(String(p)) || { path: p }));
+    } else {
+      metas = clean.map((p) => {
+        const found = findMetaAndSet(p);
+        return found?.meta ? { ...found.meta } : { path: p, name: getFileBasename(p) };
+      });
+    }
+    const startA = focusedPath && clean.includes(focusedPath) ? focusedPath : clean[0];
+    const startB = clean.find((p) => p !== startA) || clean[Math.min(1, clean.length - 1)] || startA;
+    const syntheticSet = {
+      id: "unified-viewer-set",
+      best_index: 0,
+      metas,
+    };
+    reviewOverlay.open(
+      [syntheticSet],
+      0,
+      { setId: "unified-viewer-set", pathA: startA, pathB: startB },
+      {
+        defaultAction: state.defaultAction === "vault" ? "vault" : "trash",
+        singleImageMode: mode === "loupe",
+        focusedPath: startA,
+        rejectedPaths: [...(state.surveyLosers || [])],
+      }
+    );
+  },
   onWinnerChange: (winnerPath, sessionPaths, knockedOutPaths) =>
     applySurveyWinnerState(winnerPath, sessionPaths, knockedOutPaths),
   onXmpOutcomeSaved: ({ lastRes }) => {
@@ -7635,7 +7776,7 @@ function buildCommandPaletteItems() {
       category: "View",
       title: isDark ? "Toggle Light Theme" : "Toggle Dark Theme",
       keywords: "theme dark light appearance color",
-      run: () => applyTheme(isDark ? "light" : "dark", true),
+      run: () => applyTheme(nextThemeInCycle(state.theme), true),
     },
     {
       id: "toggle-density",
@@ -7920,6 +8061,11 @@ function handleKeyboard(e) {
   const isInput = tag === "input" || tag === "textarea" || tag === "select" || e.target?.isContentEditable;
 
   if (e.key === "Escape") {
+    const hadOpenOverlay = Boolean(
+      document.querySelector(
+        ".modal-backdrop:not(.hidden), .review-overlay:not(.hidden), .survey-overlay:not(.hidden), #context-menu:not(.hidden), #settings-popover:not(.hidden), #recent-folders-popover:not(.hidden)"
+      )
+    );
     hideContextMenu();
     closeSettingsPopover();
     closeRecentFoldersPopover();
@@ -7947,6 +8093,16 @@ function handleKeyboard(e) {
     vlmController.closeModal();
     closeLibraryHighlightsModal();
     surveyOverlay.close();
+    if (
+      !hadOpenOverlay &&
+      !isInput &&
+      state.workspace !== "library" &&
+      state.activeTab === "results" &&
+      state.selectedPaths.size > 0
+    ) {
+      e.preventDefault();
+      applySmartSelect("deselect");
+    }
     return;
   }
 
@@ -8036,6 +8192,9 @@ function handleKeyboard(e) {
   } else if (e.key === " " && state.focusedPath) {
     e.preventDefault();
     togglePathSelection(state.focusedPath);
+  } else if ((e.key === "c" || e.key === "C") && !e.ctrlKey && !e.metaKey && !e.altKey && state.selectedPaths.size >= 2) {
+    e.preventDefault();
+    compareSelectedInSession();
   } else if (e.key === "Delete" && state.selectedPaths.size > 0) {
     e.preventDefault();
     runDefaultCleanupAction();
@@ -8059,8 +8218,10 @@ function wireEvents() {
   });
   bindInteractiveHelpHints();
   el.btnThemeToggle.addEventListener("click", () => {
-    const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+    const next = nextThemeInCycle(document.documentElement.dataset.theme || "dark");
     applyTheme(next, true);
+    const labelMap = { dark: "Dark Mode", gray: "Studio Gray Mode", light: "Light Mode" };
+    showToast(`Theme: ${labelMap[next]}`, "info");
   });
   el.btnToggleSidebar.addEventListener("click", () => {
     applySidebarCollapsed(!el.workspace.classList.contains("sidebar-collapsed"), true);
@@ -8418,6 +8579,8 @@ function wireEvents() {
 
   // Review Mode & Knockout Survey View
   el.btnReviewMode.addEventListener("click", openReviewMode);
+  el.btnCompareAbSession?.addEventListener("click", () => compareSelectedInSession());
+  el.btnClearSessionSelection?.addEventListener("click", () => applySmartSelect("deselect"));
   el.btnSurveyMode?.addEventListener("click", () => openSurveyMode());
   el.btnOpenInLibrary?.addEventListener("click", () => openSessionInLibrary());
   el.btnInspectorOcrQuick?.addEventListener("click", () => runInspectorOcr(null, { force: false, openPanel: true }));
@@ -9110,39 +9273,14 @@ function wireEvents() {
     }
     else if (action === "compare-ab") {
       if (source === "library" && libraryView.selectedPaths.size >= 2) {
-        libraryView.onComparePair?.([...libraryView.selectedPaths]);
-      } else if (source !== "library" && state.selectedPaths.size >= 2) {
-        const clean = [...state.selectedPaths].filter(Boolean);
-        if (clean.length >= 2) {
-          const metas = clean.map((sp) => {
-            const found = findMetaAndSet(sp);
-            return found?.meta ? { ...found.meta } : { path: sp, name: getFileBasename(sp) };
-          });
-          const firstSet = findMetaAndSet(clean[0])?.set || null;
-          const secondSet = findMetaAndSet(clean[1])?.set || null;
-          if (firstSet && secondSet && firstSet.id === secondSet.id) {
-            state.compareSetId = firstSet.id;
-            state.compareAPath = clean[0];
-            state.compareBPath = clean[1];
-            renderActiveCompareInspector(false);
-          }
-          const syntheticSet = {
-            id: "session-compare-pair",
-            best_index: 0,
-            metas,
-          };
-          reviewOverlay.open(
-            [syntheticSet],
-            0,
-            { setId: "session-compare-pair", pathA: clean[0], pathB: clean[1] },
-            {
-              defaultAction: state.defaultAction === "vault" ? "vault" : "trash",
-              singleImageMode: false,
-              focusedPath: clean[1],
-              rejectedPaths: [...(state.surveyLosers || [])],
-            }
-          );
+        const libPaths = [...libraryView.selectedPaths];
+        if (getPreferredCompareMode() === "survey") {
+          openSurveyMode(libPaths, `Library Survey (${libPaths.length} photos)`);
+        } else {
+          libraryView.onComparePair?.(libPaths);
         }
+      } else if (source !== "library" && state.selectedPaths.size >= 2) {
+        compareSelectedInSession([...state.selectedPaths]);
       }
     }
     else if (action === "assign-gps") {

@@ -500,6 +500,7 @@ export function createDashboardController({
         {
           source: state.gearSource,
           diagnosingBlur: state.gearBlurDiagnosing,
+          opticalLabV2: state.opticalLabV2 || null,
           onSourceChange: (nextSource) => {
             state.gearAnalytics = null;
             fetchGearAnalytics({ silent: false, source: nextSource });
@@ -510,6 +511,17 @@ export function createDashboardController({
           onRunBlurDiagnosis: () => {
             if (!state.gearBlurDiagnosing) {
               fetchGearAnalytics({ silent: false, source: state.gearSource, diagnoseBlur: true });
+            }
+          },
+          onSampleAfHeatmap: async () => {
+            showToast("Sampling camera AF-point headers from disk (80 shots)…", "info");
+            try {
+              const v2 = await apiFetch("/api/library/optical-lab-v2?sample_af=true&max_af_samples=80");
+              state.opticalLabV2 = v2;
+              renderGearAnalyticsView(state.gearAnalytics);
+              showToast(`AF Hit-Rate Heatmap updated (${v2?.af_heatmap?.matched_photos || 0} AF shots).`, "success");
+            } catch (err) {
+              showToast(`AF sampling failed: ${err.message}`, "error");
             }
           },
           onOpenFile: (path) => {
@@ -544,8 +556,12 @@ export function createDashboardController({
       const qs = new URLSearchParams({ source: activeSource });
       if (diagnoseBlur) qs.set("diagnose_blur", "true");
       if (force) qs.set("force", "true");
-      const data = await apiFetch(`/api/analytics/gear?${qs.toString()}`);
+      const [data, v2Data] = await Promise.all([
+        apiFetch(`/api/analytics/gear?${qs.toString()}`),
+        apiFetch("/api/library/optical-lab-v2").catch(() => null),
+      ]);
       state.gearAnalytics = data;
+      state.opticalLabV2 = v2Data;
       state.gearBlurDiagnosing = false;
       renderGearAnalyticsView(data);
       if (diagnoseBlur) {

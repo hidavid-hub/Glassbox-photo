@@ -44,38 +44,72 @@
   --topbar-height: 52px;
 }
 
-[data-theme="light"] {
-  --bg-app: #dde2ea;
-  --bg-surface: #eef1f6;
-  --bg-elevated: #e4e8f0;
-  --bg-card: #f5f7fa;
-  --bg-hover: #d8dfe9;
-  --bg-focus: rgba(37, 99, 235, 0.16);
-  --bg-input: #f7f9fc;
+[data-theme="gray"] {
+  --bg-app: #45484d;
+  --bg-surface: #4f5359;
+  --bg-elevated: #5a5f66;
+  --bg-card: #53585e;
+  --bg-hover: #646a72;
+  --bg-focus: rgba(59, 130, 246, 0.28);
+  --bg-input: #3e4146;
 
-  --border: #bfc8d6;
-  --border-subtle: #cdd5e1;
+  --border: #6d737c;
+  --border-subtle: #5c6169;
+  --border-focus: #60a5fa;
+  --focus-ring: #60a5fa;
+
+  --text-primary: #f1f5f9;
+  --text-secondary: #d4d9e0;
+  --text-muted: #b0b7c2;
+
+  --accent: #3b82f6;
+  --accent-hover: #2563eb;
+  --accent-soft: rgba(59, 130, 246, 0.24);
+
+  --green: #10b981;
+  --green-soft: rgba(16, 185, 129, 0.22);
+  --amber: #f59e0b;
+  --amber-soft: rgba(245, 158, 11, 0.22);
+  --red: #f87171;
+  --red-hover: #ef4444;
+  --red-soft: rgba(239, 68, 68, 0.22);
+
+  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.28);
+  --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.42);
+}
+
+[data-theme="light"] {
+  --bg-app: #cfd6e0;
+  --bg-surface: #dfe5ee;
+  --bg-elevated: #d5dce6;
+  --bg-card: #eaedf2;
+  --bg-hover: #c8d1de;
+  --bg-focus: rgba(37, 99, 235, 0.18);
+  --bg-input: #eef1f6;
+
+  --border: #aeb8c7;
+  --border-subtle: #bec7d5;
   --border-focus: #2563eb;
   --focus-ring: #2563eb;
 
   --text-primary: #0f172a;
   --text-secondary: #334155;
-  --text-muted: #526075;
+  --text-muted: #4b5563;
 
   --accent: #2563eb;
   --accent-hover: #1d4ed8;
-  --accent-soft: rgba(37, 99, 235, 0.14);
+  --accent-soft: rgba(37, 99, 235, 0.15);
 
   --green: #059669;
-  --green-soft: rgba(5, 150, 105, 0.15);
+  --green-soft: rgba(5, 150, 105, 0.16);
   --amber: #d97706;
-  --amber-soft: rgba(217, 119, 6, 0.15);
+  --amber-soft: rgba(217, 119, 6, 0.16);
   --red: #dc2626;
   --red-hover: #b91c1c;
-  --red-soft: rgba(220, 38, 38, 0.14);
+  --red-soft: rgba(220, 38, 38, 0.15);
 
-  --shadow-sm: 0 1px 4px rgba(15, 23, 42, 0.12);
-  --shadow-lg: 0 10px 28px rgba(15, 23, 42, 0.20);
+  --shadow-sm: 0 1px 4px rgba(15, 23, 42, 0.14);
+  --shadow-lg: 0 10px 28px rgba(15, 23, 42, 0.22);
 }
 
 *, *::before, *::after {

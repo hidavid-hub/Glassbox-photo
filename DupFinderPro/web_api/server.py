@@ -233,6 +233,7 @@ from web_api.routers.integrity_backup import build_integrity_backup_router
 from web_api.routers.library import build_library_router
 from web_api.routers.maintenance import build_maintenance_router
 from web_api.routers.mobile_companion import build_mobile_companion_router
+from web_api.routers.proofing import build_proofing_router
 from web_api.routers.people import build_people_router
 from web_api.routers.survey import build_survey_router
 from web_api.routers.vault import build_vault_router
@@ -351,7 +352,7 @@ OFFLINE_THUMBS_DIR = os.path.join(APP_DIR, "offline_thumbs")
 LAST_SESSION_FILE = os.path.join(SESSIONS_DIR, "last_session.json")
 _PROFILE_NAME_RE = re.compile(r"^[A-Za-z0-9 _-]{1,64}$")
 _VALID_CLEANUP_ACTIONS = ("trash", "vault", "quarantine", "hardlink")
-_VALID_THEMES = ("dark", "light")
+_VALID_THEMES = ("dark", "gray", "light")
 _VALID_DENSITIES = ("comfortable", "compact")
 _VALID_CATALOG_PROVIDERS = ("lightroom", "darktable", "digikam")
 _VALID_AUTO_TAG_LANGUAGES = ("en", "de")
@@ -1015,6 +1016,7 @@ class AppContext:
         self._vlm_pull_manager: Any = None
         self._vlm_ollama_installer: Any = None
         self._mobile_companion: Any = None
+        self._proofing_portal: Any = None
         self._folder_watcher: Any = None
         self._inspector_focus_seq: int = 0
         self._inspector_focus_item: Optional[dict[str, Any]] = None
@@ -2552,6 +2554,17 @@ class AppContext:
                 self._mobile_companion = MobileCompanionManager(self, web_ui_dir=WEB_UI_DIR)
             return self._mobile_companion
 
+    def get_proofing_portal(self) -> Any:
+        with self.lock:
+            if self._proofing_portal is None:
+                from pathlib import Path as _Path
+                from backend.proofing_portal import ProofingPortalManager
+
+                self._proofing_portal = ProofingPortalManager(
+                    state_file=_Path(os.path.dirname(SETTINGS_FILE)) / "proofing_sessions.json"
+                )
+            return self._proofing_portal
+
     def get_active_write_jobs(self, *, exclude: str = "") -> list[str]:
         """Returns names of currently running heavy background write jobs."""
         active: list[str] = []
@@ -3758,7 +3771,7 @@ def create_app(
             if theme_val not in _VALID_THEMES:
                 raise HTTPException(
                     status_code=400,
-                    detail="Invalid theme: must be 'dark' or 'light'.",
+                    detail="Invalid theme: must be 'dark', 'gray', or 'light'.",
                 )
             updates["theme"] = theme_val
 
@@ -5957,6 +5970,7 @@ def create_app(
     app.include_router(build_vlm_router(ctx, router_deps))
     app.include_router(build_integrity_backup_router(ctx, router_deps))
     app.include_router(build_mobile_companion_router(ctx, router_deps))
+    app.include_router(build_proofing_router(ctx, router_deps))
     app.include_router(build_workflow_tools_router(ctx, router_deps))
 
     @app.post("/api/export")

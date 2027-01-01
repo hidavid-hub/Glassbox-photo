@@ -312,6 +312,7 @@ export class SurveyOverlay {
     this.onPopOutOpened = options.onPopOutOpened || null;
     this.onAskVlm = options.onAskVlm || null;
     this.onEditXmp = options.onEditXmp || null;
+    this.onSwitchToViewer = options.onSwitchToViewer || null;
     this.onRefreshRequested = options.onRefreshRequested || null;
     this.onClose = options.onClose || null;
 
@@ -945,10 +946,22 @@ export class SurveyOverlay {
         ? `<button type="button" class="btn btn-accent-soft btn-xs" id="btn-survey-ask-vlm" title="Compare active photos with Local VLM Co-Pilot (127.0.0.1)">Ask VLM</button>`
         : "";
 
+    const viewerSwitcherHtml =
+      !this.standalone && typeof this.onSwitchToViewer === "function"
+        ? `
+          <div class="viewer-mode-switcher" role="group" aria-label="Viewer Mode">
+            <button type="button" class="viewer-mode-btn" data-survey-viewer-mode="loupe" ${active.length < 1 ? "disabled" : ""} title="Switch to Single-Photo Loupe">Loupe</button>
+            <button type="button" class="viewer-mode-btn" data-survey-viewer-mode="compare" ${active.length < 2 ? "disabled" : ""} title="Switch to Compare A/B (Side-by-Side / Wipe)">Compare A/B</button>
+            <button type="button" class="viewer-mode-btn active" data-survey-viewer-mode="survey" title="Knockout Survey Grid">Survey Grid (${active.length})</button>
+          </div>
+        `
+        : "";
+
     this.rootEl.innerHTML = `
       <header class="survey-topbar">
         <div class="survey-topbar-left">
           <strong class="survey-title">${escHtml(this.title)}</strong>
+          ${viewerSwitcherHtml}
           <span class="survey-counter">${active.length} active &middot; ${knockedCount} knocked out</span>
           ${paginationHtml}
         </div>
@@ -1017,6 +1030,21 @@ export class SurveyOverlay {
     if (!this.rootEl) return;
 
     this.rootEl.querySelector("#btn-survey-close")?.addEventListener("click", () => this.close());
+    this.rootEl.querySelectorAll("[data-survey-viewer-mode]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const mode = btn.dataset.surveyViewerMode;
+        if (mode !== "loupe" && mode !== "compare") return;
+        if (typeof this.onSwitchToViewer !== "function") return;
+        const activeList = this.allItems.filter((it) => it?.path && !this.knockedOutSet.has(it.path));
+        const pool = activeList.length ? activeList : this.allItems;
+        const paths = pool.map((it) => it?.path).filter(Boolean);
+        if (!paths.length || (mode === "compare" && paths.length < 2)) return;
+        const focusedItem = pool[Math.max(0, Math.min(this.activeIdx, pool.length - 1))] || pool[0];
+        const focusedPath = focusedItem?.path || paths[0];
+        this.close();
+        this.onSwitchToViewer(mode, paths, focusedPath);
+      });
+    });
     this.rootEl.querySelector("#btn-survey-eyejump")?.addEventListener("click", () => this.toggleEyeJump());
     this.rootEl.querySelector("#btn-survey-peaking")?.addEventListener("click", () => this.toggleFocusPeaking());
     this.rootEl.querySelector("#btn-survey-undo")?.addEventListener("click", () => this.undoLastKnockout());

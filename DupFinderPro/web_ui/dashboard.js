@@ -1350,9 +1350,125 @@ function buildOpticalLabSectionHtml(opticalLab, options = {}) {
           <h3>Motion Blur vs. Missed Focus Diagnosis <span class="set-card-subtitle">(2D-FFT Directional Anisotropy)</span></h3>
           ${blurDiagBody}
         </div>
+        ${renderOpticalLabV2Html(options?.opticalLabV2, options?.selectedV2LensIdx || 0)}
       </div>
     `,
   };
+}
+
+function renderOpticalLabV2Html(v2, selectedIdx = 0) {
+  if (!v2 || typeof v2 !== "object") return "";
+  const curves = Array.isArray(v2.lens_curves) ? v2.lens_curves : [];
+  const hm = v2.af_heatmap || {};
+  const fa = v2.focal_advisor || {};
+  if (!curves.length && !fa.total_with_focal && !hm.matched_photos) return "";
+
+  const safeIdx = Math.max(0, Math.min(selectedIdx, Math.max(0, curves.length - 1)));
+  const activeLens = curves[safeIdx] || null;
+
+  // 1. Sharpness vs Aperture SVG Curve
+  let curveHtml = `<p class="empty-inline">Not enough multi-aperture sharpness samples yet.</p>`;
+  if (activeLens && Array.isArray(activeLens.curve) && activeLens.curve.length) {
+    const pts = activeLens.curve;
+    const maxS = Math.max(1, ...pts.map((p) => Number(p.trimmed_mean_sharpness || 0)));
+    const minS = Math.min(...pts.map((p) => Number(p.trimmed_mean_sharpness || 0)));
+    const span = Math.max(10, maxS - minS * 0.85);
+    const W = 420;
+    const H = 150;
+    const padX = 28;
+    const padY = 20;
+    const coords = pts.map((p, i) => {
+      const x = pts.length === 1 ? W / 2 : padX + (i / (pts.length - 1)) * (W - padX * 2);
+      const normY = (Number(p.trimmed_mean_sharpness || 0) - minS * 0.85) / span;
+      const y = H - padY - Math.max(0, Math.min(1, normY)) * (H - padY * 2);
+      return { x: Number(x.toFixed(1)), y: Number(y.toFixed(1)), p };
+    });
+    const polyPts = coords.map((c) => `${c.x},${c.y}`).join(" ");
+    const dotsHtml = coords
+      .map((c) => {
+        const isSweet = c.p.aperture === activeLens.sweet_spot_aperture;
+        return `
+          <circle cx="${c.x}" cy="${c.y}" r="${isSweet ? 5.5 : 3.8}" class="optlab-v2-dot ${isSweet ? "is-sweet" : ""}">
+            <title>${escapeHtml(c.p.label)}: Trimmed Mean S:${c.p.trimmed_mean_sharpness} · Median S:${c.p.median_sharpness} · ${c.p.sample_count} shots · Keepers ${c.p.keeper_rate_pct}%</title>
+          </circle>
+          <text x="${c.x}" y="${H - 4}" text-anchor="middle" class="optlab-v2-axis">${escapeHtml(c.p.label)}</text>
+        `;
+      })
+      .join("");
+    const optionsHtml = curves
+      .map((c, idx) => `<option value="${idx}" ${idx === safeIdx ? "selected" : ""}>${escapeHtml(c.lens)} (${c.total_samples} shots · Sweet: ${escapeHtml(c.sweet_spot_label)})</option>`)
+      .join("");
+    curveHtml = `
+      <div class="optlab-v2-toolbar">
+        <select class="input-select select-compact" id="optlab-v2-lens-select" aria-label="Select Lens">${optionsHtml}</select>
+        <span class="pill pill-best">Sweet Spot: ${escapeHtml(activeLens.sweet_spot_label)} &middot; S:${activeLens.peak_sharpness}</span>
+      </div>
+      <svg viewBox="0 0 ${W} ${H}" class="optlab-v2-svg" role="img" aria-label="Lens Sharpness vs Aperture Curve">
+        <polyline fill="none" stroke="var(--accent)" stroke-width="2.5" points="${polyPts}" />
+        ${dotsHtml}
+      </svg>
+      <div class="set-card-subtitle">${escapeHtml(activeLens.advice || "")}</div>
+    `;
+  }
+
+  // 2. 3x3 AF Hit-Rate Heatmap
+  const zones = Array.isArray(hm.zones) ? hm.zones : [];
+  const hmCells = zones
+    .map((z) => {
+      const pct = z.hit_rate_pct;
+      const cls = pct === null || pct === undefined ? "is-empty" : pct >= 80 ? "is-high" : pct >= 55 ? "is-mid" : "is-low";
+      const pctLabel = pct === null || pct === undefined ? "—" : `${pct}%`;
+      return `
+        <div class="optlab-v2-hm-cell ${cls}" title="${escapeHtml(z.label)}: ${pctLabel} (${z.hits}/${z.total} sharp)">
+          <span class="optlab-v2-hm-zone">${escapeHtml(z.label)}</span>
+          <strong class="optlab-v2-hm-val">${pctLabel}</strong>
+          <span class="optlab-v2-hm-sub">${z.total} shots</span>
+        </div>
+      `;
+    })
+    .join("");
+  const afSummary = hm.matched_photos > 0
+    ? `Center: <strong>${hm.center_hit_rate_pct ?? "—"}%</strong> &middot; Mid: <strong>${hm.mid_hit_rate_pct ?? "—"}%</strong> &middot; Edge: <strong>${hm.edge_hit_rate_pct ?? "—"}%</strong> (${hm.matched_photos} AF shots)`
+    : `No AF-point headers sampled yet. <button type="button" class="btn btn-xs btn-secondary" id="btn-optlab-v2-sample-af">Sample AF Points (80 shots)</button>`;
+
+  // 3. Focal-Length Usage Advisor
+  const buckets = Array.isArray(fa.buckets) ? fa.buckets : [];
+  const maxPct = Math.max(1, ...buckets.map((b) => Number(b.share_pct || 0)));
+  const focalBars = buckets
+    .map((b) => {
+      const w = Math.round((Number(b.share_pct || 0) / maxPct) * 100);
+      return `
+        <div class="optlab-v2-focal-row">
+          <span class="optlab-v2-focal-lbl">${escapeHtml(b.label)}</span>
+          <div class="optlab-v2-focal-track"><div class="optlab-v2-focal-fill" style="width:${w}%"></div></div>
+          <span class="optlab-v2-focal-meta">${b.share_pct}% (${b.count}) &middot; ★${b.keeper_rate_pct}%</span>
+        </div>
+      `;
+    })
+    .join("");
+
+  return `
+    <div class="optlab-v2-panel" id="optlab-v2-panel">
+      <div class="optlab-v2-header">
+        <h3>Optical Lab 2.0 <span class="set-card-subtitle">(Trimmed Sharpness Curve &middot; 3&times;3 AF Hit-Rate Heatmap &middot; Focal-Length Advisor &middot; ${v2.total_photos_analyzed || 0} photos in ${v2.elapsed_ms || 0} ms)</span></h3>
+      </div>
+      <div class="gear-charts-grid">
+        <div class="chart-card">
+          <h3>Sharpness vs. Aperture Curve <span class="set-card-subtitle">(Outlier-Trimmed)</span></h3>
+          ${curveHtml}
+        </div>
+        <div class="chart-card">
+          <h3>3&times;3 AF Hit-Rate Heatmap <span class="set-card-subtitle">(Center vs. Edge)</span></h3>
+          <div class="optlab-v2-hm-grid">${hmCells}</div>
+          <div class="set-card-subtitle optlab-v2-hm-foot">${afSummary}</div>
+        </div>
+      </div>
+      <div class="chart-card">
+        <h3>Focal-Length Usage Advisor <span class="set-card-subtitle">(${escapeHtml(fa.advice || "")})</span></h3>
+        <div class="optlab-v2-focal-list">${focalBars}</div>
+      </div>
+    </div>
+  `;
 }
 
 export function renderGearAnalytics(
@@ -1651,6 +1767,20 @@ export function renderGearAnalytics(
 
   container.querySelector("#btn-optlab-diagnose-blur")?.addEventListener("click", () => {
     opticalLabOptions?.onRunBlurDiagnosis?.();
+  });
+
+  container.querySelector("#optlab-v2-lens-select")?.addEventListener("change", (e) => {
+    const idx = Number(e.target?.value || 0);
+    if (Number.isFinite(idx)) {
+      renderGearAnalytics(container, data, sortState, onGearFilter, onPersonFilter, {
+        ...opticalLabOptions,
+        selectedV2LensIdx: idx,
+      });
+    }
+  });
+
+  container.querySelector("#btn-optlab-v2-sample-af")?.addEventListener("click", () => {
+    opticalLabOptions?.onSampleAfHeatmap?.();
   });
 
   container.querySelectorAll("[data-optlab-sample-idx]").forEach((btn) => {

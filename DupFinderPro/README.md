@@ -1,4 +1,4 @@
-# GlassBox Photo v9.25.2
+# GlassBox Photo v9.28.2
 
 [![Latest Release](https://img.shields.io/github/v/release/hidavid-hub/Glassbox-photo?style=flat-square)](https://github.com/hidavid-hub/Glassbox-photo/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/hidavid-hub/Glassbox-photo/total?style=flat-square&color=brightgreen)](https://github.com/hidavid-hub/Glassbox-photo/releases)
@@ -25,7 +25,7 @@
 ---
 
 ## Table of Contents
-1. [What's New in v9.25.2](#whats-new-in-v9252)
+1. [What's New in v9.28.2](#whats-new-in-v9282)
 2. [Two Clean Workspaces: Session vs. Library](#two-clean-workspaces-session-vs-library)
 3. [Session Mode — 9 Scan & Search Engines](#session-mode--9-scan--search-engines)
 4. [Persistent Library Mode, World Map & Time Travel](#persistent-library-mode-world-map--time-travel)
@@ -42,10 +42,14 @@
 
 ---
 
-## What's New in v9.25.2
+## What's New in v9.28.2
 
 | Feature | Highlights |
 | :--- | :--- |
+| **Privacy-Safe Web / Social Batch Export (`v9.28.0`)** | 100% read-only on originals (`backend/export_pipeline.py`, `POST /api/export/privacy-batch`): exports selected winners to **JPEG / WebP / AVIF** (sRGB-verified via ICC conversion) with max long-edge resizing, atomic temp-file writes, and configurable **EXIF / GPS / Camera & Lens Serial Number / MakerNote stripping** (plus optional copyright notice). |
+| **Optical Lab 2.0: Lens Sharpness Curve & AF Hit-Rate Engine (`v9.27.0`)** | Pure-Python read-only analytics engine (`backend/optical_lab_v2.py`, `GET /api/library/optical-lab-v2`) computing per-lens **Sharpness vs. Aperture curves** (with 1/3-stop f-number snapping, 10%-trimmed outlier filtering & automatic **Sweet-Spot Aperture** detection), a **3×3 Center-vs.-Mid-vs.-Edge AF Hit-Rate Heatmap** combining `backend/af_points.py` (8 camera brands) with per-photo sharpness, and a 7-range **Focal-Length Usage Advisor** with keeper rates. |
+| **Local Client & Family Proofing Portal (`v9.26.0` — Zero-Cloud LAN)** | Strictly isolated tokenized read-only proofing sessions (`/proofing/<token>`, `/api/proofing/sessions`) using opaque photo IDs (`p0001`, …) with zero host path leakage, optional PBKDF2-HMAC-SHA256 PIN + `HttpOnly; SameSite=Strict` cookie, 1-click session revocation, and live favorites / `0–5★` votes / reviewer notes. |
+| **Unified Viewer Switcher (`Loupe \| Compare A/B \| Survey Grid`) & Studio Gray Theme (`v9.26.0`)** | 1-click mode switcher directly inside Smart Review & Knockout Survey topbars with remembered compare preference, automatic 2-photo Session A/B Wipe, 1-click `✕ Clear` / `Esc` Session selection reset, distinct Amber Inspector focus ring in Library Grid, and a 3-way **`Dark → Studio Gray → Light`** theme toggle. |
 | **Multi-Language UI (`EN / DE / FR`), Grouped Context Menu & Session Polish (`v9.25.0 – v9.25.2`)** | Lightweight zero-build i18n engine (`web_ui/utils.js`) with live **`Interface Language`** selector (`English`, `Deutsch`, `Français`) in **Settings → General**, 100 % EN/DE/FR coverage across Topbar, Session Mode, Library Mode & Context Menu; visually decluttered **Grouped Right-Click Context Menu** (`View & Cull`, `Metadata & GPS`, `AI & Analysis ▸`, `File & Organize ▸` with smart viewport flip-left/flip-up); wrapped Session Inspector toolbar with zero right-edge clipping; right-click **`Compare A/B (Side-by-Side / Wipe)`** directly in Session Mode; and Block-2 Security, Bandit & Regression Gate. |
 | **Archive Forensics 2.0 & 3-2-1 Backup Repair (`v9.24.0 – v9.24.2`)** | Read-only **Primary vs. Backup Sidecar Diff Engine** (`audit_sidecar_drift`, `POST /api/backup/sidecar-diff`) comparing `.xmp`, `.pp3`, `.arp`, `.dop` & `.cos` via SHA-256 & mtime; **Guided Double-Verified Bit-Rot Repair** (`repair_bitrot_from_backup`, `POST /api/integrity/repair`) that verifies healthy backup SHA-256, quarantines damaged files into `~/.GlassBoxPhoto/bitrot_quarantine/` first, double-verifies the temp copy, and swaps atomically via `os.replace()`; and 1-click **Exportable Archive Health & 3-2-1 Compliance Report** (`POST /api/backup/health-report`, self-contained offline `@media print` HTML/PDF). |
 | **Visual Culling Rules 2.0 & Toolbar Surface Cleanup (`v9.23.0 – v9.23.4`)** | Safe declarative JSON rule engine (`backend/culling_rules.py`, zero `eval()`), 5 curated starter presets, human-readable chips, **`72×72` visual Dry-Run Thumbnail Grid**, collapsible **Custom Rule Editor** (`Save Rule` / `Delete`), automatic protection for developed edits, `★ Winners` & reference folders, byte-exact **`Ctrl+Z` / `Ctrl+Y`** Undo/Redo (`ApplyCullingRuleCommand`), and a calm **single-row Library Toolbar** grouping secondary tools into **`AI & Culling ▾`**, **`Import & Export ▾`**, and **`Catalog ▾`** with zero feature loss. |

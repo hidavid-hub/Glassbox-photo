@@ -1,9 +1,186 @@
 ================================================================================
 GLASSBOX PHOTO — RELEASE NOTES
-Version: 9.25.2
+Version: 9.28.2
 Date:    2027-01-01
 ================================================================================
 
+v9.28.2 — TOGGLEABLE SUBTLE WATERMARK & REUSABLE BATCH EXPORT PRESETS
+--------------------------------------------------------------------------------
+1. Toggleable Subtle Watermark (`backend/export_pipeline.py`):
+   - Added `watermark_enabled` (strictly `False` by default, toggleable on/off
+     per export), `watermark_text` (auto-falls back to `copyright_notice`),
+     `watermark_position` (`bottom_right`, `bottom_left`, `top_right`,
+     `top_left`, `center`), and `watermark_opacity` (`0.1–0.95`) with subtle
+     drop-shadow alpha compositing. Originals remain 100% untouched.
+
+2. Reusable Batch Export Preset Profiles (`GET /api/export/presets`):
+   - Added 4 built-in presets (`web_2048_no_gps`, `web_webp_compact`,
+     `client_preview_watermark`, `print_full_srgb`) selectable via `preset_id`
+     on `POST /api/export/privacy-batch` with per-export parameter overrides.
+
+================================================================================
+v9.28.1 — PRINT DPI & CROP CHECKER + PROOFING FAVORITES 1-CLICK SYNERGY
+--------------------------------------------------------------------------------
+1. Print DPI & Aspect-Ratio Crop Checker (`backend/export_pipeline.py`,
+   `web_api/routers/creative_media.py`):
+   - Added 9 real-world print presets (`10×15`, `13×18`, `20×30`, `30×45`, `A4`,
+     `A3`, `A2`, `Square 20×20`, `Photobook Spread 40×20`) plus custom cm sizes
+     via `GET /api/export/print-presets` and `POST /api/export/print-check`.
+   - Auto-matches print paper orientation to each photo, computes exact center
+     aspect-ratio crop box (`0..1`), crop-loss %, 3mm safe-bleed margins,
+     effective print DPI, quality verdict (`excellent` ≥ 300 DPI down to
+     `low_res_warning` < 150 DPI), and sharpness warnings.
+
+2. 1-Click Proofing Favorites → Print Check & Privacy Export Synergy
+   (`web_api/routers/proofing.py`, `web_api/routers/creative_media.py`):
+   - `POST /api/export/print-check` accepts `proofing_token` directly to verify
+     print readiness for all client/family `♥ Favorites`.
+   - Added `POST /api/proofing/sessions/{token}/export-favorites` to export all
+     client `♥ Favorites` (and `4★+` picks) in 1 click via the Privacy-Safe
+     sRGB Web/Social pipeline (zero GPS / serial numbers).
+
+================================================================================
+v9.28.0 — PRIVACY-SAFE WEB / SOCIAL BATCH EXPORT ENGINE
+--------------------------------------------------------------------------------
+1. Privacy-Safe Batch Export Engine (`backend/export_pipeline.py`,
+   `web_api/routers/creative_media.py`, `build_exe.py`):
+   - Added `export_privacy_safe_batch()` and `POST /api/export/privacy-batch`
+     to export selected photos to **JPEG**, **WebP**, or **AVIF** with sRGB
+     ICC color-space conversion, configurable max long-edge resize & quality,
+     collision-safe filenames, atomic `os.replace()` writes, and `dry_run` mode.
+   - Protects personal privacy before posting online: strips GPS IFD,
+     MakerNotes, `CameraOwnerName`, `BodySerialNumber`, and `LensSerialNumber`
+     (or strips all EXIF while optionally embedding only a clean copyright
+     notice) — original files remain 100% read-only and byte-identical.
+
+================================================================================
+v9.27.2 — OPTICAL LAB 2.0 AGGREGATION CACHE & MULTI-CAMERA VERIFICATION
+--------------------------------------------------------------------------------
+1. Revision-Keyed SQLite Aggregation Cache (`backend/optical_lab_v2.py`,
+   `web_api/routers/library.py`):
+   - Added a thread-safe, bounded (32-entry) aggregation cache keyed by
+     `(db_path, media_count, max_updated_at, survey_count, survey_max_updated_at,
+     filters)` so repeat Dashboard loads return in `< 1 ms` (`cache_hit: true`)
+     while automatically invalidating on any Library Sync or survey mark update
+     (plus `force=true` bypass).
+   - Added `compute_multi_camera_summary()` reporting per-body photo count,
+     median sharpness, and keeper rate across multi-camera libraries.
+
+================================================================================
+v9.27.1 — INTERACTIVE OPTICAL LAB 2.0 DASHBOARD CHARTS & STATS AUDIT
+--------------------------------------------------------------------------------
+1. Interactive Optical Lab 2.0 Charts (`web_ui/dashboard.js`,
+   `web_ui/dashboard_controller.js`, `web_ui/styles.css`):
+   - Added an interactive **Sharpness vs. Aperture SVG Curve** with lens
+     dropdown selector, Sweet-Spot highlight dot, and hover tooltips showing
+     trimmed mean, median, shot count & keeper rate.
+   - Added a color-coded **3×3 Center-vs.-Mid-vs.-Edge AF Hit-Rate Heatmap**
+     with 1-click **`Sample AF Points (80 shots)`** button.
+   - Added a 7-range **Focal-Length Usage Advisor** horizontal bar chart with
+     share %, shot count, and `★` keeper rates.
+
+2. Statistical Accuracy Audit (`backend/optical_lab_v2.py`,
+   `tests/test_v9271_optical_lab_v2_stats_and_ui.py`):
+   - Added `COLLATE NOCASE` on the `survey_marks` join for Windows path-case
+     safety, online-first ordering for disk AF sampling, and `total_hits` /
+     `overall_hit_rate_pct` summary invariants.
+   - Verified exact hand-calculated median, trimmed mean, P75, keeper rates,
+     100% focal-length share conservation, and NaN/Inf/negative rejection.
+
+================================================================================
+v9.27.0 — OPTICAL LAB 2.0: AF-POINT + SHARPNESS CORRELATION ENGINE
+--------------------------------------------------------------------------------
+1. Optical Lab 2.0 Analytics Engine (`backend/optical_lab_v2.py`,
+   `web_api/routers/library.py`, `build_exe.py`):
+   - Added `compute_lens_sharpness_curves()` with 1/3-stop photographic f-number
+     snapping (`f/1.0`..`f/22`), 10%-trimmed outlier filtering, median / p75
+     sharpness, keeper rate, and automatic per-lens **Sweet-Spot Aperture**
+     identification.
+   - Added `compute_af_hit_rate_heatmap()` correlating normalized AF-point
+     coordinates from `backend/af_points.py` (8 camera brands) with per-photo
+     sharpness into a **3×3 Frame-Zone Heatmap** (`center_hit_rate_pct` vs.
+     `mid_hit_rate_pct` vs. `edge_hit_rate_pct`).
+   - Added `compute_focal_length_advisor()` bucketing 35mm-equivalent focal
+     lengths across 7 classic ranges (`<24mm` to `200mm+`) with share %,
+     median sharpness, and keeper rate.
+   - Exposed `GET /api/library/optical-lab-v2` with optional `lens`, `camera`,
+     `include_offline`, `min_samples`, and `sharp_threshold` query parameters.
+
+================================================================================
+v9.26.2 — OFFLINE PROOFING HTML EXPORT, JSON FEEDBACK IMPORT & PEN-TEST GATE
+--------------------------------------------------------------------------------
+1. Static 100% Offline Proofing Package Export (`backend/proofing_portal.py`,
+   `web_api/routers/proofing.py`):
+   - Added `export_offline_proofing_html()` and
+     `POST /api/proofing/sessions/{token}/export-offline` generating a single
+     self-contained offline HTML proofing file (embedded base64 JPEG previews,
+     opaque photo IDs, zero host filesystem paths, XSS-safe `</script>` escaping,
+     and 1-click **`Export Feedback JSON`** for remote clients/family).
+
+2. Strict Allowlisted JSON Feedback Import (`POST /api/proofing/sessions/{token}/import-feedback`):
+   - Imports returned `proofing_feedback_*.json` files strictly against the
+     session's allowlisted `photo_id`s, ignoring unknown/injected IDs, clamping
+     ratings (`0..5`), and enforcing note/reviewer length bounds.
+
+3. Security & Auth-Boundary Pen-Test Suite (`tests/test_v9262_proofing_offline_and_pentest.py`):
+   - Verifies forged cookie rejection, cross-session cookie isolation, expired
+     token `410 Gone`, URL-encoded path traversal rejection, XSS payload escaping,
+     and zero delete/vault/settings endpoints under `/proofing/*`.
+
+================================================================================
+v9.26.1 — INTERACTIVE PROOFING GALLERY UI & LIVE XMP FEEDBACK SYNC
+--------------------------------------------------------------------------------
+1. Interactive Client Proofing Gallery (`/proofing/{token}` + `/proofing/{token}/app.js`):
+   - Responsive zero-build gallery for tablets, phones & laptops with 1-click
+     ♥ Favorites, 1–5★ Star Votes, Reviewer Name, per-photo Notes, live filter
+     pills (`All / ♥ Favorites / ★ Rated / Notes`), and fullscreen Lightbox zoom
+     — served with strict CSP (`script-src 'self'`, zero inline JavaScript).
+
+2. Non-Destructive Proofing Feedback → `.xmp` Sync (`backend/proofing_portal.py`,
+   `web_api/routers/proofing.py`):
+   - Added `sync_feedback_to_xmp()` and `POST /api/proofing/sessions/{token}/sync-xmp`
+     (supporting `dry_run=True` preview) to write client favorites as
+     `GlassBox|Proofing|Favorite` tags, star votes to `xmp:Rating`, and
+     reviewer notes to `dc:description` while preserving existing `.xmp`
+     `darktable:history`, `crs:*`, ratings, and GPS coordinates.
+
+================================================================================
+v9.26.0 — READ-ONLY LAN PROOFING PORTAL, UNIFIED VIEWER SWITCHER & STUDIO GRAY
+--------------------------------------------------------------------------------
+1. Local Client & Family Proofing Portal Engine (`backend/proofing_portal.py`,
+   `web_api/routers/proofing.py`, `web_api/server.py`, `build_exe.py`):
+   - Added strictly isolated, zero-cloud tokenized proofing sessions under
+     `/proofing/{token}` with desktop management APIs (`/api/proofing/sessions`,
+     `/api/proofing/sessions/{token}/feedback`, `DELETE /api/proofing/sessions/{token}`).
+   - Strict path isolation: clients only see opaque IDs (`p0001`, ...) and
+     basenames — raw host filesystem paths are never leaked, and any out-of-scope
+     or traversal request returns `404`.
+   - Optional PIN protection (per-session random salt + 100,000-iteration
+     PBKDF2-HMAC-SHA256, constant-time `hmac.compare_digest`, `HttpOnly;
+     SameSite=Strict` unlock cookie) + instant session revocation (`410`).
+   - Strictly read-only on media & catalogs: reviewers can only browse previews
+     and submit favorites, `0–5★` votes, and short notes (`POST /proofing/{token}/api/vote/{photo_id}`).
+
+2. Unified Viewer Mode Switcher & Remembered Compare Preference (`web_ui/review.js`,
+   `web_ui/survey.js`, `web_ui/app.js`, `web_ui/styles.css`, `web_ui/utils.js`):
+   - Added a unified **`Loupe | Compare A/B | Survey Grid`** switcher directly
+     inside the topbar of both Smart Review and Knockout Survey so users can
+     switch seamlessly without closing and reopening menus while keeping the
+     exact selected photos loaded.
+   - Remembers your last chosen compare mode (`Compare A/B` vs. `Survey Grid`)
+     in `localStorage` so the next right-click opens your preferred view directly.
+   - Added automatic 2-photo A/B Wipe activation in the Session Inspector,
+     1-click **`Compare A/B` / `Compare Grid (N)`** toolbar button (`C` shortcut),
+     1-click **`✕ Clear`** selection button (`Esc` in Session), and a distinct
+     **Amber focus frame** for the active Inspector card in Library Grid.
+
+3. Studio Gray Theme & Deeper Light Mode (`web_ui/styles_tokens.css`,
+   `web_ui/app.js`, `web_api/server.py`):
+   - Added a color-neutral **`Studio Gray`** theme (`data-theme="gray"`,
+     darktable/Capture-One-style middle gray) cycling **`Dark → Studio Gray → Light`**
+     and deepened Light Mode surfaces for higher contrast and eye comfort.
+
+================================================================================
 v9.25.2 — GROUPED CONTEXT MENU, SESSION COMPARE A/B & BLOCK-2 SECURITY GATE
 --------------------------------------------------------------------------------
 1. Visually Grouped Right-Click Context Menu (`web_ui/index.html`,

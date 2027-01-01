@@ -2265,7 +2265,15 @@ body.light-theme .grid-card-pill.is-loser-pill {
 }
 
 .lib-card.is-focused {
-  box-shadow: 0 0 0 2px var(--accent);
+  border-color: var(--amber);
+  box-shadow: 0 0 0 2px var(--amber), 0 4px 14px rgba(245, 158, 11, 0.28);
+  z-index: 2;
+}
+
+.lib-card.selected.is-focused,
+.lib-card.is-selected.is-focused {
+  border-color: var(--amber);
+  box-shadow: 0 0 0 2px var(--amber), 0 0 0 4px rgba(59, 130, 246, 0.35), 0 4px 14px rgba(245, 158, 11, 0.26);
 }
 
 #btn-lib-inspector-toggle.active {

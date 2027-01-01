@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>GlassBox Photo v9.25.2</title>
+  <title>GlassBox Photo v9.28.2</title>
   <link rel="icon" type="image/png" href="/static/glassbox_icon.png" />
   <link rel="stylesheet" href="/static/styles_tokens.css" />
   <link rel="stylesheet" href="/static/styles.css" />
@@ -24,7 +24,7 @@
             <img src="/static/glassbox_icon.png" alt="" width="24" height="24" />
           </span>
           <span class="brand-name" id="app-name">GlassBox Photo</span>
-          <span class="version-badge" id="app-version">v9.25.2</span>
+          <span class="version-badge" id="app-version">v9.28.2</span>
         </div>
         <div id="workspace-switcher" class="workspace-switcher" role="tablist" aria-label="Workspace Mode">
           <button type="button" id="btn-ws-session" class="ws-tab active" data-i18n="ws.session" role="tab" aria-selected="true" data-help-title="Session Mode" data-help-body="Quickly scan one or more folders to find duplicates, sort photo bursts, or pick your best shots — without adding them to your main Library.">Session</button>
@@ -369,7 +369,7 @@
               <div class="settings-section">
                 <div class="settings-about-brand">
                   <span class="settings-section-title">GlassBox Photo</span>
-                  <span class="version-badge" id="settings-about-version">v9.25.2</span>
+                  <span class="version-badge" id="settings-about-version">v9.28.2</span>
                 </div>
                 <div class="settings-hint">Local AI-powered duplicate photo, video &amp; audio finder with Recovery Vault and Lightroom / darktable sync.</div>
                 <div class="settings-btn-row update-check-actions">
@@ -764,11 +764,15 @@
                   <option value="deselect">Deselect All</option>
                 </select>
                 <span class="selection-pill" id="selection-count-pill">0 selected</span>
+                <button type="button" class="btn btn-ghost btn-xs hidden" id="btn-clear-session-selection" data-i18n="sess.clear_selection" title="Clear all selected photos in Session (Esc)">&#10005; Clear</button>
               </div>
 
               <div class="toolbar-group" id="file-action-buttons">
                 <button class="btn btn-primary btn-sm" id="btn-review-mode" data-i18n="sess.review" disabled title="Open Fullscreen Smart Review Triage" data-help-title="Fullscreen Review" data-help-body="View one photo large to check sharpness (E zooms straight to eyes), give 1★–5★ stars or color labels, and edit tags (T).">
                   Review Mode
+                </button>
+                <button class="btn btn-accent-soft btn-sm hidden" id="btn-compare-ab-session" data-i18n="sess.compare_ab" disabled title="Compare selected photos immediately (2 = Inspector A/B Wipe, 3+ = Multi-Photo Survey Grid · Shortcut: C)">
+                  Compare A/B
                 </button>
                 <button class="btn btn-secondary btn-sm" id="btn-survey-mode" disabled title="Knockout Survey View (4–9 tiles, Eye-Jump, Pop-Out)" data-help-title="Knockout Survey (Pick the Winner)" data-help-body="Compare up to 9 photos side by side and eliminate the weaker ones (press X) until your favorite wins. Right-click any tile for quick actions or pop it out to a 2nd monitor.">
                   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
@@ -1030,7 +1034,7 @@
       </aside>
     </div>
 
-    <!-- Persistent Library Workspace (v9.25.2) -->
+    <!-- Persistent Library Workspace (v9.28.2) -->
     <section id="library-workspace" class="library-workspace hidden" aria-label="Persistent Library Workspace">
       <div class="library-topbar">
         <div class="library-topbar-search">
@@ -1069,7 +1073,7 @@
 
           <span class="toolbar-divider" aria-hidden="true"></span>
 
-          <!-- Grouped Toolbar Menus (v9.25.2 Surface Cleanup — zero feature loss) -->
+          <!-- Grouped Toolbar Menus (v9.28.2 Surface Cleanup — zero feature loss) -->
           <div class="lib-toolbar-dropdown" id="lib-menu-ai">
             <button type="button" class="btn btn-secondary btn-sm lib-dropdown-trigger" data-lib-dropdown="lib-menu-ai" data-i18n="lib.menu.ai" aria-haspopup="menu" aria-expanded="false">AI &amp; Culling &#9662;</button>
             <div class="lib-dropdown-menu" role="menu">
@@ -1207,7 +1211,7 @@
     </section>
   </div>
 
-  <!-- Custom Right-Click Context Menu (Grouped & Compact, v9.25.2) -->
+  <!-- Custom Right-Click Context Menu (Grouped & Compact, v9.28.2) -->
   <div class="context-menu hidden" id="context-menu" role="menu">
     <div class="ctx-section-label" data-i18n="ctx.sec.view_cull">View &amp; Cull</div>
     <button type="button" class="ctx-item" data-ctx="open-file" data-i18n="ctx.open_file" role="menuitem">Open File</button>
@@ -1279,7 +1283,7 @@
     </div>
   </div>
 
-  <!-- Fullscreen Knockout Survey View Overlay (v9.25.2) -->
+  <!-- Fullscreen Knockout Survey View Overlay (v9.28.2) -->
   <div class="survey-overlay hidden" id="survey-overlay" role="dialog" aria-modal="true" aria-label="Knockout Survey View"></div>
 
   <!-- In-App Confirmation Modal (PyWebView-safe replacement for window.confirm) -->
@@ -1500,7 +1504,7 @@
       <div class="modal-header-row">
         <div class="about-title-group">
           <h3 class="modal-title" id="about-modal-title">GlassBox Photo</h3>
-          <span class="version-badge" id="about-version-badge">v9.25.2</span>
+          <span class="version-badge" id="about-version-badge">v9.28.2</span>
         </div>
         <button type="button" class="icon-btn icon-btn-sm" id="btn-about-close-x" title="Close (Esc)" aria-label="Close">&times;</button>
       </div>
@@ -1803,7 +1807,7 @@
     </div>
   </div>
 
-  <!-- Document Deduplication (OCR) Modal (v9.25.2) -->
+  <!-- Document Deduplication (OCR) Modal (v9.28.2) -->
   <div class="modal-backdrop hidden" id="ocr-doc-modal" role="dialog" aria-modal="true" aria-labelledby="ocr-doc-modal-title">
     <div class="modal-card modal-card-wide">
       <div class="modal-header-row">
@@ -1822,7 +1826,7 @@
     </div>
   </div>
 
-  <!-- Library Video Player & Frame Grab Modal (v9.25.2) -->
+  <!-- Library Video Player & Frame Grab Modal (v9.28.2) -->
   <div class="modal-backdrop hidden" id="lib-video-modal" role="dialog" aria-modal="true" aria-labelledby="lib-video-modal-title">
     <div class="modal-card modal-card-wide">
       <div class="modal-header-row">
@@ -2403,7 +2407,7 @@
     </div>
   </div>
 
-  <!-- XMP Sidecar Conflict Diff Modal (v9.25.2) -->
+  <!-- XMP Sidecar Conflict Diff Modal (v9.28.2) -->
   <div class="modal-backdrop hidden" id="xmp-conflict-modal" role="dialog" aria-modal="true" aria-labelledby="xmp-conflict-modal-title">
     <div class="modal-card modal-card-wide xmp-conflict-modal-card">
       <div class="modal-header-row">
@@ -2422,7 +2426,7 @@
     </div>
   </div>
 
-  <!-- Assign GPS Location on Map Modal (v9.25.2: Pin + GPX Track Log) -->
+  <!-- Assign GPS Location on Map Modal (v9.28.2: Pin + GPX Track Log) -->
   <div id="geo-assign-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="geo-assign-modal-title">
     <div class="modal-card modal-card-wide modal-card-geo-assign">
       <div class="modal-header-row">
@@ -2537,7 +2541,7 @@
     </div>
   </div>
 
-  <!-- Visual Culling Rule Builder Modal (v9.25.2) -->
+  <!-- Visual Culling Rule Builder Modal (v9.28.2) -->
   <div class="modal-backdrop hidden" id="culling-rules-modal" role="dialog" aria-modal="true" aria-labelledby="culling-rules-title">
     <div class="modal-card modal-card-wide">
       <div class="modal-header-row">

@@ -1807,6 +1807,32 @@ def build_library_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
             "undo_available": bool(executed),
         }
 
+    @router.get("/api/library/optical-lab-v2")
+    def get_library_optical_lab_v2(
+        lens: str = "",
+        camera: str = "",
+        include_offline: bool = True,
+        min_samples: int = 2,
+        sharp_threshold: float = 60.0,
+        sample_af: bool = False,
+        max_af_samples: int = 80,
+        force: bool = False,
+    ) -> dict[str, Any]:
+        from backend.optical_lab_v2 import analyze_library_optical_lab_v2
+
+        lib_store = ctx.get_library_store()
+        return analyze_library_optical_lab_v2(
+            lib_store,
+            lens=lens,
+            camera=camera,
+            include_offline=include_offline,
+            min_samples_per_stop=max(1, min(50, int(min_samples))),
+            sharp_threshold=max(5.0, min(500.0, float(sharp_threshold))),
+            sample_af_from_disk=bool(sample_af),
+            max_disk_samples=max(10, min(250, int(max_af_samples))),
+            force=bool(force),
+        )
+
     return router
 
 

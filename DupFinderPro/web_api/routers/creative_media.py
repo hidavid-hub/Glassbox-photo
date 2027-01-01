@@ -1605,4 +1605,100 @@ def build_creative_media_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return {"ok": True, **res}
 
+    @router.get("/api/export/presets")
+    def get_export_presets() -> dict[str, Any]:
+        from backend.export_pipeline import list_export_presets
+
+        return {"ok": True, "presets": list_export_presets()}
+
+    @router.post("/api/export/privacy-batch")
+    def post_privacy_safe_export(payload: dict[str, Any]) -> dict[str, Any]:
+        from backend.export_pipeline import (
+            PrivacyExportOptions,
+            export_privacy_safe_batch,
+            resolve_export_preset,
+        )
+
+        raw_paths = payload.get("paths")
+        if not isinstance(raw_paths, list) or not raw_paths:
+            raise HTTPException(status_code=400, detail="At least one photo path is required.")
+        clean_paths = [str(p).strip() for p in raw_paths if isinstance(p, str) and p.strip()]
+        for p in clean_paths[:1000]:
+            require_allowed_path(p, allow_vault=False, allow_reference=True)
+
+        preset = resolve_export_preset(str(payload.get("preset_id") or "")) or {}
+        out_dir = str(payload.get("output_dir") or "").strip()
+        if not out_dir:
+            get_exports = deps.get("get_exports_dir")
+            out_dir = os.path.join(
+                get_exports() if callable(get_exports) else os.path.expanduser("~/.GlassBoxPhoto/exports"),
+                f"web_export_{time.strftime('%Y%m%d_%H%M%S')}",
+            )
+
+        opts = PrivacyExportOptions(
+            output_dir=out_dir,
+            fmt=str(payload.get("format") or preset.get("fmt") or "jpeg"),
+            quality=int(payload.get("quality") if payload.get("quality") is not None else preset.get("quality", 88)),
+            max_edge=int(payload.get("max_edge") if payload.get("max_edge") is not None else preset.get("max_edge", 2048)),
+            convert_srgb=bool(payload.get("convert_srgb", preset.get("convert_srgb", True))),
+            strip_all_exif=bool(payload.get("strip_all_exif", preset.get("strip_all_exif", True))),
+            strip_gps=bool(payload.get("strip_gps", preset.get("strip_gps", True))),
+            strip_serials=bool(payload.get("strip_serials", preset.get("strip_serials", True))),
+            copyright_notice=str(payload.get("copyright_notice") or ""),
+            watermark_enabled=bool(payload.get("watermark_enabled", preset.get("watermark_enabled", False))),
+            watermark_text=str(payload.get("watermark_text") or ""),
+            watermark_position=str(payload.get("watermark_position") or preset.get("watermark_position") or "bottom_right"),
+            watermark_opacity=float(payload.get("watermark_opacity") if payload.get("watermark_opacity") is not None else preset.get("watermark_opacity", 0.45)),
+            dry_run=bool(payload.get("dry_run", False)),
+        )
+        try:
+            res = export_privacy_safe_batch(clean_paths, opts)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"ok": True, **res}
+
+    @router.get("/api/export/print-presets")
+    def get_print_size_presets() -> dict[str, Any]:
+        from backend.export_pipeline import list_print_size_presets
+
+        return {"ok": True, "presets": list_print_size_presets()}
+
+    @router.post("/api/export/print-check")
+    def post_print_dpi_check(payload: dict[str, Any]) -> dict[str, Any]:
+        from backend.export_pipeline import check_photos_print_readiness
+
+        raw_paths = payload.get("paths")
+        proofing_token = str(payload.get("proofing_token") or "").strip()
+        clean_paths: list[str] = []
+        if proofing_token:
+            mgr = ctx.get_proofing_portal()
+            fb = mgr.get_feedback_for_desktop(proofing_token)
+            if fb is None:
+                raise HTTPException(status_code=404, detail="Proofing session not found.")
+            fav_only = bool(payload.get("favorites_only", True))
+            for it in fb.get("items") or []:
+                v = it.get("vote") or {}
+                if not fav_only or v.get("favorite") or int(v.get("rating") or 0) >= 4:
+                    if it.get("path"):
+                        clean_paths.append(str(it["path"]))
+        elif isinstance(raw_paths, list):
+            clean_paths = [str(p).strip() for p in raw_paths if isinstance(p, str) and p.strip()]
+            for p in clean_paths[:1000]:
+                require_allowed_path(p, allow_vault=False, allow_reference=True)
+
+        if not clean_paths:
+            raise HTTPException(status_code=400, detail="No photos provided for print DPI check.")
+
+        try:
+            res = check_photos_print_readiness(
+                clean_paths,
+                preset_id=str(payload.get("preset_id") or "20x30"),
+                width_cm=payload.get("width_cm"),
+                height_cm=payload.get("height_cm"),
+                bleed_mm=float(payload.get("bleed_mm") if payload.get("bleed_mm") is not None else 3.0),
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"ok": True, **res}
+
     return router

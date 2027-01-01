@@ -1,5 +1,5 @@
 --[[----------------------------------------------------------------------------
-ImportRejects.lua — GlassBox Photo Bridge for Adobe Lightroom Classic (v9.25.2)
+ImportRejects.lua — GlassBox Photo Bridge for Adobe Lightroom Classic (v9.28.2)
 Reads primarily ~/.GlassBoxPhoto/catalog_actions.json (schema v2, provider == "lightroom")
 with automatic fallback to legacy ~/.DupFinderPro/catalog_actions.json and lightroom_rejects.json (v1).
 

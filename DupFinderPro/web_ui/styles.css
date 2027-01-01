@@ -1087,11 +1087,11 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 4px 6px;
-  padding: 5px 6px;
-  border-radius: var(--radius-sm);
+  gap: 6px 8px;
+  padding: 7px 9px;
+  border-radius: var(--radius-md);
   background: var(--bg-input);
-  border: 1px solid var(--border-subtle);
+  border: 1px solid var(--border);
 }
 
 .zoom-hint {
@@ -1099,18 +1099,49 @@
   color: var(--text-muted);
   font-weight: 600;
   white-space: nowrap;
+  margin-right: 2px;
 }
 
 .zoom-btn-group {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 2px;
+  gap: 5px;
   min-width: 0;
 }
 
 .zoom-btn-group .btn {
   white-space: nowrap;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
+  border-radius: 6px;
+  padding: 3px 8px;
+  font-size: 11.5px;
+  line-height: 1.25;
+  color: var(--text-secondary);
+  transition: background 0.14s, border-color 0.14s, color 0.14s;
+}
+
+.zoom-btn-group .btn:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--text-primary);
+  background: var(--bg-hover);
+}
+
+.zoom-btn-group .btn.is-active,
+.zoom-btn-group .btn[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  font-weight: 600;
+}
+
+.zoom-btn-group .btn#btn-zoom-peaking.is-active,
+.zoom-btn-group .btn#btn-zoom-peaking[aria-pressed="true"] {
+  background: var(--green);
+  border-color: var(--green);
+  color: #052e16;
+  font-weight: 700;
 }
 
 .zoom-readout {
@@ -1205,7 +1236,132 @@
   display: flex;
   align-items: center;
   gap: 10px;
+  flex-wrap: wrap;
 }
+
+.viewer-mode-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+}
+
+.viewer-mode-btn {
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 4px 10px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.14s, color 0.14s;
+}
+
+.viewer-mode-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.viewer-mode-btn.active {
+  background: var(--accent);
+  color: #fff;
+}
+
+.viewer-mode-btn:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+/* Optical Lab 2.0 Interactive Charts (v9.27.1) */
+.optlab-v2-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.optlab-v2-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.optlab-v2-svg {
+  width: 100%;
+  height: auto;
+  max-height: 170px;
+  display: block;
+}
+
+.optlab-v2-dot {
+  fill: var(--accent);
+  stroke: var(--bg-surface);
+  stroke-width: 1.5;
+}
+
+.optlab-v2-dot.is-sweet {
+  fill: var(--green);
+}
+
+.optlab-v2-axis {
+  fill: var(--text-muted);
+  font-size: 9.5px;
+  font-weight: 600;
+}
+
+.optlab-v2-hm-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.optlab-v2-hm-cell {
+  border-radius: 7px;
+  padding: 8px 6px;
+  text-align: center;
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.optlab-v2-hm-cell.is-high { background: var(--green-soft); border-color: rgba(16, 185, 129, 0.45); }
+.optlab-v2-hm-cell.is-mid { background: var(--amber-soft); border-color: rgba(245, 158, 11, 0.45); }
+.optlab-v2-hm-cell.is-low { background: var(--red-soft); border-color: rgba(239, 68, 68, 0.45); }
+.optlab-v2-hm-zone { font-size: 10px; color: var(--text-muted); font-weight: 600; }
+.optlab-v2-hm-val { font-size: 14px; color: var(--text-primary); }
+.optlab-v2-hm-sub { font-size: 10px; color: var(--text-secondary); }
+.optlab-v2-hm-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+.optlab-v2-focal-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.optlab-v2-focal-row {
+  display: grid;
+  grid-template-columns: 145px 1fr 135px;
+  align-items: center;
+  gap: 10px;
+  font-size: 11.5px;
+}
+
+.optlab-v2-focal-lbl { color: var(--text-secondary); font-weight: 600; }
+.optlab-v2-focal-track { height: 8px; border-radius: 99px; background: var(--bg-input); overflow: hidden; border: 1px solid var(--border-subtle); }
+.optlab-v2-focal-fill { height: 100%; background: var(--accent); border-radius: 99px; }
+.optlab-v2-focal-meta { text-align: right; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 
 .rev-counter {
   font-size: 12.5px;
@@ -2269,13 +2425,29 @@
 }
 
 .wipe-label-a {
-  left: 8px;
-  border: 1px solid var(--accent);
+  left: 10px;
+  top: 10px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: rgba(37, 99, 235, 0.9);
+  border: 1px solid rgba(147, 197, 253, 0.55);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
 }
 
 .wipe-label-b {
-  right: 8px;
-  border: 1px solid var(--green);
+  right: 10px;
+  top: 10px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: rgba(5, 150, 105, 0.9);
+  border: 1px solid rgba(110, 231, 183, 0.55);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
 }
 
 .wipe-select-bar {
@@ -2287,6 +2459,20 @@
 
 .wipe-select-bar .btn-ab-select {
   flex: 1;
+  padding: 6px 12px;
+  border-radius: var(--radius-sm);
+}
+
+.wipe-select-bar .btn-ab-select-a:not(:disabled) {
+  border-color: rgba(59, 130, 246, 0.55);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.wipe-select-bar .btn-ab-select-b:not(:disabled) {
+  border-color: rgba(16, 185, 129, 0.55);
+  color: var(--green);
+  background: var(--green-soft);
 }
 
 /* Fullscreen Review Mode: A / B Indicators & Filmstrip Pin A */

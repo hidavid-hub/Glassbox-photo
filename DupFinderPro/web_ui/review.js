@@ -189,6 +189,7 @@ export class ReviewOverlay {
       this.defaultAction = options.defaultAction === "vault" ? "vault" : "trash";
     }
     this.singleImageMode = Boolean(options?.singleImageMode);
+    this._forceCompareMode = false;
     if (typeof options?.autoAdvance === "boolean") {
       this.autoAdvance = options.autoAdvance;
     } else if (typeof this.callbacks?.getAutoAdvance === "function") {
@@ -279,6 +280,9 @@ export class ReviewOverlay {
 
   _isSingleImageMode(dupSet = null) {
     const s = dupSet || this._getCurrentSet();
+    if (this._forceCompareMode && s?.metas && s.metas.length >= 2) {
+      return false;
+    }
     return Boolean(
       this.singleImageMode ||
       s?.is_highlights ||
@@ -2003,10 +2007,21 @@ export class ReviewOverlay {
     const compActive = compMode !== "off";
     const compLabel = COMPOSITION_LABELS[compMode] || "Grid";
 
+    const canCompare = metas.length >= 2;
+    const canSurvey = metas.length >= 2 && typeof this.callbacks?.onSwitchToSurvey === "function";
+    const modeSwitcherHtml = `
+      <div class="viewer-mode-switcher" role="group" aria-label="Viewer Mode">
+        <button type="button" class="viewer-mode-btn ${isSingle ? "active" : ""}" data-viewer-mode="loupe" title="Single-Photo Loupe (1 large photo + filmstrip)">Loupe</button>
+        <button type="button" class="viewer-mode-btn ${!isSingle ? "active" : ""}" data-viewer-mode="compare" ${canCompare ? "" : "disabled"} title="Compare A/B (Side-by-Side / Wipe Slider)">Compare A/B</button>
+        <button type="button" class="viewer-mode-btn" data-viewer-mode="survey" ${canSurvey ? "" : "disabled"} title="Knockout Survey Grid (${metas.length} photos side-by-side)">Survey Grid${metas.length >= 2 ? ` (${metas.length})` : ""}</button>
+      </div>
+    `;
+
     this.overlayEl.innerHTML = `
       <div class="rev-topbar">
         <div class="rev-title">
           ${headerTitleHtml}
+          ${modeSwitcherHtml}
         </div>
 
         <div class="rev-controls">
@@ -2297,6 +2312,40 @@ export class ReviewOverlay {
     });
     this.overlayEl.querySelector("#rev-btn-single-reject")?.addEventListener("click", () => {
       this.toggleRejectCurrent();
+    });
+    this.overlayEl.querySelectorAll("[data-viewer-mode]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const targetMode = btn.dataset.viewerMode;
+        const dupSet = this._getCurrentSet();
+        const metas = dupSet?.metas || [];
+        if (targetMode === "loupe") {
+          if (!this._isSingleImageMode(dupSet)) {
+            this.singleImageMode = true;
+            this._forceCompareMode = false;
+            this.render();
+          }
+        } else if (targetMode === "compare") {
+          if (metas.length >= 2 && this._isSingleImageMode(dupSet)) {
+            this.singleImageMode = false;
+            this._forceCompareMode = true;
+            this.callbacks?.onPreferredCompareModeChange?.("compare");
+            const curPath = this.metaA?.path || metas[0]?.path || null;
+            const idxA = Math.max(0, metas.findIndex((m) => m.path === curPath));
+            const idxB = idxA + 1 < metas.length ? idxA + 1 : (idxA > 0 ? idxA - 1 : 0);
+            this.metaA = metas[idxA] || metas[0];
+            this.metaB = metas[idxB] || metas[Math.min(1, metas.length - 1)];
+            this.render();
+          }
+        } else if (targetMode === "survey") {
+          if (metas.length >= 2 && typeof this.callbacks?.onSwitchToSurvey === "function") {
+            const paths = metas.map((m) => m?.path).filter(Boolean);
+            const title = `Survey (${paths.length} photos)`;
+            this.callbacks?.onPreferredCompareModeChange?.("survey");
+            this.close();
+            this.callbacks.onSwitchToSurvey(paths, title);
+          }
+        }
+      });
     });
     this.overlayEl.querySelector("#rev-close-btn")?.addEventListener("click", () => this.close());
     this.overlayEl.querySelector("#rev-btn-swap")?.addEventListener("click", () => this.swapAB());

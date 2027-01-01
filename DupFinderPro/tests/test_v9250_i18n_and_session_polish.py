@@ -27,9 +27,13 @@ def test_i18n_engine_and_session_inspector_wrap_present() -> None:
     assert "flex-wrap: wrap;" in styles_css
     assert ".zoom-btn-group .btn {" in styles_css
 
-    # 3. Session Compare A/B context menu & digiKam tooltip parity
+    # 3. Session Compare A/B context menu, 1-click toolbar button & digiKam tooltip parity
     assert "canCompareSess" in app_js
+    assert "compareSelectedInSession" in app_js
     assert "session-compare-pair" in app_js
+    assert 'inspector.setMode("wipe")' in app_js
+    assert 'id="btn-compare-ab-session"' in index_html
+    assert 'id="btn-clear-session-selection"' in index_html
     assert "setCompareA(" not in app_js
     assert "Lightroom / darktable / digiKam" in index_html
 
