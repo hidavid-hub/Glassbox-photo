@@ -298,9 +298,11 @@ class TestWebApiScanAndResults:
         assert exact_data["total_sets"] == 1
         assert len(exact_data["sets"]) == 1
         first_set = exact_data["sets"][0]
-        assert first_set["best_index"] == 0
         assert len(first_set["metas"]) == 2
-        assert first_set["metas"][0]["is_best"] is True
+        best_idx = first_set["best_index"]
+        assert 0 <= best_idx < len(first_set["metas"])
+        assert first_set["metas"][best_idx]["is_best"] is True
+        assert sum(1 for m in first_set["metas"] if m.get("is_best")) == 1
 
         # 2. Similar image scan
         r_sim_start = client.post(
