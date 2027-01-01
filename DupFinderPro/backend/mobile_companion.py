@@ -1409,6 +1409,14 @@ def create_mobile_subapp(
             logger.warning("Mobile upload failed for %s: %s", clean_name, exc)
             raise HTTPException(status_code=500, detail="Failed to save uploaded file")
 
+    # Mount strictly read-only Client Proofing Portal routes (/proofing/{token}/*) on the LAN server
+    try:
+        from web_api.routers.proofing import build_public_proofing_router
+
+        subapp.include_router(build_public_proofing_router(ctx))
+    except Exception as _pr_exc:
+        logger.debug("Public proofing routes not mounted on LAN server: %s", _pr_exc)
+
     return subapp
 
 

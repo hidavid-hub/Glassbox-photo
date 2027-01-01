@@ -13,6 +13,7 @@ from __future__ import annotations
 from datetime import datetime
 import logging
 import os
+import sys
 import re
 import secrets
 import shutil
@@ -87,6 +88,24 @@ def detect_media_drives() -> list[dict[str, Any]]:
             except OSError as exc:
                 logger.debug("Skipping drive %s during media detection: %s", drive_root, exc)
     else:
+        if sys.platform.startswith("linux"):
+            try:
+                from utils.linux_platform import detect_linux_removable_drives
+
+                linux_drives = detect_linux_removable_drives()
+                for ld in linux_drives:
+                    if ld.get("has_dcim"):
+                        drives.append(
+                            {
+                                "drive": str(ld["drive"]),
+                                "dcim_path": str(ld["dcim_path"]),
+                                "label": f"{ld['label']} (DCIM)",
+                            }
+                        )
+                if drives:
+                    return drives
+            except Exception as exc:
+                logger.debug("Linux removable drive detection fallback: %s", exc)
         for mount_base in ("/media", "/run/media", "/Volumes"):
             try:
                 if not os.path.isdir(mount_base):

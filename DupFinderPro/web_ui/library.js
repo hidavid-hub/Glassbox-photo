@@ -210,6 +210,7 @@ export class LibraryView {
       btnBatchRename: document.getElementById("btn-lib-batch-rename"),
       btnPhotobook: document.getElementById("btn-lib-photobook"),
       btnGalleryExport: document.getElementById("btn-lib-gallery-export"),
+      btnClientProofing: document.getElementById("btn-lib-client-proofing"),
       btnSendSession: document.getElementById("btn-lib-send-session"),
       btnSendCatalog: document.getElementById("btn-lib-send-catalog"),
       btnImportDarktable: document.getElementById("btn-lib-import-darktable"),
@@ -327,6 +328,8 @@ export class LibraryView {
         if (msg && msg.type === "xmp_updated" && msg.path && msg.patch) {
           this.applyXmpPatch([msg.path], msg.patch);
           this.loadFacets();
+        } else if (msg && msg.type === "popout_focus" && msg.path) {
+          this.setFocusedPath(msg.path, { broadcast: false, scrollIntoView: true });
         }
       });
     }
@@ -355,6 +358,10 @@ export class LibraryView {
       lon_min: null,
       lon_max: null,
       region_label: null,
+      date_from: null,
+      date_to: null,
+      trip_label: null,
+      trip_id: null,
       media_type: null,
       collection_id: null,
       min_rating: null,
@@ -368,6 +375,7 @@ export class LibraryView {
     };
 
     this.viewMode = "grid";
+    this.activeTripContext = null;
     this.autoWatchEnabled = false;
     this._persistedAutoWatch = null;
     this._autoWatchSyncedOnce = false;
@@ -439,6 +447,59 @@ export class LibraryView {
         if (Array.isArray(paths) && paths.length > 0) {
           this.onOpenGpsAssign?.(paths);
         }
+      },
+      onOpenProofing: ({ paths, title }) => {
+        if (Array.isArray(paths) && paths.length > 0) {
+          this.onOpenGalleryExport?.({
+            paths,
+            scope: "paths",
+            scopeLabel: `${paths.length} trip photo${paths.length === 1 ? "" : "s"}`,
+            defaultTitle: String(title || "Trip Proofing").slice(0, 120),
+            initialLayout: "client_proofing",
+          });
+        }
+      },
+      onOpenTripInGrid: ({ tripId, title, startDate, endDate, photoCount }) => {
+        const parseUtcDayBounds = (isoStr, isEnd) => {
+          const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(isoStr || "").trim());
+          if (!m) return null;
+          const y = Number(m[1]);
+          const mo = Number(m[2]) - 1;
+          const d = Number(m[3]);
+          const ms = isEnd ? Date.UTC(y, mo, d, 23, 59, 59, 999) : Date.UTC(y, mo, d, 0, 0, 0, 0);
+          return Math.floor(ms / 1000);
+        };
+        const tsFrom = parseUtcDayBounds(startDate, false);
+        const tsTo = parseUtcDayBounds(endDate || startDate, true);
+        if (tsFrom === null || tsTo === null) return;
+        this.timeTravel = null;
+        this.filters.lat_min = null;
+        this.filters.lat_max = null;
+        this.filters.lon_min = null;
+        this.filters.lon_max = null;
+        this.filters.region_label = null;
+        this.regionCenter = null;
+        this.filters.year = null;
+        this.filters.month = null;
+        this.filters.date_from = tsFrom;
+        this.filters.date_to = tsTo;
+        this.filters.trip_id = tripId || null;
+        this.filters.trip_label = photoCount
+          ? `${title} (${Number(photoCount).toLocaleString()})`
+          : String(title || "Trip");
+        this.activeTripContext = {
+          tripId: tripId || null,
+          title: String(title || "Trip"),
+          label: this.filters.trip_label,
+          tsFrom,
+          tsTo,
+          photoCount: Number(photoCount || 0),
+          tripOnly: true,
+        };
+        this.filters.offset = 0;
+        this.setViewMode("grid", { fromTripAction: true });
+        this.renderFacets();
+        this.queryItems();
       },
     });
 
@@ -645,6 +706,7 @@ export class LibraryView {
     this.el.btnBatchRename?.addEventListener("click", () => this.batchRenameSelection());
     this.el.btnPhotobook?.addEventListener("click", () => this.openPhotobookFromSelection());
     this.el.btnGalleryExport?.addEventListener("click", () => this.openGalleryExportFromSelection());
+    this.el.btnClientProofing?.addEventListener("click", () => this.openGalleryExportFromSelection("client_proofing"));
     this.el.btnSendSession?.addEventListener("click", () => this.sendSelectionToSession());
     this.el.btnSendCatalog?.addEventListener("click", () => this.onSendToCatalog?.());
     this.el.btnImportDarktable?.addEventListener("click", () => this.importSelectionToDarktable());
@@ -1435,6 +1497,8 @@ export class LibraryView {
     if (this.filters.lat_max !== null) params.set("lat_max", String(this.filters.lat_max));
     if (this.filters.lon_min !== null) params.set("lon_min", String(this.filters.lon_min));
     if (this.filters.lon_max !== null) params.set("lon_max", String(this.filters.lon_max));
+    if (this.filters.date_from !== null) params.set("date_from", String(this.filters.date_from));
+    if (this.filters.date_to !== null) params.set("date_to", String(this.filters.date_to));
     if (this.filters.media_type) params.set("media_type", this.filters.media_type);
     if (this.filters.collection_id !== null) params.set("collection_id", String(this.filters.collection_id));
     if (this.filters.min_rating !== null) params.set("min_rating", String(this.filters.min_rating));
@@ -1767,8 +1831,10 @@ export class LibraryView {
     }
     if (this.el.btnGalleryExport) {
       const selCount = this.selectedPaths.size;
-      this.el.btnGalleryExport.disabled =
+      const noTargets =
         this.items.length === 0 && selCount === 0 && this.filters.collection_id === null;
+      this.el.btnGalleryExport.disabled = noTargets;
+      if (this.el.btnClientProofing) this.el.btnClientProofing.disabled = noTargets;
     }
     if (this.el.btnSendSession) {
       this.el.btnSendSession.disabled = this.selectedPaths.size === 0 && this.roots.length === 0;
@@ -1987,6 +2053,11 @@ export class LibraryView {
     this.filters.lon_min = null;
     this.filters.lon_max = null;
     this.filters.region_label = null;
+    this.filters.date_from = null;
+    this.filters.date_to = null;
+    this.filters.trip_label = null;
+    this.filters.trip_id = null;
+    this.activeTripContext = null;
     this.filters.media_type = null;
     this.filters.collection_id = null;
     this.filters.min_rating = null;
@@ -2007,8 +2078,24 @@ export class LibraryView {
     this.refreshAll();
   }
 
-  setViewMode(mode) {
+  setViewMode(mode, { fromTripAction = false } = {}) {
+    const prevMode = this.viewMode;
     const next = mode === "map" ? "map" : "grid";
+    // When switching directly from Map -> Grid while a Trip is selected on the Map,
+    // automatically scope the Grid to that Trip (with a 1-click Show Trip / Show All toggle).
+    if (!fromTripAction && prevMode === "map" && next === "grid" && this.mapView?.activeTripId) {
+      const activeTrip = (this.mapView.trips || []).find((t) => t.trip_id === this.mapView.activeTripId);
+      if (activeTrip && typeof this.mapView.onOpenTripInGrid === "function") {
+        this.mapView.onOpenTripInGrid({
+          tripId: activeTrip.trip_id,
+          title: String(activeTrip.title || "Trip"),
+          startDate: String(activeTrip.start_date || ""),
+          endDate: String(activeTrip.end_date || activeTrip.start_date || ""),
+          photoCount: Number(activeTrip.photo_count || 0),
+        });
+        return;
+      }
+    }
     this.viewMode = next;
     const isMap = next === "map";
     this.el.btnViewGrid?.classList.toggle("active", !isMap);
@@ -2780,6 +2867,16 @@ export class LibraryView {
     const regionBadge = this.filters.region_label
       ? `<button type="button" class="lib-tl-active-pill" id="btn-lib-clear-region" title="Clear World Map region filter">Map: ${escHtml(this.filters.region_label)} &times;</button>`
       : "";
+    const tripCtx = this.activeTripContext;
+    const tripBadge = tripCtx
+      ? `<button type="button" class="lib-tl-active-pill" id="btn-lib-clear-trip" title="Clear Trip context">Trip: ${escHtml(tripCtx.label)} &times;</button>`
+      : "";
+    const tripScopeToggleBtn = tripCtx
+      ? `<button type="button" class="btn ${tripCtx.tripOnly ? "btn-primary" : "btn-secondary"} btn-xs" id="btn-lib-toggle-trip-scope" aria-pressed="${tripCtx.tripOnly ? "true" : "false"}" title="Toggle between showing only this Trip's photos or all Library photos">${tripCtx.tripOnly ? "Show Trip Only" : "Show All"} &harr; ${tripCtx.tripOnly ? "Show All" : "Show Trip"}</button>`
+      : "";
+    const backToTripMapBtn = tripCtx
+      ? `<button type="button" class="btn btn-accent-soft btn-xs" id="btn-lib-back-to-trip-map" title="Jump back to World Map with this Trip Chapter selected">&larr; Back to Map</button>`
+      : "";
     const thenNowBtn =
       !this.timeTravel && this.regionCenter
         ? `<button type="button" class="btn btn-accent-soft btn-xs" id="btn-lib-spot-timetravel" title="Compare photos taken at this exact spot across different years &amp; seasons">Then &amp; Now</button>`
@@ -2811,6 +2908,9 @@ export class LibraryView {
         ${sourcesHtml || clipBadge}
         ${timeTravelBadge}
         ${regionBadge}
+        ${tripBadge}
+        ${tripScopeToggleBtn}
+        ${backToTripMapBtn}
         ${thenNowBtn}
       </div>
       <div class="lib-status-right">
@@ -2843,6 +2943,44 @@ export class LibraryView {
       this.filters.offset = 0;
       this.renderFacets();
       this.queryItems();
+    });
+
+    this.el.statusBar.querySelector("#btn-lib-clear-trip")?.addEventListener("click", () => {
+      this.filters.date_from = null;
+      this.filters.date_to = null;
+      this.filters.trip_label = null;
+      this.filters.trip_id = null;
+      this.activeTripContext = null;
+      this.filters.offset = 0;
+      this.renderFacets();
+      this.queryItems();
+    });
+
+    this.el.statusBar.querySelector("#btn-lib-toggle-trip-scope")?.addEventListener("click", () => {
+      if (!this.activeTripContext) return;
+      this.activeTripContext.tripOnly = !this.activeTripContext.tripOnly;
+      if (this.activeTripContext.tripOnly) {
+        this.filters.date_from = this.activeTripContext.tsFrom;
+        this.filters.date_to = this.activeTripContext.tsTo;
+        this.filters.trip_label = this.activeTripContext.label;
+      } else {
+        this.filters.date_from = null;
+        this.filters.date_to = null;
+        this.filters.trip_label = null;
+      }
+      this.filters.offset = 0;
+      this.renderFacets();
+      this.queryItems();
+    });
+
+    this.el.statusBar.querySelector("#btn-lib-back-to-trip-map")?.addEventListener("click", () => {
+      if (this.mapView) {
+        this.mapView.tripsOpen = true;
+        if (this.activeTripContext?.tripId) {
+          this.mapView.activeTripId = this.activeTripContext.tripId;
+        }
+      }
+      this.setViewMode("map");
     });
 
     this.el.statusBar.querySelector("#btn-lib-spot-timetravel")?.addEventListener("click", () => {
@@ -4232,7 +4370,7 @@ export class LibraryView {
     this.onOpenPhotobook?.({ paths: onlinePaths, collectionId: null });
   }
 
-  openGalleryExportFromSelection() {
+  openGalleryExportFromSelection(initialLayout = null) {
     if (this.selectedPaths.size > 0) {
       const paths = [...this.selectedPaths];
       this.onOpenGalleryExport?.({
@@ -4240,6 +4378,7 @@ export class LibraryView {
         collectionId: null,
         scope: "paths",
         scopeLabel: `${paths.length} selected photo${paths.length === 1 ? "" : "s"}`,
+        layout: initialLayout,
       });
       return;
     }

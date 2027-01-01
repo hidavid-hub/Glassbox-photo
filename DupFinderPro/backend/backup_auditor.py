@@ -14,6 +14,7 @@ from __future__ import annotations
 import ctypes
 import logging
 import os
+import sys
 from typing import TYPE_CHECKING, Any, Optional
 
 if TYPE_CHECKING:
@@ -97,12 +98,21 @@ def get_windows_volume_serial(path: str) -> str:
 
 
 def get_posix_device_id(path: str) -> str:
-    """Returns a stable hex POSIX `st_dev` identifier for an online path, else ''."""
+    """Returns a persistent Linux filesystem UUID (or POSIX `st_dev` hex) for an online path."""
     if os.name == "nt":
         return ""
     raw = str(path or "").strip()
     if not raw:
         return ""
+    if sys.platform.startswith("linux"):
+        try:
+            from utils.linux_platform import get_linux_volume_id
+
+            vol_id = get_linux_volume_id(raw)
+            if vol_id:
+                return vol_id
+        except Exception:
+            pass
     try:
         st = os.stat(raw)
         if st.st_dev:

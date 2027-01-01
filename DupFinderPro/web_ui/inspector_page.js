@@ -390,6 +390,21 @@ function setAutoAdvance(enabled, { persist = true } = {}) {
   }
 }
 
+function notifyMainWindowFocus(path) {
+  if (!path) return;
+  channel?.postMessage({ type: "popout_focus", path });
+  apiFetch("/api/inspector/focus", {
+    method: "POST",
+    body: { item: { path }, source: "popout" },
+  })
+    .then((res) => {
+      if (res && typeof res.seq === "number") {
+        lastServerSeq = Math.max(lastServerSeq, res.seq);
+      }
+    })
+    .catch(() => {});
+}
+
 function stepPhoto(delta) {
   if (itemList.length === 0) return;
   const nextIdx = Math.max(0, Math.min(itemList.length - 1, currentIndex + delta));
@@ -398,6 +413,7 @@ function stepPhoto(delta) {
   const nextItem = itemList[currentIndex];
   if (nextItem) {
     renderItem(nextItem, { updateList: false });
+    notifyMainWindowFocus(nextItem.path);
   }
 }
 
@@ -434,6 +450,16 @@ async function applyQuickXmp(patch, { advanceIfPositive = false } = {}) {
     });
     const msg = { type: "xmp_updated", path, patch };
     channel?.postMessage(msg);
+    apiFetch("/api/inspector/focus", {
+      method: "POST",
+      body: { item: { path }, source: "popout", xmp_patch: patch },
+    })
+      .then((res) => {
+        if (res && typeof res.seq === "number") {
+          lastServerSeq = Math.max(lastServerSeq, res.seq);
+        }
+      })
+      .catch(() => {});
     showToast(
       "rating" in patch
         ? (patch.rating > 0 ? `Saved ${patch.rating}★ to .xmp` : "Cleared rating (.xmp)")
@@ -641,6 +667,10 @@ apiFetch("/api/settings")
   .then((s) => {
     if (s && typeof s.loupe_auto_advance === "boolean") {
       setAutoAdvance(s.loupe_auto_advance, { persist: false });
+    }
+    const themeVal = String(s?.theme || localStorage.getItem("dupfinder_theme") || "dark").trim().toLowerCase();
+    if (themeVal === "light" || themeVal === "gray" || themeVal === "dark") {
+      document.documentElement.setAttribute("data-theme", themeVal);
     }
   })
   .catch(() => {});

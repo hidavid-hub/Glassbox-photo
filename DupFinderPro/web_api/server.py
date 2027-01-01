@@ -734,7 +734,16 @@ def _encode_jpeg_bytes(img: Image.Image, quality: int = 82) -> bytes:
 
 
 def _open_folder_dialog_subprocess() -> str:
-    """Opens a native folder dialog in an isolated Python subprocess (main-thread-safe)."""
+    """Opens a native folder dialog (kdialog/zenity on Linux, tkinter fallback)."""
+    if sys.platform.startswith("linux"):
+        try:
+            from utils.linux_platform import pick_linux_directory
+
+            picked = pick_linux_directory(title="Select Folder to Scan")
+            if picked is not None:
+                return picked
+        except Exception as e:
+            logger.debug("Linux native folder dialog fallback: %s", e)
     script = (
         "import tkinter as tk; from tkinter import filedialog; "
         "r = tk.Tk(); r.withdraw(); "
@@ -757,7 +766,19 @@ def _open_folder_dialog_subprocess() -> str:
 
 
 def _open_image_dialog_subprocess() -> str:
-    """Opens a native single-image file dialog in an isolated Python subprocess."""
+    """Opens a native single-image file dialog (kdialog/zenity on Linux, tkinter fallback)."""
+    if sys.platform.startswith("linux"):
+        try:
+            from utils.linux_platform import pick_linux_file
+
+            picked = pick_linux_file(
+                title="Select Reference Image",
+                file_patterns=[f"*{ext}" for ext in SUPPORTED_IMAGE_EXTENSIONS],
+            )
+            if picked is not None:
+                return picked
+        except Exception as e:
+            logger.debug("Linux native image dialog fallback: %s", e)
     ext_patterns = " ".join(f"*{ext}" for ext in SUPPORTED_IMAGE_EXTENSIONS)
     script = (
         "import tkinter as tk; from tkinter import filedialog; "
@@ -782,7 +803,19 @@ def _open_image_dialog_subprocess() -> str:
 
 
 def _open_lrcat_dialog_subprocess() -> str:
-    """Opens a native Lightroom Classic catalog (.lrcat) file dialog in an isolated subprocess."""
+    """Opens a native Lightroom Classic catalog (.lrcat) file dialog."""
+    if sys.platform.startswith("linux"):
+        try:
+            from utils.linux_platform import pick_linux_file
+
+            picked = pick_linux_file(
+                title="Select Lightroom Classic Catalog (.lrcat)",
+                file_patterns=["*.lrcat"],
+            )
+            if picked is not None:
+                return picked
+        except Exception as e:
+            logger.debug("Linux native catalog dialog fallback: %s", e)
     script = (
         "import tkinter as tk; from tkinter import filedialog; "
         "r = tk.Tk(); r.withdraw(); "
@@ -2892,15 +2925,24 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
-        try:
-            with ctx.lock:
-                auto_watch = bool(ctx.settings.get("library_auto_watch", False))
-            if auto_watch:
-                roots = ctx.get_library_store().list_roots()
-                if roots:
-                    ctx.get_folder_watcher().start()
-        except Exception as exc:
-            logger.debug("Library auto-watch startup skipped: %s", exc)
+        def _start_autowatch_bg() -> None:
+            try:
+                if ctx.is_closing():
+                    return
+                with ctx.lock:
+                    auto_watch = bool(ctx.settings.get("library_auto_watch", False))
+                if auto_watch:
+                    roots = ctx.get_library_store().list_roots()
+                    if roots and not ctx.is_closing():
+                        ctx.get_folder_watcher().start()
+            except Exception as exc:
+                logger.debug("Library auto-watch startup skipped: %s", exc)
+
+        threading.Thread(
+            target=_start_autowatch_bg,
+            daemon=True,
+            name="dupfinder-autowatch-init",
+        ).start()
         yield
         ctx.shutdown()
 

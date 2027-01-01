@@ -429,11 +429,22 @@ def main() -> None:
                 initial_reverse_image = norm_img
 
     _configure_logging()
+    _log = logging.getLogger(__name__)
+    _t_launch = time.perf_counter()
+    _log.info(
+        "Launching %s v%s (pid=%d, browser=%s, new_instance=%s)",
+        APP_NAME,
+        APP_VERSION,
+        os.getpid(),
+        bool(args.browser),
+        bool(args.new_instance),
+    )
 
     if args.port == 0 and not args.new_instance and _try_handoff_to_running_instance(
         initial_folders,
         reverse_image=initial_reverse_image,
     ):
+        _log.info("Launch handed off to existing %s instance; exiting.", APP_NAME)
         return
 
     # Defer heavy FastAPI / uvicorn / backend imports until we know this instance will launch
@@ -470,12 +481,17 @@ def main() -> None:
             f"Please check if a firewall or antivirus blocked localhost connections, "
             f"or inspect the log file:\n{LOG_FILE}"
         )
-        logging.getLogger(__name__).error("%s server failed to start on %s", APP_NAME, url)
+        _log.error("%s server failed to start on %s (server_alive=%s)", APP_NAME, url, server_thread.is_alive())
         _show_fatal_error_dialog(f"{APP_NAME} — Startup Error", err_msg)
         server.should_exit = True
         ctx.shutdown()
         sys.exit(1)
 
+    _log.info(
+        "Local server ready on %s in %.2fs",
+        url,
+        time.perf_counter() - _t_launch,
+    )
     _write_instance_lock(host=host, port=port, token=token)
 
     use_webview = not args.browser
@@ -585,7 +601,18 @@ def main() -> None:
                     except Exception as exc:
                         logging.getLogger(__name__).debug("Could not attach webview geometry events: %s", exc)
 
-                webview_mod.start()
+                _log.info("Opening desktop window (%dx%d)", win_width, win_height)
+                start_kwargs: dict[str, Any] = {}
+                if os.name == "nt":
+                    wv_profile = os.path.join(os.path.dirname(INSTANCE_LOCK_FILE), "webview_profile")
+                    try:
+                        os.makedirs(wv_profile, exist_ok=True)
+                        start_kwargs["private_mode"] = False
+                        start_kwargs["storage_path"] = wv_profile
+                    except OSError:
+                        pass
+                webview_mod.start(**start_kwargs)
+                _log.info("Desktop window closed cleanly.")
             except Exception as exc:
                 if sys.platform.startswith("linux"):
                     ctx.webview_window = None
@@ -627,6 +654,7 @@ def main() -> None:
         if server_thread.is_alive():
             server.force_exit = True
             server_thread.join(timeout=1.0)
+        _log.info("%s shutdown complete (pid=%d).", APP_NAME, os.getpid())
 
 
 if __name__ == "__main__":

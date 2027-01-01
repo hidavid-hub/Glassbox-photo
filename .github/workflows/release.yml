@@ -79,8 +79,10 @@ jobs:
                   print(f"[ok] {mid}")
           '@ | python -
 
-      - name: Run Contract Audit
-        run: python tools/audit_contracts.py
+      - name: Run Contract Audit & Linux Compatibility Tests
+        run: |
+          python tools/audit_contracts.py
+          pytest tests/test_v9310_full_linux_compatibility.py -q
 
       - name: Run Bandit Security Scan
         run: bandit -r backend web_api utils main.py -ll -q
@@ -160,10 +162,13 @@ jobs:
           sudo apt-get install -y --no-install-recommends libfuse2 file desktop-file-utils
           python -m pip install --upgrade pip
           pip install -r requirements.txt
+          pip install -r requirements-dev.txt
           pip install pyinstaller
 
-      - name: Run Contract Audit
-        run: python tools/audit_contracts.py
+      - name: Run Contract Audit & Linux Compatibility Tests
+        run: |
+          python tools/audit_contracts.py
+          pytest tests/test_v9310_full_linux_compatibility.py -q
 
       - name: Download appimagetool (x86_64)
         run: |

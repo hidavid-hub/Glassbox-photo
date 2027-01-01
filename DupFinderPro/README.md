@@ -1,4 +1,4 @@
-# GlassBox Photo v9.30.13
+# GlassBox Photo v9.31.3
 
 [![Latest Release](https://img.shields.io/github/v/release/hidavid-hub/Glassbox-photo?style=flat-square)](https://github.com/hidavid-hub/Glassbox-photo/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/hidavid-hub/Glassbox-photo/total?style=flat-square&color=brightgreen)](https://github.com/hidavid-hub/Glassbox-photo/releases)
@@ -25,7 +25,7 @@
 ---
 
 ## Table of Contents
-1. [What's New in v9.30.13](#whats-new-in-v9292)
+1. [What's New in v9.31.3](#whats-new-in-v9313)
 2. [Two Clean Workspaces: Session vs. Library](#two-clean-workspaces-session-vs-library)
 3. [Session Mode — 9 Scan & Search Engines](#session-mode--9-scan--search-engines)
 4. [Persistent Library Mode, World Map & Time Travel](#persistent-library-mode-world-map--time-travel)
@@ -42,10 +42,12 @@
 
 ---
 
-## What's New in v9.30.13
+## What's New in v9.31.3
 
 | Feature | Highlights |
 | :--- | :--- |
+| **Client Proofing (LAN) 2.0, Trip ↔ Grid Navigation & Pop-Out Dual-Monitor Sync (`v9.31.3`)** | Unified **Client Proofing (LAN)** modal (Library + Trip Chapters, all trip photos, auto-started LAN QR) with sleek Mobile-Companion 3-column grid & Touch Loupe, desktop **Refresh Votes** review list with clickable thumbnails, per-photo **`✓ Accept` / `✕ Reject`**, and selective **`Sync Accepted → .xmp`** (writes `Green` color label + `GlassBox\|Proofing\|Favorite` tag + ratings/notes with instant Library DB & UI refresh). Bidirectional **Trip ↔ Grid** switching (`Show in Grid`, `Grid ↗`, `Show Trip Only ↔ Show All`, `← Back to Map`, Stack Mode `date_from`/`date_to` fix). Bidirectional **Pop-Out Inspector Pro** focus/XMP/theme sync + World Map `ResizeObserver` full-width expansion + rock-solid Windows WebView2 startup/shutdown. |
+| **100% Full Linux Compatibility Suite (`v9.31.0 – v9.31.2`)** | Native `kdialog`/`zenity` Wayland/X11 file dialogs (`utils/linux_platform.py`), 2-level `/run/media/<user>` & `/media/<user>` SD-card detection, persistent `/dev/disk/by-uuid` volume tracking for 3-2-1 Backup Audits, `.desktop` + Dolphin/Nautilus integration helpers, and automated `ubuntu-latest` AppImage CI. |
 | **Automatic Trip Chapters & Day Clustering (`v9.29.0`)** | Pure-Python spatio-temporal clustering engine (`backend/trip_chapters.py`, `GET /api/library/trips`) automatically groups shoots into Trips and chronological **Day Chapters** using EXIF timestamps, GPS coordinates (`distance_km` + downsampled route polyline), offline place names (`Zürich → Zermatt`), recognized people, and top daily highlights (`★ Winners` & `aesthetic_score`). |
 | **Privacy-Safe Web / Social Batch Export (`v9.28.0`)** | 100% read-only on originals (`backend/export_pipeline.py`, `POST /api/export/privacy-batch`): exports selected winners to **JPEG / WebP / AVIF** (sRGB-verified via ICC conversion) with max long-edge resizing, atomic temp-file writes, and configurable **EXIF / GPS / Camera & Lens Serial Number / MakerNote stripping** (plus optional copyright notice). |
 | **Optical Lab 2.0: Lens Sharpness Curve & AF Hit-Rate Engine (`v9.27.0`)** | Pure-Python read-only analytics engine (`backend/optical_lab_v2.py`, `GET /api/library/optical-lab-v2`) computing per-lens **Sharpness vs. Aperture curves** (with 1/3-stop f-number snapping, 10%-trimmed outlier filtering & automatic **Sweet-Spot Aperture** detection), a **3×3 Center-vs.-Mid-vs.-Edge AF Hit-Rate Heatmap** combining `backend/af_points.py` (8 camera brands) with per-photo sharpness, and a 7-range **Focal-Length Usage Advisor** with keeper rates. |

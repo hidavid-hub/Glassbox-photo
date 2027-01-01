@@ -106,6 +106,7 @@ BACKEND_HIDDEN_IMPORTS = (
     "backend.xmp_writer",
     "utils.explorer_menu",
     "utils.helpers",
+    "utils.linux_platform",
     "utils.image_io",
     "utils.linux_desktop",
     "utils.offline_thumb_cache",

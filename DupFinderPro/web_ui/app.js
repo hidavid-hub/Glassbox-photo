@@ -3133,6 +3133,15 @@ function connectSSE() {
         hideActionProgress();
       } else if (msg.type === "mobile_activity") {
         _handleMobileActivityEvent(msg);
+      } else if (msg.type === "inspector_focus") {
+        if (msg.source === "popout" && typeof msg.path === "string" && msg.path) {
+          libraryView?.setFocusedPath?.(msg.path, { broadcast: false, scrollIntoView: true });
+        }
+      } else if (msg.type === "inspector_xmp") {
+        if (typeof msg.path === "string" && msg.path && msg.patch) {
+          libraryView?.applyXmpPatch?.([msg.path], msg.patch);
+          libraryView?.loadFacets?.();
+        }
       }
     } catch {
       // Ignore malformed heartbeat frames
@@ -6855,6 +6864,12 @@ const libraryView = new LibraryView({
 const galleryExportController = createGalleryExportController({
   apiFetch,
   showToast,
+  onXmpSynced: () => {
+    try {
+      libraryView?.queryItems?.();
+      libraryView?.renderFacets?.();
+    } catch {}
+  },
 });
 
 const importCheckController = createImportCheckController({
@@ -7732,6 +7747,16 @@ function buildCommandPaletteItems() {
           switchWorkspace("library");
           libraryView.openPhotobookFromSelection();
         }
+      },
+    },
+    {
+      id: "client-proofing-lan",
+      category: "Export",
+      title: "Start Client / Family Proofing Portal (LAN + QR)…",
+      keywords: "proofing client family lan qr pin favorites votes read-only",
+      run: () => {
+        if (state.workspace !== "library") switchWorkspace("library");
+        libraryView.openGalleryExportFromSelection("client_proofing");
       },
     },
     {

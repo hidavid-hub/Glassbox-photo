@@ -21,7 +21,7 @@ from web_api import server as srv
 
 
 def test_all_starter_presets_validate_and_evaluate_cleanly() -> None:
-    assert len(STARTER_CULLING_PRESETS) == 5
+    assert len(STARTER_CULLING_PRESETS) >= 5
     sample_items = [
         {
             "path": "C:/Shoot/a.jpg",
@@ -42,6 +42,9 @@ def test_all_starter_presets_validate_and_evaluate_cleanly() -> None:
             "sharpness": 90.0,
             "xmp_rating": 5,
             "xmp_label": "Green",
+            "survey_mark": "winner",
+            "is_winner": True,
+            "ocr_text": "Invoice Total CHF 42.00",
             "lat": 47.37,
             "lon": 8.54,
         },

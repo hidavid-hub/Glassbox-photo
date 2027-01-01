@@ -99,6 +99,8 @@ export class WorldMapView {
     this.onSpotTimeTravel = options.onSpotTimeTravel || null;
     this.onOpenPhotobook = options.onOpenPhotobook || null;
     this.onOpenGpsAssign = options.onOpenGpsAssign || null;
+    this.onOpenProofing = options.onOpenProofing || null;
+    this.onOpenTripInGrid = options.onOpenTripInGrid || null;
     this.tripsOpen = false;
     this.tripsLoading = false;
     this.trips = [];
@@ -171,6 +173,22 @@ export class WorldMapView {
         this._updateViewport();
       }
     };
+
+    this._resizeRafId = 0;
+    this._resizeObserver =
+      typeof ResizeObserver !== "undefined" && this.containerEl
+        ? new ResizeObserver(() => {
+            if (!this._stageEl || this.containerEl?.classList.contains("hidden")) return;
+            if (this._resizeRafId) return;
+            this._resizeRafId = window.requestAnimationFrame(() => {
+              this._resizeRafId = 0;
+              this._updateViewport();
+            });
+          })
+        : null;
+    if (this._resizeObserver && this.containerEl) {
+      this._resizeObserver.observe(this.containerEl);
+    }
   }
 
   _apiZoomLevel() {
@@ -622,26 +640,33 @@ export class WorldMapView {
 
   async openTripInProofing() {
     const active = this._getActiveTrip();
-    if (!active || typeof this.apiFetch !== "function") return;
-    const paths = this._getTripHighlightPaths(active);
+    if (!active) return;
+    const allPaths = this._getTripAllPaths(active);
+    const paths = allPaths.slice(0, 1000);
     if (!paths.length) {
-      this.showToast("No highlight photos available for this trip.", "warning");
+      this.showToast("No photos available for this trip.", "warning");
       return;
     }
+    const tripTitle = String(active.title || "Trip Proofing").slice(0, 120);
+    if (typeof this.onOpenProofing === "function") {
+      this.onOpenProofing({ paths, title: tripTitle });
+      return;
+    }
+    if (typeof this.apiFetch !== "function") return;
     try {
       const res = await this.apiFetch("/api/proofing/sessions", {
         method: "POST",
         body: {
-          title: String(active.title || "Trip Proofing").slice(0, 120),
+          title: tripTitle,
           paths,
         },
       });
       const sess = res?.session || res || {};
       const token = String(sess.token || "").trim();
       const relUrl = token ? `/proofing/${encodeURIComponent(token)}` : "";
-      const fullUrl = relUrl ? `${window.location.origin}${relUrl}` : "";
+      const fullUrl = String(res?.lan_url || "").trim() || (relUrl ? `${window.location.origin}${relUrl}` : "");
       this.lastProofingSession = token
-        ? { token, url: fullUrl, relUrl, title: String(active.title || "Trip Proofing"), count: paths.length }
+        ? { token, url: fullUrl, relUrl: fullUrl, title: String(active.title || "Trip Proofing"), count: paths.length, showQr: true }
         : null;
       this.showToast(`Proofing session created (${paths.length} trip highlights).`, "success");
       this.render();
@@ -778,10 +803,13 @@ export class WorldMapView {
                   )
                   .join("");
                 return `
-                  <button type="button" class="map-trip-day-btn ${isDayActive ? "is-active" : ""}" data-trip-day="${ch.day_number}" title="Zoom map to this day's stops">
-                    <div class="map-trip-day-title">${escHtml(ch.title)}</div>
+                  <div class="map-trip-day-btn ${isDayActive ? "is-active" : ""}" data-trip-day="${ch.day_number}" role="button" tabindex="0" title="Zoom map to this day's stops">
+                    <div class="map-trip-day-title" style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+                      <span>${escHtml(ch.title)}</span>
+                      <button type="button" class="btn btn-secondary btn-xs" data-trip-day-grid="${ch.day_number}" title="Open this day's photos in the Library Grid">Grid &nearr;</button>
+                    </div>
                     ${thumbsHtml ? `<div class="map-trip-hi-strip">${thumbsHtml}</div>` : ""}
-                  </button>
+                  </div>
                 `;
               })
               .join("")}</div>`
@@ -818,7 +846,7 @@ export class WorldMapView {
          </div>
          ${
            this.lastProofingSession.showQr
-             ? `<div style="display:flex;justify-content:center;padding:8px;background:#fff;border-bottom:1px solid var(--border);"><img src="/api/proofing/sessions/${encodeURIComponent(this.lastProofingSession.token)}/qr.svg" alt="Proofing QR Code" style="width:140px;height:140px;" /></div>`
+             ? `<div style="display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px;background:#fff;border-bottom:1px solid var(--border);"><img src="/api/proofing/sessions/${encodeURIComponent(this.lastProofingSession.token)}/qr.svg" alt="Proofing QR Code" style="width:140px;height:140px;" /><span style="font-size:10px;color:#334155;word-break:break-all;text-align:center;">${escHtml(this.lastProofingSession.url)}</span></div>`
              : ""
          }`
       : "";
@@ -827,6 +855,7 @@ export class WorldMapView {
         <div class="map-trips-drawer-hdr">
           <strong>Trip Chapters (${this.trips.length})</strong>
           <div style="display:flex;gap:4px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-primary btn-xs" id="btn-map-trip-grid" ${this.activeTripId ? "" : "disabled"} title="Open all photos from this trip in the Library Grid (with 1-click return to Map)">Show in Grid</button>
             <button type="button" class="btn btn-accent-soft btn-xs" id="btn-map-trip-export" ${this.activeTripId ? "" : "disabled"} title="Preview and export active trip as a 100% offline HTML Travel Story">Export Story</button>
             <button type="button" class="btn btn-secondary btn-xs" id="btn-map-trip-photobook" ${this.activeTripId ? "" : "disabled"} title="Send active trip highlights directly to the Photobook &amp; 300 DPI Builder">Photobook</button>
             <button type="button" class="btn btn-secondary btn-xs" id="btn-map-trip-proofing" ${this.activeTripId ? "" : "disabled"} title="Create a read-only local Client / Family Proofing Portal session for this trip">Proofing</button>
@@ -999,6 +1028,37 @@ export class WorldMapView {
       this.activeTripId = null;
       this.activeDayNum = null;
       this.render();
+    });
+    this.containerEl.querySelector("#btn-map-trip-grid")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const active = this._getActiveTrip();
+      if (!active || typeof this.onOpenTripInGrid !== "function") return;
+      this.onOpenTripInGrid({
+        tripId: active.trip_id,
+        title: String(active.title || "Trip"),
+        startDate: String(active.start_date || ""),
+        endDate: String(active.end_date || active.start_date || ""),
+        photoCount: Number(active.photo_count || 0),
+        dayNumber: null,
+      });
+    });
+    this.containerEl.querySelectorAll("[data-trip-day-grid]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const active = this._getActiveTrip();
+        if (!active || typeof this.onOpenTripInGrid !== "function") return;
+        const dayNum = Number(btn.getAttribute("data-trip-day-grid") || 0);
+        const ch = (active.chapters || []).find((c) => Number(c.day_number) === dayNum);
+        const dayDate = String(ch?.date || active.start_date || "");
+        this.onOpenTripInGrid({
+          tripId: active.trip_id,
+          title: String(ch?.title || active.title || "Trip Day"),
+          startDate: dayDate,
+          endDate: dayDate,
+          photoCount: Number(ch?.photo_count || 0),
+          dayNumber: dayNum || null,
+        });
+      });
     });
     this.containerEl.querySelector("#btn-map-trip-export")?.addEventListener("click", async (e) => {
       e.stopPropagation();
@@ -1229,6 +1289,14 @@ export class WorldMapView {
     if (this._dragRafId) {
       window.cancelAnimationFrame(this._dragRafId);
       this._dragRafId = 0;
+    }
+    if (this._resizeRafId) {
+      window.cancelAnimationFrame(this._resizeRafId);
+      this._resizeRafId = 0;
+    }
+    if (this._resizeObserver) {
+      this._resizeObserver.disconnect();
+      this._resizeObserver = null;
     }
     window.removeEventListener("mousemove", this._onWindowMove);
     window.removeEventListener("mouseup", this._onWindowUp);

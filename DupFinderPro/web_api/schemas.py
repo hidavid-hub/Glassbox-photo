@@ -1,6 +1,6 @@
 """Pydantic request schemas and application settings model for DupFinder Pro Web API."""
 
-from typing import Any, Literal, Optional
+from typing import Any, Literal, Optional, Union
 
 from pydantic import BaseModel, Field
 
@@ -830,8 +830,8 @@ class LibraryStacksRequest(BaseModel):
     root_ids: Optional[list[int]] = None
     year: Optional[int] = None
     month: Optional[int] = None
-    date_from: Optional[str] = None
-    date_to: Optional[str] = None
+    date_from: Optional[Union[float, int, str]] = None
+    date_to: Optional[Union[float, int, str]] = None
     camera: Optional[str] = None
     lens: Optional[str] = None
     place: Optional[str] = None

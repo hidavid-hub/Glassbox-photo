@@ -429,6 +429,7 @@
     if (index < 0 || index >= state.items.length) return;
     state.loupeIndex = index;
     resetLoupeZoom();
+    document.documentElement.classList.add("loupe-open");
     document.body.classList.add("loupe-open");
     dom.loupe.classList.remove("hidden");
     renderLoupe();
@@ -438,6 +439,7 @@
     const lastIdx = state.loupeIndex;
     resetLoupeZoom();
     state.loupeIndex = -1;
+    document.documentElement.classList.remove("loupe-open");
     document.body.classList.remove("loupe-open");
     dom.loupe.classList.add("hidden");
     if (lastIdx >= 0 && dom.grid) {

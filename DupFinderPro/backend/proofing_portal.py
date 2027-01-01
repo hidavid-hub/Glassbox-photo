@@ -358,14 +358,22 @@ class ProofingPortalManager:
         apply_ratings: bool = True,
         apply_notes: bool = True,
         dry_run: bool = False,
+        photo_ids: Optional[list[str]] = None,
     ) -> Optional[dict[str, Any]]:
         """Non-destructively sync client proofing favorites, ratings & notes to .xmp sidecars."""
+        allowed_ids: Optional[set[str]] = (
+            {str(pid).strip() for pid in photo_ids if str(pid).strip()}
+            if photo_ids is not None
+            else None
+        )
         with self._lock:
             sess = self.get_session(token)
             if sess is None:
                 return None
             targets: list[tuple[str, str, ProofingVote]] = []
             for pid in sess.photo_ids:
+                if allowed_ids is not None and pid not in allowed_ids:
+                    continue
                 vote = sess.votes.get(pid)
                 if not vote:
                     continue
@@ -380,8 +388,10 @@ class ProofingPortalManager:
         for pid, real_path, vote in targets:
             rating_val: Optional[int] = int(vote.rating) if (apply_ratings and vote.rating > 0) else None
             tags_to_add: list[str] = []
+            label_val: Optional[str] = None
             if apply_favorites_tag and vote.favorite:
                 tags_to_add.append("GlassBox|Proofing|Favorite")
+                label_val = "Green"
             note_text = vote.note.strip() if (apply_notes and vote.note.strip()) else ""
             if note_text and vote.reviewer.strip():
                 desc_val: Optional[str] = f"[{vote.reviewer.strip()}] {note_text}"
@@ -390,7 +400,7 @@ class ProofingPortalManager:
             else:
                 desc_val = None
 
-            if rating_val is None and not tags_to_add and desc_val is None:
+            if rating_val is None and not tags_to_add and label_val is None and desc_val is None:
                 continue
 
             entry = {
@@ -398,6 +408,7 @@ class ProofingPortalManager:
                 "path": real_path,
                 "favorite": bool(vote.favorite),
                 "rating": rating_val,
+                "label": label_val,
                 "tags_added": tags_to_add,
                 "description": desc_val,
             }
@@ -409,13 +420,28 @@ class ProofingPortalManager:
                 kwargs: dict[str, Any] = {"naming": naming}
                 if rating_val is not None:
                     kwargs["rating"] = rating_val
+                if label_val is not None:
+                    kwargs["label"] = label_val
                 if desc_val is not None:
                     kwargs["description"] = desc_val
                 if tags_to_add:
                     kwargs["add_tags"] = tags_to_add
                 xmp_res = write_xmp_metadata(real_path, **kwargs)
-                xmp_path = str(xmp_res.get("xmp_path") or "") if isinstance(xmp_res, dict) else str(xmp_res)
-                synced.append({**entry, "xmp_path": xmp_path})
+                if isinstance(xmp_res, dict):
+                    xmp_path = str(xmp_res.get("sidecar_path") or xmp_res.get("xmp_path") or "")
+                    synced.append(
+                        {
+                            **entry,
+                            "xmp_path": xmp_path,
+                            "final_rating": xmp_res.get("rating"),
+                            "final_label": xmp_res.get("label"),
+                            "final_title": xmp_res.get("title"),
+                            "final_description": xmp_res.get("description"),
+                            "final_tags": xmp_res.get("tags"),
+                        }
+                    )
+                else:
+                    synced.append({**entry, "xmp_path": str(xmp_res)})
             except Exception as exc:
                 skipped.append({"photo_id": pid, "path": real_path, "error": str(exc)})
 
@@ -738,23 +764,81 @@ def render_proofing_client_js() -> str:
     grid.innerHTML = visible.map((it) => {
       const v = it.vote || {};
       const rating = Number(v.rating || 0);
-      const stars = [1, 2, 3, 4, 5].map((n) =>
-        '<button type="button" class="star-btn' + (n <= rating ? " active" : "") + '" data-star="' + n + '" aria-label="Rate ' + n + ' stars">\u2605</button>'
-      ).join("");
+      const hasNote = Boolean(v.note && v.note.trim());
+      const badges =
+        (rating > 0 ? '<span class="tile-pill is-star">\u2605 ' + rating + '</span>' : "") +
+        (hasNote ? '<span class="tile-pill is-note">\uD83D\uDCAC</span>' : "");
       return (
         '<article class="card' + (v.favorite ? " is-fav" : "") + '" data-pid="' + esc(it.photo_id) + '">' +
           '<div class="thumb-wrap" data-open-lb="1">' +
-            '<img src="' + esc(it.thumb_url) + '?size=720" alt="' + esc(it.filename) + '" loading="lazy" />' +
+            '<img src="' + esc(it.thumb_url) + '?size=480" alt="' + esc(it.filename) + '" loading="lazy" />' +
             '<button type="button" class="fav-btn' + (v.favorite ? " active" : "") + '" data-fav="1" aria-label="Toggle Favorite">\u2665</button>' +
-          '</div>' +
-          '<div class="card-body">' +
-            '<div class="fname" title="' + esc(it.filename) + '">' + esc(it.filename) + '</div>' +
-            '<div class="stars-row">' + stars + '</div>' +
-            '<input type="text" class="note-input" data-note="1" maxlength="500" placeholder="Add a note (e.g. Print 20x30)..." value="' + esc(v.note || "") + '" />' +
+            (badges ? '<div class="tile-badges">' + badges + '</div>' : '') +
           '</div>' +
         '</article>'
       );
     }).join("");
+  }
+
+  let visibleList = [];
+  let lbIndex = -1;
+  const lbFavBtn = document.getElementById("proof-lb-fav");
+  const lbStarsEl = document.getElementById("proof-lb-stars");
+  const lbNoteEl = document.getElementById("proof-lb-note");
+  const lbPrevBtn = document.getElementById("proof-lb-prev");
+  const lbNextBtn = document.getElementById("proof-lb-next");
+  const lbStage = document.getElementById("proof-lb-stage");
+
+  function getVisibleItems() {
+    return items.filter((it) => {
+      const v = it.vote || {};
+      if (activeFilter === "favorites") return Boolean(v.favorite);
+      if (activeFilter === "rated") return Number(v.rating || 0) > 0;
+      if (activeFilter === "notes") return Boolean(v.note && v.note.trim());
+      return true;
+    });
+  }
+
+  function renderLightbox() {
+    if (!lightbox || lbIndex < 0 || lbIndex >= visibleList.length) return;
+    const item = visibleList[lbIndex];
+    const v = item.vote || {};
+    const rating = Number(v.rating || 0);
+    if (lbImg) lbImg.src = item.thumb_url + "?size=1600";
+    if (lbTitle) lbTitle.textContent = (lbIndex + 1) + " / " + visibleList.length + " · " + item.filename;
+    if (lbFavBtn) {
+      lbFavBtn.classList.toggle("active", Boolean(v.favorite));
+      lbFavBtn.textContent = v.favorite ? "\u2665 Favorited" : "\u2661 Favorite";
+    }
+    if (lbStarsEl) {
+      lbStarsEl.innerHTML = [1, 2, 3, 4, 5].map((n) =>
+        '<button type="button" class="lb-star' + (n <= rating ? " active" : "") + '" data-lb-star="' + n + '">\u2605</button>'
+      ).join("");
+    }
+    if (lbNoteEl && document.activeElement !== lbNoteEl) {
+      lbNoteEl.value = v.note || "";
+    }
+    if (lbPrevBtn) lbPrevBtn.disabled = lbIndex <= 0;
+    if (lbNextBtn) lbNextBtn.disabled = lbIndex >= visibleList.length - 1;
+  }
+
+  function openLightboxFor(pid) {
+    visibleList = getVisibleItems();
+    lbIndex = visibleList.findIndex((it) => it.photo_id === pid);
+    if (lbIndex < 0) return;
+    document.documentElement.classList.add("lb-open");
+    document.body.classList.add("lb-open");
+    lightbox.classList.remove("hidden");
+    renderLightbox();
+  }
+
+  function closeLightbox() {
+    if (!lightbox) return;
+    lightbox.classList.add("hidden");
+    document.documentElement.classList.remove("lb-open");
+    document.body.classList.remove("lb-open");
+    lbIndex = -1;
+    render();
   }
 
   grid.addEventListener("click", async (e) => {
@@ -773,30 +857,65 @@ def render_proofing_client_js() -> str:
       return;
     }
 
-    const starBtn = e.target.closest("[data-star]");
-    if (starBtn) {
-      e.stopPropagation();
-      const val = Number(starBtn.dataset.star || 0);
+    if (e.target.closest("[data-open-lb]")) {
+      openLightboxFor(pid);
+    }
+  });
+
+  if (lbFavBtn) {
+    lbFavBtn.addEventListener("click", async () => {
+      const item = visibleList[lbIndex];
+      if (!item) return;
+      await saveVote(item.photo_id, { favorite: !(item.vote && item.vote.favorite) });
+      renderLightbox();
+      updateStats();
+    });
+  }
+  if (lbStarsEl) {
+    lbStarsEl.addEventListener("click", async (e) => {
+      const btn = e.target.closest("[data-lb-star]");
+      const item = visibleList[lbIndex];
+      if (!btn || !item) return;
+      const val = Number(btn.dataset.lbStar || 0);
       const cur = Number((item.vote && item.vote.rating) || 0);
-      await saveVote(pid, { rating: cur === val ? 0 : val });
-      render();
-      return;
-    }
-
-    if (e.target.closest("[data-open-lb]") && lightbox && lbImg) {
-      lbImg.src = item.thumb_url + "?size=1600";
-      if (lbTitle) lbTitle.textContent = item.filename;
-      lightbox.classList.remove("hidden");
-    }
-  });
-
-  grid.addEventListener("change", async (e) => {
-    const inp = e.target.closest("[data-note]");
-    if (!inp) return;
-    const card = inp.closest(".card[data-pid]");
-    if (!card) return;
-    await saveVote(card.dataset.pid, { note: inp.value });
-  });
+      await saveVote(item.photo_id, { rating: cur === val ? 0 : val });
+      renderLightbox();
+      updateStats();
+    });
+  }
+  if (lbNoteEl) {
+    lbNoteEl.addEventListener("change", async () => {
+      const item = visibleList[lbIndex];
+      if (!item) return;
+      await saveVote(item.photo_id, { note: lbNoteEl.value });
+      updateStats();
+    });
+  }
+  if (lbPrevBtn) {
+    lbPrevBtn.addEventListener("click", () => {
+      if (lbIndex > 0) { lbIndex -= 1; renderLightbox(); }
+    });
+  }
+  if (lbNextBtn) {
+    lbNextBtn.addEventListener("click", () => {
+      if (lbIndex < visibleList.length - 1) { lbIndex += 1; renderLightbox(); }
+    });
+  }
+  if (lbStage) {
+    let sx = 0, sy = 0;
+    lbStage.addEventListener("touchstart", (e) => {
+      if (e.touches && e.touches.length === 1) { sx = e.touches[0].clientX; sy = e.touches[0].clientY; }
+    }, { passive: true });
+    lbStage.addEventListener("touchend", (e) => {
+      if (!e.changedTouches || !e.changedTouches.length) return;
+      const dx = e.changedTouches[0].clientX - sx;
+      const dy = e.changedTouches[0].clientY - sy;
+      if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+        if (dx < 0 && lbIndex < visibleList.length - 1) { lbIndex += 1; renderLightbox(); }
+        else if (dx > 0 && lbIndex > 0) { lbIndex -= 1; renderLightbox(); }
+      }
+    }, { passive: true });
+  }
 
   if (filterBar) {
     filterBar.addEventListener("click", (e) => {
@@ -809,12 +928,12 @@ def render_proofing_client_js() -> str:
   }
 
   if (lbClose && lightbox) {
-    lbClose.addEventListener("click", () => lightbox.classList.add("hidden"));
-    lightbox.addEventListener("click", (e) => {
-      if (e.target === lightbox) lightbox.classList.add("hidden");
-    });
+    lbClose.addEventListener("click", closeLightbox);
     document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape") lightbox.classList.add("hidden");
+      if (lightbox.classList.contains("hidden")) return;
+      if (e.key === "Escape") closeLightbox();
+      else if (e.key === "ArrowLeft" && lbIndex > 0) { lbIndex -= 1; renderLightbox(); }
+      else if (e.key === "ArrowRight" && lbIndex < visibleList.length - 1) { lbIndex += 1; renderLightbox(); }
     });
   }
 
@@ -831,8 +950,65 @@ def render_proofing_client_js() -> str:
 """
 
 
+def render_proofing_client_css() -> str:
+    """External strict-CSP stylesheet served at `/proofing/<token>/style.css` (zero unsafe-inline)."""
+    return """* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html { margin: 0; padding: 0; overflow-x: clip; background: #0b1120; }
+body { margin: 0; padding: 0; min-height: 100dvh; overflow-x: clip; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif; background: #0b1120; color: #f1f5f9; }
+html.lb-open, body.lb-open { overflow: hidden !important; overscroll-behavior: none; }
+.hidden { display: none !important; }
+.m-shell { min-height: 100dvh; display: flex; flex-direction: column; padding-bottom: env(safe-area-inset-bottom, 12px); }
+.m-header { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: calc(10px + env(safe-area-inset-top, 0px)) 12px 10px; background: rgba(11, 17, 32, 0.92); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom: 1px solid rgba(148, 163, 184, 0.14); }
+.m-brand { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
+.m-brand-title { font-size: 15px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.m-pill { font-size: 11px; font-weight: 600; color: #94a3b8; background: rgba(30, 41, 59, 0.9); border: 1px solid rgba(148, 163, 184, 0.18); padding: 3px 8px; border-radius: 999px; white-space: nowrap; flex-shrink: 0; }
+.m-name-input { width: 120px; padding: 6px 10px; border-radius: 999px; border: 1px solid rgba(148, 163, 184, 0.22); background: rgba(15, 23, 42, 0.9); color: #f8fafc; font-size: 14px; flex-shrink: 0; }
+.m-filters { display: flex; gap: 8px; padding: 10px 12px; overflow-x: auto; scrollbar-width: none; background: #0b1120; }
+.m-filters::-webkit-scrollbar { display: none; }
+.m-chip { border: 1px solid rgba(148, 163, 184, 0.2); background: rgba(30, 41, 59, 0.65); color: #cbd5e1; padding: 7px 14px; border-radius: 999px; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; flex-shrink: 0; }
+.m-chip.active { background: #3b82f6; border-color: #3b82f6; color: #fff; }
+.m-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px; padding: 0 3px 16px; }
+@media (min-width: 640px) { .m-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; padding: 0 12px 20px; } }
+@media (min-width: 1024px) { .m-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; padding: 0 20px 28px; } }
+.empty-msg { grid-column: 1 / -1; text-align: center; padding: 48px 16px; color: #94a3b8; font-size: 14px; }
+.card { position: relative; border-radius: 4px; overflow: hidden; background: #0f172a; }
+@media (min-width: 640px) { .card { border-radius: 10px; } }
+.card.is-fav { box-shadow: inset 0 0 0 2px #ef4444; }
+.thumb-wrap { position: relative; aspect-ratio: 1 / 1; background: #0f172a; cursor: pointer; overflow: hidden; }
+.thumb-wrap img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.fav-btn { position: absolute; top: 6px; right: 6px; width: 30px; height: 30px; border-radius: 50%; border: 1px solid rgba(255,255,255,0.28); background: rgba(11, 17, 32, 0.65); color: #e2e8f0; font-size: 15px; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+.fav-btn.active { background: #ef4444; border-color: #ef4444; color: #fff; }
+.tile-badges { position: absolute; left: 6px; bottom: 6px; display: flex; gap: 4px; pointer-events: none; }
+.tile-pill { padding: 2px 6px; border-radius: 999px; font-size: 11px; font-weight: 700; background: rgba(11, 17, 32, 0.78); color: #f8fafc; }
+.tile-pill.is-star { color: #fbbf24; }
+.m-loupe { position: fixed; inset: 0; z-index: 50; background: #050912; display: flex; flex-direction: column; padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
+.m-loupe-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; border-bottom: 1px solid rgba(148, 163, 184, 0.14); }
+.m-loupe-title { font-size: 13px; font-weight: 600; color: #e2e8f0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.m-btn { border: 1px solid rgba(148, 163, 184, 0.25); background: rgba(30, 41, 59, 0.85); color: #fff; border-radius: 999px; padding: 7px 14px; font-size: 13px; font-weight: 600; cursor: pointer; flex-shrink: 0; }
+.m-loupe-stage { position: relative; flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; padding: 8px; }
+.m-loupe-stage img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 6px; user-select: none; }
+.m-nav-btn { position: absolute; top: 50%; transform: translateY(-50%); width: 40px; height: 40px; border-radius: 50%; border: 1px solid rgba(255,255,255,0.2); background: rgba(11, 17, 32, 0.62); color: #fff; font-size: 24px; line-height: 1; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+.m-nav-btn.is-prev { left: 10px; }
+.m-nav-btn.is-next { right: 10px; }
+.m-nav-btn:disabled { opacity: 0.22; pointer-events: none; }
+.m-loupe-dock { padding: 10px 14px 14px; background: rgba(15, 23, 42, 0.96); border-top: 1px solid rgba(148, 163, 184, 0.16); display: flex; flex-direction: column; gap: 10px; }
+.m-dock-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.m-fav-pill { border: 1px solid rgba(148, 163, 184, 0.25); background: rgba(30, 41, 59, 0.9); color: #f1f5f9; border-radius: 999px; padding: 9px 16px; font-size: 14px; font-weight: 700; cursor: pointer; }
+.m-fav-pill.active { background: #ef4444; border-color: #ef4444; color: #fff; }
+.m-stars { display: flex; gap: 4px; }
+.lb-star { border: none; background: transparent; color: #475569; font-size: 26px; line-height: 1; padding: 4px; cursor: pointer; }
+.lb-star.active { color: #fbbf24; }
+.m-note-input { width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(148, 163, 184, 0.24); background: #0b1120; color: #f8fafc; font-size: 16px; }
+.gate-card { max-width: 380px; margin: 12vh auto; padding: 24px; background: #161f2e; border: 1px solid #263348; border-radius: 16px; }
+.gate-card h1 { margin: 0 0 8px; font-size: 19px; }
+.gate-card .sub { margin: 0 0 16px; color: #94a3b8; font-size: 13.5px; }
+.gate-card input { width: 100%; padding: 12px 14px; border-radius: 10px; border: 1px solid #334155; background: #0b111b; color: #fff; font-size: 16px; margin-bottom: 12px; }
+.gate-card button { width: 100%; padding: 12px; border: none; border-radius: 10px; background: #3b82f6; color: #fff; font-size: 15px; font-weight: 600; cursor: pointer; }
+"""
+
+
 def render_proofing_shell_html(session: ProofingSession, unlocked: bool) -> str:
-    """Zero-cloud, XSS-escaped read-only HTML shell for `/proofing/<token>`."""
+    """Zero-cloud, XSS-escaped read-only HTML shell for `/proofing/<token>` (matches Mobile Companion layout)."""
     safe_title = _html.escape(session.title)
     safe_token = _html.escape(session.token)
     count = len(session.photo_ids)
@@ -850,29 +1026,38 @@ def render_proofing_shell_html(session: ProofingSession, unlocked: bool) -> str:
         """
         if is_locked
         else f"""
-        <header class="hdr">
-          <div class="hdr-left">
-            <h1>{safe_title}</h1>
-            <span class="badge" id="proof-stats">Read-Only Proofing &middot; {count} Photos &middot; Zero-Cloud LAN</span>
-          </div>
-          <div class="hdr-right">
-            <input type="text" id="proof-reviewer-name" class="reviewer-input" maxlength="80" placeholder="Your name (optional)" />
-            <div class="filters" id="proof-filters" role="group" aria-label="Filter Photos">
-              <button type="button" class="filter-btn active" data-filter="all">All</button>
-              <button type="button" class="filter-btn" data-filter="favorites">&#9829; Favorites</button>
-              <button type="button" class="filter-btn" data-filter="rated">&#9733; Rated</button>
-              <button type="button" class="filter-btn" data-filter="notes">Notes</button>
+        <div class="m-shell">
+          <header class="m-header">
+            <div class="m-brand">
+              <span class="m-brand-title">{safe_title}</span>
+              <span class="m-pill" id="proof-stats">{count} photos</span>
             </div>
+            <input type="text" id="proof-reviewer-name" class="m-name-input" maxlength="80" placeholder="Your name" aria-label="Your name" />
+          </header>
+          <div class="m-filters" id="proof-filters" role="group" aria-label="Filter Photos">
+            <button type="button" class="m-chip active" data-filter="all">All</button>
+            <button type="button" class="m-chip" data-filter="favorites">&#9829; Favorites</button>
+            <button type="button" class="m-chip" data-filter="rated">&#9733; Rated</button>
+            <button type="button" class="m-chip" data-filter="notes">&#128172; Notes</button>
           </div>
-        </header>
-        <main class="grid" id="proof-grid" data-token="{safe_token}"></main>
-        <div class="lightbox hidden" id="proof-lightbox" role="dialog" aria-modal="true">
-          <div class="lb-inner">
-            <div class="lb-bar">
-              <span id="proof-lb-title"></span>
-              <button type="button" id="proof-lb-close" class="lb-close">Close (Esc)</button>
-            </div>
+          <main class="m-grid" id="proof-grid" data-token="{safe_token}"></main>
+        </div>
+        <div class="m-loupe hidden" id="proof-lightbox" role="dialog" aria-modal="true">
+          <div class="m-loupe-top">
+            <span class="m-loupe-title" id="proof-lb-title"></span>
+            <button type="button" id="proof-lb-close" class="m-btn">Close</button>
+          </div>
+          <div class="m-loupe-stage" id="proof-lb-stage">
+            <button type="button" class="m-nav-btn is-prev" id="proof-lb-prev" aria-label="Previous">&#8249;</button>
             <img id="proof-lb-img" alt="Preview" />
+            <button type="button" class="m-nav-btn is-next" id="proof-lb-next" aria-label="Next">&#8250;</button>
+          </div>
+          <div class="m-loupe-dock">
+            <div class="m-dock-row">
+              <button type="button" class="m-fav-pill" id="proof-lb-fav">&#9825; Favorite</button>
+              <div class="m-stars" id="proof-lb-stars"></div>
+            </div>
+            <input type="text" class="m-note-input" id="proof-lb-note" maxlength="500" placeholder="Add a note (e.g. Print 20x30)..." />
           </div>
         </div>
         <script src="/proofing/{safe_token}/app.js" defer></script>
@@ -882,45 +1067,11 @@ def render_proofing_shell_html(session: ProofingSession, unlocked: bool) -> str:
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="referrer" content="no-referrer" />
+  <meta name="theme-color" content="#0b1120" />
   <title>{safe_title} — GlassBox Proofing</title>
-  <style>
-    body {{ margin: 0; font-family: system-ui, -apple-system, sans-serif; background: #11161f; color: #edf2f7; }}
-    .hdr {{ padding: 14px 22px; background: #18202c; border-bottom: 1px solid #263143; display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: center; position: sticky; top: 0; z-index: 20; }}
-    .hdr h1 {{ margin: 0; font-size: 18px; }}
-    .badge {{ display: inline-block; margin-top: 3px; font-size: 12px; color: #9aa7bd; }}
-    .hdr-right {{ display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }}
-    .reviewer-input {{ padding: 6px 10px; border-radius: 7px; border: 1px solid #334155; background: #0f141c; color: #edf2f7; font-size: 12.5px; width: 170px; }}
-    .filters {{ display: inline-flex; gap: 4px; background: #0f141c; padding: 3px; border-radius: 8px; border: 1px solid #263143; }}
-    .filter-btn {{ border: none; background: transparent; color: #9aa7bd; padding: 5px 10px; border-radius: 6px; font-size: 12px; font-weight: 600; cursor: pointer; }}
-    .filter-btn.active {{ background: #3b82f6; color: #fff; }}
-    .gate-card {{ max-width: 380px; margin: 14vh auto; padding: 24px; background: #18202c; border: 1px solid #263143; border-radius: 12px; }}
-    .gate-card h1 {{ margin: 0 0 8px; font-size: 18px; }}
-    .gate-card .sub {{ margin: 0 0 16px; color: #9aa7bd; font-size: 13px; }}
-    .gate-card input {{ width: 100%; box-sizing: border-box; padding: 10px 12px; border-radius: 8px; border: 1px solid #334155; background: #0f141c; color: #fff; margin-bottom: 12px; }}
-    .gate-card button {{ width: 100%; padding: 10px; border: none; border-radius: 8px; background: #3b82f6; color: #fff; font-weight: 600; cursor: pointer; }}
-    .grid {{ display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; padding: 20px 22px; }}
-    .empty-msg {{ grid-column: 1 / -1; text-align: center; padding: 48px 16px; color: #9aa7bd; font-size: 14px; }}
-    .card {{ background: #18202c; border: 1px solid #263143; border-radius: 10px; overflow: hidden; display: flex; flex-direction: column; transition: border-color 0.15s; }}
-    .card.is-fav {{ border-color: #ef4444; box-shadow: 0 0 0 1px rgba(239, 68, 68, 0.45); }}
-    .thumb-wrap {{ position: relative; aspect-ratio: 4 / 3; background: #0c1017; cursor: zoom-in; overflow: hidden; }}
-    .thumb-wrap img {{ width: 100%; height: 100%; object-fit: cover; display: block; }}
-    .fav-btn {{ position: absolute; top: 8px; right: 8px; width: 32px; height: 32px; border-radius: 50%; border: 1px solid rgba(255,255,255,0.22); background: rgba(15,23,42,0.72); color: #cbd5e1; font-size: 16px; cursor: pointer; display: flex; align-items: center; justify-content: center; }}
-    .fav-btn.active {{ background: #ef4444; border-color: #ef4444; color: #fff; }}
-    .card-body {{ padding: 10px 12px; display: flex; flex-direction: column; gap: 7px; }}
-    .fname {{ font-size: 12px; font-weight: 600; color: #cbd5e1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
-    .stars-row {{ display: flex; gap: 3px; }}
-    .star-btn {{ border: none; background: transparent; color: #475569; font-size: 16px; cursor: pointer; padding: 0 2px; }}
-    .star-btn.active {{ color: #f59e0b; }}
-    .note-input {{ width: 100%; box-sizing: border-box; padding: 6px 8px; border-radius: 6px; border: 1px solid #2b3648; background: #0f141c; color: #edf2f7; font-size: 12px; }}
-    .lightbox {{ position: fixed; inset: 0; background: rgba(6, 9, 14, 0.92); z-index: 50; display: flex; align-items: center; justify-content: center; padding: 20px; }}
-    .lightbox.hidden {{ display: none; }}
-    .lb-inner {{ max-width: 94vw; max-height: 92vh; display: flex; flex-direction: column; gap: 10px; }}
-    .lb-bar {{ display: flex; justify-content: space-between; align-items: center; color: #e2e8f0; font-size: 13px; font-weight: 600; }}
-    .lb-close {{ border: 1px solid #334155; background: #1e293b; color: #fff; border-radius: 6px; padding: 5px 12px; cursor: pointer; }}
-    .lb-inner img {{ max-width: 92vw; max-height: 84vh; object-fit: contain; border-radius: 8px; }}
-  </style>
+  <link rel="stylesheet" href="/proofing/{safe_token}/style.css" />
 </head>
 <body>
   {body}

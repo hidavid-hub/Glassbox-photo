@@ -4681,3 +4681,214 @@ kbd {
     grid-template-columns: 1fr;
   }
 }
+
+/* Client Proofing Votes Review Panel */
+.proofing-votes-panel {
+  border-top: 1px solid rgba(148, 163, 184, 0.24);
+  padding-top: 10px;
+  font-size: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.proofing-votes-empty {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.proofing-votes-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.proofing-votes-summary {
+  font-weight: 600;
+  color: var(--text-primary);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.proofing-votes-accepted-pill {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(34, 197, 94, 0.16);
+  color: #4ade80;
+  border: 1px solid rgba(34, 197, 94, 0.32);
+}
+
+.proofing-votes-bulk {
+  display: flex;
+  gap: 6px;
+}
+
+.proofing-vote-preview-box {
+  background: rgba(9, 13, 22, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  border-radius: 8px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.proofing-vote-preview-box img {
+  max-width: 100%;
+  max-height: 220px;
+  object-fit: contain;
+  border-radius: 6px;
+}
+
+.proofing-vote-preview-meta {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.proofing-votes-rows {
+  max-height: 240px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-right: 2px;
+}
+
+.proofing-vote-row {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.45);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  transition: opacity 0.15s ease, border-color 0.15s ease;
+}
+
+.proofing-vote-row.is-rejected {
+  opacity: 0.55;
+  border-color: rgba(239, 68, 68, 0.28);
+}
+
+.proofing-vote-row.is-rejected .proofing-vote-name {
+  text-decoration: line-through;
+}
+
+.proofing-vote-thumb-btn {
+  width: 52px;
+  height: 52px;
+  padding: 0;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  border-radius: 6px;
+  background: #0b1120;
+  overflow: hidden;
+  cursor: pointer;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.proofing-vote-thumb-btn:hover {
+  border-color: var(--accent, #3b82f6);
+}
+
+.proofing-vote-thumb-btn img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.proofing-vote-thumb-ph {
+  font-size: 9px;
+  color: var(--text-muted);
+  text-align: center;
+  padding: 2px;
+}
+
+.proofing-vote-info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.proofing-vote-top {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.proofing-vote-name {
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 240px;
+}
+
+.proofing-vote-heart {
+  color: #ef4444;
+  font-weight: 700;
+}
+
+.proofing-vote-stars {
+  color: #f59e0b;
+  letter-spacing: 0.5px;
+}
+
+.proofing-vote-reviewer {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.proofing-vote-note {
+  color: var(--text-secondary);
+  font-style: italic;
+  font-size: 11.5px;
+  word-break: break-word;
+}
+
+.proofing-vote-actions {
+  display: inline-flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.proofing-vote-dec-btn {
+  padding: 4px 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(15, 23, 42, 0.55);
+  color: var(--text-secondary);
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.proofing-vote-dec-btn.accept.active {
+  background: rgba(34, 197, 94, 0.2);
+  border-color: rgba(34, 197, 94, 0.55);
+  color: #4ade80;
+}
+
+.proofing-vote-dec-btn.reject.active {
+  background: rgba(239, 68, 68, 0.2);
+  border-color: rgba(239, 68, 68, 0.55);
+  color: #f87171;
+}

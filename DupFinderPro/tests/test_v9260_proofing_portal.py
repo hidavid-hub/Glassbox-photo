@@ -133,3 +133,42 @@ def test_proofing_pin_gate_and_cookie_security(tmp_path: Path) -> None:
     unlocked_items = client.get(f"/proofing/{token}/api/items")
     assert unlocked_items.status_code == 200
     assert unlocked_items.json()["count"] == 1
+
+
+def test_proofing_selective_photo_ids_xmp_sync(tmp_path: Path) -> None:
+    p1 = _make_sample_jpg(tmp_path / "keep_vote.jpg")
+    p2 = _make_sample_jpg(tmp_path / "reject_vote.jpg")
+    client, _mgr = _make_client(tmp_path)
+
+    res = client.post(
+        "/api/proofing/sessions",
+        json={"title": "Review Filter", "paths": [str(p1), str(p2)]},
+    )
+    assert res.status_code == 200
+    token = res.json()["session"]["token"]
+
+    assert client.post(
+        f"/proofing/{token}/api/vote/p0001",
+        json={"favorite": True, "rating": 4, "note": "Great", "reviewer": "Alex"},
+    ).status_code == 200
+    assert client.post(
+        f"/proofing/{token}/api/vote/p0002",
+        json={"favorite": True, "rating": 5, "note": "Skip me", "reviewer": "Alex"},
+    ).status_code == 200
+
+    # Only sync accepted p0001 (exclude rejected p0002) and verify real .xmp write
+    sync_res = client.post(
+        f"/api/proofing/sessions/{token}/sync-xmp",
+        json={"dry_run": False, "photo_ids": ["p0001"]},
+    )
+    assert sync_res.status_code == 200
+    data = sync_res.json()
+    assert data["synced_count"] == 1
+    assert [row["photo_id"] for row in data["synced"]] == ["p0001"]
+    row = data["synced"][0]
+    assert row["label"] == "Green"
+    assert row["final_label"] == "Green"
+    assert row["final_rating"] == 4
+    assert "GlassBox|Proofing|Favorite" in (row["final_tags"] or [])
+    assert Path(row["xmp_path"]).is_file()
+    assert not (tmp_path / "reject_vote.xmp").exists()

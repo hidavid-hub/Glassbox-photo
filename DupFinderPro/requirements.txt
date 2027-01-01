@@ -1,4 +1,4 @@
-# GlassBox Photo v9.30.13 Runtime Dependencies
+# GlassBox Photo v9.31.3 Runtime Dependencies
 
 # Core Image, Hashing & File Operations
 Pillow>=10.0.0

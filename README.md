@@ -1,10 +1,10 @@
-# GlassBox Photo v9.30.13
+# GlassBox Photo v9.31.3
 
 [![Latest Release](https://img.shields.io/github/v/release/hidavid-hub/Glassbox-photo?style=flat-square)](https://github.com/hidavid-hub/Glassbox-photo/releases/latest)
 [[User Manual]](https://hidavid-hub.github.io/Glassbox-photo/DupFinderPro/USER_MANUAL.html)
 [![Downloads](https://img.shields.io/github/downloads/hidavid-hub/Glassbox-photo/total?style=flat-square&color=brightgreen)](https://github.com/hidavid-hub/Glassbox-photo/releases)
 [![License: MIT](https://img.shields.io/github/license/hidavid-hub/Glassbox-photo?style=flat-square)](LICENSE)
-![Windows](https://img.shields.io/badge/platform-Windows%2010%2F11%20%7C%20Linux%20(Source)-0078D6?style=flat-square)
+![Windows & Linux](https://img.shields.io/badge/platform-Windows%2010%2F11%20%7C%20Linux%20(AppImage%20%26%20Source)-0078D6?style=flat-square)
 
 **100% Local, Privacy-First Photo Archive, Glass-Box AI Culling & Archive Integrity Suite for Windows (Standalone & Source) and Linux (Source & Ubuntu CI).**
 
@@ -52,7 +52,7 @@ python main.py
 
 Or run the standalone Windows build from the [GitHub Releases](../../releases) page (verify with the included `SHA256SUMS.txt`).
 
-> **Linux (Source & Ubuntu CI):** GlassBox Photo also runs directly from Python source on Linux (`python3 -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt && python main.py`), with native `xdg-open` / `nautilus` / `dolphin` / `thunar` file-manager helpers, automatic Linux darktable discovery (`~/.config/darktable`, `$XDG_CONFIG_HOME`, Flatpak & Snap), automatic browser fallback if PyWebView GTK/Qt is unavailable, and continuous `ubuntu-latest` CI verification. *(Note: No prebuilt AppImage/Flatpak binary yet; Windows-only extras are the Explorer registry menu, DirectML GPU acceleration [use CPU or `onnxruntime-gpu` on Linux], and Windows WinRT OCR [use optional `rapidocr-onnxruntime` on Linux].)*
+> **Linux (AppImage, Source & Ubuntu CI):** GlassBox Photo ships with a full Linux AppImage pipeline (`build_appimage.py` + `release.yml`), native Wayland/X11 `kdialog`/`zenity` folder & file pickers, 2-level `/run/media/<user>` & `/media/<user>` SD-card/USB detection, persistent `/dev/disk/by-uuid` volume tracking for 3-2-1 Backup Audits, 1-click `.desktop` + Dolphin ServiceMenu + Nautilus script integration, automatic darktable/digiKam/RawTherapee/ART discovery (including Flatpak & Snap), and headless `glassbox_cli.py` for NAS/cron/systemd. *(Windows-only extras: WinRT OCR [use `rapidocr-onnxruntime` on Linux] and DirectML [use CPU or `onnxruntime-gpu` on Linux].)*
 
 ### Building Standalone Full & Lite Releases
 

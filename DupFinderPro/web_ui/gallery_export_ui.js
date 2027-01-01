@@ -10,6 +10,7 @@ const DEFAULT_QUALITY = 82;
 export function createGalleryExportController(options = {}) {
   const apiFetch = options.apiFetch || defaultApiFetch;
   const showToast = options.showToast || (() => {});
+  const onXmpSynced = typeof options.onXmpSynced === "function" ? options.onXmpSynced : null;
 
   const modal = document.getElementById("gallery-export-modal");
   const btnClose = document.getElementById("btn-gallery-export-close");
@@ -23,6 +24,10 @@ export function createGalleryExportController(options = {}) {
   const chkExif = document.getElementById("chk-gallery-exif");
   const htmlOptionsBox = document.getElementById("gallery-html-options");
   const privacyOptionsBox = document.getElementById("gallery-privacy-options");
+  const proofingOptionsBox = document.getElementById("gallery-proofing-options");
+  const inputProofingTitle = document.getElementById("input-proofing-title");
+  const inputProofingPin = document.getElementById("input-proofing-pin");
+  const proofingLanResult = document.getElementById("proofing-lan-result");
   const selectPrivacyPreset = document.getElementById("select-privacy-preset");
   const selectPrintDpiPreset = document.getElementById("select-print-dpi-preset");
   const btnPrintDpiCheck = document.getElementById("btn-run-print-dpi-check");
@@ -51,6 +56,7 @@ export function createGalleryExportController(options = {}) {
   function getRunButtonLabel(layout) {
     if (layout === "contact_sheet") return t("export.btn.sheet", "Create Contact Sheet");
     if (layout === "privacy_web") return t("export.btn.files", "Export Photo Files");
+    if (layout === "client_proofing") return "Start LAN Proofing Session";
     return t("export.btn.gallery", "Create Offline Gallery");
   }
 
@@ -60,7 +66,9 @@ export function createGalleryExportController(options = {}) {
         ? "contact_sheet"
         : layout === "gallery"
           ? "gallery"
-          : "privacy_web";
+          : layout === "client_proofing"
+            ? "client_proofing"
+            : "privacy_web";
     if (layoutSelect) {
       layoutSelect.querySelectorAll("[data-layout]").forEach((btn) => {
         const active = btn.dataset.layout === selectedLayout;
@@ -68,8 +76,9 @@ export function createGalleryExportController(options = {}) {
         btn.setAttribute("aria-pressed", active ? "true" : "false");
       });
     }
-    htmlOptionsBox?.classList.toggle("hidden", selectedLayout === "privacy_web");
+    htmlOptionsBox?.classList.toggle("hidden", selectedLayout === "privacy_web" || selectedLayout === "client_proofing");
     privacyOptionsBox?.classList.toggle("hidden", selectedLayout !== "privacy_web");
+    proofingOptionsBox?.classList.toggle("hidden", selectedLayout !== "client_proofing");
     if (layoutHint) {
       layoutHint.textContent =
         selectedLayout === "contact_sheet"
@@ -82,10 +91,12 @@ export function createGalleryExportController(options = {}) {
                 "export.hint.files",
                 "Export sRGB JPEG/WebP copies to a folder with GPS & serial numbers stripped, optional watermark, and Print DPI check."
               )
-            : t(
-                "export.hint.gallery",
-                "Single self-contained offline .html gallery with lightbox, keyboard navigation, and favorites export — no server needed."
-              );
+            : selectedLayout === "client_proofing"
+              ? "Start a read-only local Wi-Fi proofing gallery with scannable QR code & optional PIN (zero cloud, zero delete access)."
+              : t(
+                  "export.hint.gallery",
+                  "Single self-contained offline .html gallery with lightbox, keyboard navigation, and favorites export — no server needed."
+                );
     }
     if (btnRun && !exporting) {
       btnRun.textContent = getRunButtonLabel(selectedLayout);
@@ -400,6 +411,238 @@ export function createGalleryExportController(options = {}) {
     }
 
     try {
+      if (selectedLayout === "client_proofing") {
+        if (!targetPaths.length) {
+          showToast("Select photos first to start a Client Proofing session.", "warning");
+          return;
+        }
+        const pTitle = String(inputProofingTitle?.value || title || "Client Proofing").trim();
+        const pPin = String(inputProofingPin?.value || "").trim();
+        const res = await apiFetch("/api/proofing/sessions", {
+          method: "POST",
+          body: { title: pTitle, paths: targetPaths, pin: pPin || null },
+        });
+        const sess = res?.session || {};
+        const token = String(sess.token || "").trim();
+        const lanUrl = String(res?.lan_url || `${window.location.origin}/proofing/${encodeURIComponent(token)}`);
+        if (proofingLanResult && token) {
+          proofingLanResult.innerHTML = `
+            <div style="display:flex;flex-direction:column;gap:10px;width:100%;">
+              <div style="display:flex;gap:14px;align-items:center;width:100%;flex-wrap:wrap;">
+                <img src="/api/proofing/sessions/${encodeURIComponent(token)}/qr.svg" alt="LAN Proofing QR Code" style="width:136px;height:136px;background:#fff;padding:6px;border-radius:8px;flex-shrink:0;" />
+                <div style="flex:1;min-width:200px;display:flex;flex-direction:column;gap:6px;">
+                  <div class="gallery-export-result-title">${escapeHtml(pTitle)} (${targetPaths.length} photos)</div>
+                  <div style="font-size:11.5px;color:var(--text-secondary);word-break:break-all;">${escapeHtml(lanUrl)}</div>
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;">
+                    <button type="button" class="btn btn-primary btn-xs" id="btn-proofing-modal-open">Open</button>
+                    <button type="button" class="btn btn-secondary btn-xs" id="btn-proofing-modal-copy">Copy LAN URL</button>
+                    <button type="button" class="btn btn-secondary btn-xs" id="btn-proofing-modal-votes">Refresh Votes</button>
+                    <button type="button" class="btn btn-secondary btn-xs" id="btn-proofing-modal-sync">Sync Votes &rarr; .xmp</button>
+                  </div>
+                </div>
+              </div>
+              <div id="proofing-votes-list" class="proofing-votes-panel" style="display:none;"></div>
+            </div>
+          `;
+          proofingLanResult.classList.remove("hidden");
+          const votesBox = proofingLanResult.querySelector("#proofing-votes-list");
+          const btnSyncXmp = proofingLanResult.querySelector("#btn-proofing-modal-sync");
+          /** @type {Map<string, "accept" | "reject">} */
+          const voteDecisions = new Map();
+          let lastVotedItems = [];
+          let previewItem = null;
+
+          const updateSyncButtonLabel = () => {
+            if (!btnSyncXmp) return;
+            if (!lastVotedItems.length) {
+              btnSyncXmp.textContent = "Sync Votes → .xmp";
+              btnSyncXmp.disabled = false;
+              return;
+            }
+            const acceptedCount = lastVotedItems.filter(
+              (it) => voteDecisions.get(String(it.photo_id || "")) !== "reject"
+            ).length;
+            btnSyncXmp.textContent = `Sync Accepted → .xmp (${acceptedCount})`;
+            btnSyncXmp.disabled = acceptedCount === 0;
+          };
+
+          const renderVotesPanel = () => {
+            if (!votesBox) return;
+            const voted = lastVotedItems;
+            if (!voted.length) {
+              votesBox.innerHTML = `<div class="proofing-votes-empty">No votes received yet — once someone taps ♥, ★, or adds a note on their phone, click <strong>Refresh Votes</strong>.</div>`;
+              votesBox.style.display = "block";
+              updateSyncButtonLabel();
+              return;
+            }
+
+            const favCnt = voted.filter((it) => it.vote?.favorite).length;
+            const ratedCnt = voted.filter((it) => Number(it.vote?.rating || 0) > 0).length;
+            const noteCnt = voted.filter((it) => String(it.vote?.note || "").trim()).length;
+            const acceptedCnt = voted.filter(
+              (it) => voteDecisions.get(String(it.photo_id || "")) !== "reject"
+            ).length;
+
+            const previewHtml = previewItem
+              ? `<div class="proofing-vote-preview-box">
+                  <img src="/api/thumbnail?path=${encodeURIComponent(previewItem.path || "")}&size=512" alt="${escapeHtml(previewItem.filename || "")}" />
+                  <div class="proofing-vote-preview-meta">
+                    <strong>${escapeHtml(previewItem.filename || previewItem.photo_id)}</strong>
+                    <button type="button" class="btn btn-secondary btn-xs" data-vote-action="close-preview">Close Preview</button>
+                  </div>
+                </div>`
+              : "";
+
+            const rows = voted
+              .map((it) => {
+                const pid = String(it.photo_id || "");
+                const v = it.vote || {};
+                const decision = voteDecisions.get(pid) === "reject" ? "reject" : "accept";
+                const isRejected = decision === "reject";
+                const thumbUrl = it.path
+                  ? `/api/thumbnail?path=${encodeURIComponent(it.path)}&size=128`
+                  : "";
+                const fav = v.favorite
+                  ? `<span class="proofing-vote-heart" title="Favorite">&#9829;</span>`
+                  : "";
+                const stars =
+                  Number(v.rating || 0) > 0
+                    ? `<span class="proofing-vote-stars" title="${Number(v.rating)} stars">${"★".repeat(Number(v.rating))}</span>`
+                    : "";
+                const who = v.reviewer
+                  ? `<span class="proofing-vote-reviewer">by ${escapeHtml(v.reviewer)}</span>`
+                  : "";
+                const note = String(v.note || "").trim()
+                  ? `<div class="proofing-vote-note">"${escapeHtml(v.note)}"</div>`
+                  : "";
+                return `<div class="proofing-vote-row${isRejected ? " is-rejected" : ""}" data-photo-id="${escapeHtml(pid)}">
+                  <button type="button" class="proofing-vote-thumb-btn" data-vote-action="preview" data-photo-id="${escapeHtml(pid)}" title="Click to enlarge preview">
+                    ${thumbUrl ? `<img src="${thumbUrl}" alt="${escapeHtml(it.filename || pid)}" loading="lazy" />` : `<span class="proofing-vote-thumb-ph">No preview</span>`}
+                  </button>
+                  <div class="proofing-vote-info">
+                    <div class="proofing-vote-top">
+                      ${fav}${stars}<strong class="proofing-vote-name">${escapeHtml(it.filename || pid)}</strong> ${who}
+                    </div>
+                    ${note}
+                  </div>
+                  <div class="proofing-vote-actions" role="group" aria-label="Accept or reject vote">
+                    <button type="button" class="proofing-vote-dec-btn accept${!isRejected ? " active" : ""}" data-vote-action="accept" data-photo-id="${escapeHtml(pid)}" title="Include this vote in .xmp sync">&#10003; Accept</button>
+                    <button type="button" class="proofing-vote-dec-btn reject${isRejected ? " active" : ""}" data-vote-action="reject" data-photo-id="${escapeHtml(pid)}" title="Exclude this vote from .xmp sync">&#10005; Reject</button>
+                  </div>
+                </div>`;
+              })
+              .join("");
+
+            votesBox.innerHTML = `
+              <div class="proofing-votes-header">
+                <div class="proofing-votes-summary">${favCnt} &hearts; Favorites &middot; ${ratedCnt} &#9733; Rated &middot; ${noteCnt} Notes &middot; <span class="proofing-votes-accepted-pill">${acceptedCnt}/${voted.length} accepted</span></div>
+                <div class="proofing-votes-bulk">
+                  <button type="button" class="btn btn-secondary btn-xs" data-vote-action="accept-all">Accept All</button>
+                  <button type="button" class="btn btn-secondary btn-xs" data-vote-action="reject-all">Reject All</button>
+                </div>
+              </div>
+              ${previewHtml}
+              <div class="proofing-votes-rows">${rows}</div>
+            `;
+            votesBox.style.display = "block";
+            updateSyncButtonLabel();
+          };
+
+          if (votesBox) {
+            votesBox.addEventListener("click", (ev) => {
+              const btn = ev.target?.closest?.("[data-vote-action]");
+              if (!btn) return;
+              const action = String(btn.getAttribute("data-vote-action") || "");
+              const pid = String(btn.getAttribute("data-photo-id") || "");
+              if (action === "accept" && pid) {
+                voteDecisions.set(pid, "accept");
+                renderVotesPanel();
+              } else if (action === "reject" && pid) {
+                voteDecisions.set(pid, "reject");
+                renderVotesPanel();
+              } else if (action === "accept-all") {
+                for (const it of lastVotedItems) {
+                  voteDecisions.set(String(it.photo_id || ""), "accept");
+                }
+                renderVotesPanel();
+              } else if (action === "reject-all") {
+                for (const it of lastVotedItems) {
+                  voteDecisions.set(String(it.photo_id || ""), "reject");
+                }
+                renderVotesPanel();
+              } else if (action === "preview" && pid) {
+                const found = lastVotedItems.find((it) => String(it.photo_id || "") === pid) || null;
+                previewItem = previewItem && String(previewItem.photo_id || "") === pid ? null : found;
+                renderVotesPanel();
+              } else if (action === "close-preview") {
+                previewItem = null;
+                renderVotesPanel();
+              }
+            });
+          }
+
+          const loadVotes = async () => {
+            if (!votesBox) return;
+            try {
+              const fb = await apiFetch(`/api/proofing/sessions/${encodeURIComponent(token)}/feedback`);
+              const items = Array.isArray(fb?.items) ? fb.items : [];
+              lastVotedItems = items.filter((it) => {
+                const v = it?.vote || {};
+                return Boolean(v.favorite || Number(v.rating || 0) > 0 || String(v.note || "").trim());
+              });
+              for (const it of lastVotedItems) {
+                const pid = String(it.photo_id || "");
+                if (pid && !voteDecisions.has(pid)) {
+                  voteDecisions.set(pid, "accept");
+                }
+              }
+              renderVotesPanel();
+            } catch (err) {
+              showToast(`Could not load votes: ${err.message}`, "error");
+            }
+          };
+          proofingLanResult.querySelector("#btn-proofing-modal-open")?.addEventListener("click", () => {
+            window.open(lanUrl, "_blank", "noopener,noreferrer");
+          });
+          proofingLanResult.querySelector("#btn-proofing-modal-copy")?.addEventListener("click", async () => {
+            try {
+              await navigator.clipboard.writeText(lanUrl);
+              showToast("LAN Proofing URL copied.", "success");
+            } catch {
+              showToast(lanUrl, "info");
+            }
+          });
+          proofingLanResult.querySelector("#btn-proofing-modal-votes")?.addEventListener("click", loadVotes);
+          btnSyncXmp?.addEventListener("click", async () => {
+            try {
+              const reqBody = { dry_run: false };
+              if (lastVotedItems.length > 0) {
+                const acceptedIds = lastVotedItems
+                  .map((it) => String(it.photo_id || ""))
+                  .filter((pid) => pid && voteDecisions.get(pid) !== "reject");
+                if (!acceptedIds.length) {
+                  showToast("No accepted votes selected — accept at least one vote before syncing.", "warning");
+                  return;
+                }
+                reqBody.photo_ids = acceptedIds;
+              }
+              const sRes = await apiFetch(`/api/proofing/sessions/${encodeURIComponent(token)}/sync-xmp`, {
+                method: "POST",
+                body: reqBody,
+              });
+              const syncedN = Number(sRes?.synced_count ?? sRes?.updated_count ?? 0);
+              if (syncedN > 0) {
+                onXmpSynced?.();
+              }
+              showToast(`Synced ${syncedN} accepted proofing vote(s) to .xmp.`, "success");
+            } catch (err) {
+              showToast(`Sync failed: ${err.message}`, "error");
+            }
+          });
+        }
+        showToast("LAN Client Proofing session is live — scan the QR code on Wi-Fi!", "success");
+        return;
+      }
       if (selectedLayout === "privacy_web") {
         if (!targetPaths.length) {
           showToast("Select specific photos for Privacy-Safe Web Export.", "warning");
@@ -522,7 +765,9 @@ export function createGalleryExportController(options = {}) {
         ? "contact_sheet"
         : opts?.layout === "gallery"
           ? "gallery"
-          : "privacy_web";
+          : opts?.layout === "client_proofing"
+            ? "client_proofing"
+            : "privacy_web";
     updateLayoutUI(initialLayout);
     hideResultBanner();
 

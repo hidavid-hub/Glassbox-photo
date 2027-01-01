@@ -180,6 +180,11 @@ export function applyLibraryInspectorMethods(
     } else {
       this._disconnectInspectorAfObserver();
     }
+    if (this.viewMode === "map" && this.mapView) {
+      requestAnimationFrame(() => {
+        this.mapView?.render?.();
+      });
+    }
   }
 
   _serializeInspectorItem(item) {
@@ -254,11 +259,11 @@ export function applyLibraryInspectorMethods(
     }
   }
 
-  setFocusedPath(path) {
+  setFocusedPath(path, { broadcast = true, scrollIntoView = false } = {}) {
     if (!path) return;
     this.focusedPath = path;
     const focusedItem = this.items.find((it) => it.path === path) || null;
-    if (focusedItem) this._broadcastInspectorFocus(focusedItem);
+    if (broadcast && focusedItem) this._broadcastInspectorFocus(focusedItem);
     if (this._virtualGrid?.active && this.el.grid) {
       const idx = this.items.findIndex((it) => it?.path === path);
       if (idx >= 0 && (idx < this._virtualGrid.startIdx || idx >= this._virtualGrid.endIdx)) {
@@ -284,11 +289,31 @@ export function applyLibraryInspectorMethods(
           card.classList.remove("is-focused");
         }
       });
+      let matchedCard = null;
       this.el.grid.querySelectorAll(".lib-card").forEach((card) => {
         if ((card.getAttribute("data-lib-path") ?? card.dataset?.libPath) === path) {
           card.classList.add("is-focused");
+          matchedCard = card;
         }
       });
+      // In Stack Mode, if the photo belongs to a collapsed stack, highlight its stack cover card too
+      if (!matchedCard && this.stackMode && Array.isArray(this.stackData?.entries)) {
+        const ownerEntry = this.stackData.entries.find(
+          (e) => e.kind === "stack" && Array.isArray(e.items) && e.items.some((it) => it.path === path)
+        );
+        const coverPath = ownerEntry?.cover_path || ownerEntry?.items?.[0]?.path || null;
+        if (coverPath) {
+          this.el.grid.querySelectorAll(".lib-card").forEach((card) => {
+            if ((card.getAttribute("data-lib-path") ?? card.dataset?.libPath) === coverPath) {
+              card.classList.add("is-focused");
+              matchedCard = card;
+            }
+          });
+        }
+      }
+      if (scrollIntoView && matchedCard && typeof matchedCard.scrollIntoView === "function") {
+        matchedCard.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
+      }
     }
     if (this.inspectorOpen) {
       this.renderInspector();

@@ -1,9 +1,87 @@
 ================================================================================
 GLASSBOX PHOTO — RELEASE NOTES
-Version: 9.30.13
+Version: 9.31.3
 Date:    2027-01-01
 ================================================================================
 
+v9.31.3 — CLIENT PROOFING 2.0, TRIP <-> GRID SYNC, POP-OUT PRO & STARTUP HARDENING
+--------------------------------------------------------------------------------
+1. Client Proofing (LAN) 2.0 & Selective Vote Review (`backend/proofing_portal.py`,
+   `web_api/routers/proofing.py`, `web_ui/gallery_export_ui.js`,
+   `backend/mobile_companion.py`):
+   - Mounted `/proofing/*` on the LAN Mobile Companion server and auto-started
+     the LAN server when generating QR codes so phones always receive a
+     scannable `http://<LAN-IP>:<port>/proofing/<token>` URL.
+   - Redesigned the mobile Client Proofing page in the Mobile Companion
+     3-column square grid + full-screen Touch Loupe layout using a strict-CSP
+     external stylesheet (`/proofing/{token}/style.css`).
+   - Added a 3-column desktop **Refresh Votes** review panel with clickable
+     `52x52` thumbnails (`512px` inline zoom), per-photo **`Accept` / `Reject`**
+     + **`Accept All` / `Reject All`**, and selective **`Sync Accepted -> .xmp`**
+     (`photo_ids` filter).
+   - Synced `♥` Favorites now write both `xmp:Label="Green"` and the
+     `GlassBox|Proofing|Favorite` tag (honoring user `xmp_naming`), mirror
+     directly into `library.db`, and trigger an immediate live Library Grid
+     refresh.
+   - Unified World Map **Trip Chapters -> Proofing** to open the same modal
+     with all trip photos (up to 1,000) instead of only daily highlights.
+
+2. Seamless Trip <-> Grid Navigation & Stack Mode Fix (`web_ui/map.js`,
+   `web_ui/library.js`, `web_api/schemas.py`, `backend/trip_chapters.py`):
+   - Added 1-click **`Show in Grid`** (full trip) and **`Grid ↗`** (per day)
+     in Trip Chapters, automatic Trip scoping when switching Map -> Grid,
+     a **`Show Trip Only <-> Show All`** toggle, and **`<- Back to Map`**
+     returning directly to the active Trip on the map.
+   - Fixed single-day trip detection index alignment in `trip_chapters.py` and
+     updated `LibraryStacksRequest.date_from/date_to` to accept numeric Unix
+     timestamps (eliminating HTTP 422 in Stack Mode).
+
+3. Dual-Monitor Pop-Out Inspector Pro & Map Auto-Resize (`web_api/routers/survey.py`,
+   `web_ui/inspector_page.js`, `web_ui/app.js`, `web_ui/library_inspector.js`,
+   `web_ui/map.js`, `web_ui/styles_library.css`):
+   - Stepping `Next` / `Prev` / Auto-Advance in the Pop-Out Inspector now
+     broadcasts focus back over SSE + `BroadcastChannel`, moving the orange
+     focus ring and smoothly scrolling the main Library Grid (including
+     collapsed stacks).
+   - Mirrored Pop-Out XMP ratings/labels across browser profiles via SSE,
+     synced Pop-Out theme (`dark`/`gray`/`light`), fixed `.insp-popout-header`
+     title/button overlap, and added a `ResizeObserver` to `WorldMapView` so
+     collapsing or popping out the Inspector expands the map to 100% width.
+
+4. Windows Startup/Shutdown Hardening & Mobile Scroll (`main.py`, `server.py`,
+   `web_ui/mobile.css`):
+   - Switched Windows PyWebView to a persistent `~/.GlassBoxPhoto/webview_profile`
+     (`private_mode=False`), removing the temp-dir race & 3s `clear_user_data`
+     shutdown stall; moved `library_auto_watch` startup to a background thread;
+     added full startup/shutdown lifecycle logging; and fixed nested touch
+     scrolling on `/mobile`.
+
+================================================================================
+v9.31.0 – v9.31.2 — 100% FULL LINUX COMPATIBILITY SUITE
+--------------------------------------------------------------------------------
+1. Native Linux Wayland/X11 File Dialogs (`utils/linux_platform.py`,
+   `web_api/server.py`):
+   - Added `pick_linux_directory()` and `pick_linux_file()` with automatic KDE
+     (`kdialog`) vs. GNOME/Wayland (`zenity`) detection (`shell=False`) ahead of
+     the `tkinter` fallback for folder, reference-image, and `.lrcat` dialogs.
+
+2. Linux 2-Level USB / SD-Card Detection & Persistent Volume UUIDs
+   (`utils/linux_platform.py`, `backend/card_ingest.py`,
+   `backend/backup_auditor.py`):
+   - `detect_linux_removable_drives()` detects `/run/media/<user>/<CARD>/DCIM`,
+     `/media/<user>/<CARD>/DCIM`, and `/mnt/` removable volumes cleanly across
+     Ubuntu, Fedora, Arch, and openSUSE.
+   - `get_linux_volume_id()` resolves persistent `/dev/disk/by-uuid` IDs via
+     `/proc/mounts` (with `st_dev` fallback) so 3-2-1 Backup Audits track
+     external Linux USB drives reliably across remounts.
+
+3. Linux Desktop Integration & Automated AppImage CI (`utils/linux_platform.py`,
+   `.github/workflows/release.yml`, `build_exe.py`):
+   - Added user-level `.desktop` launcher + KDE Dolphin ServiceMenu + GNOME
+     Nautilus context script helpers and wired `test_v9310_full_linux_compatibility.py`
+     directly into the `ubuntu-latest` `build-linux-appimage` release pipeline.
+
+================================================================================
 v9.30.13 — MULTI-SCENE VIDEO CLIPS IN TRIP CHAPTERS
 --------------------------------------------------------------------------------
 - Extended `backend/trip_chapters.py` to include timestamped video clips
