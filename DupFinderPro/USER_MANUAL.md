@@ -1,6 +1,6 @@
-# GlassBox Photo v9.20.2 — Complete Illustrated User Manual
+# GlassBox Photo v9.23.2 — Complete Illustrated User Manual
 
-Welcome to **GlassBox Photo v9.20.2** — your **100% Local, Privacy-First Photo Archive, Glass-Box AI Culling & Integrity Suite** for Windows 10/11 (Standalone & Source) and Linux (Source & Ubuntu CI).
+Welcome to **GlassBox Photo v9.23.2** — your **100% Local, Privacy-First Photo Archive, Glass-Box AI Culling & Integrity Suite** for Windows 10/11 (Standalone & Source) and Linux (AppImage, Source & Ubuntu CI).
 
 Whether you just returned from vacation with 2,000 burst shots on an SD card or you manage a 250,000-photo multi-drive family and client archive alongside **darktable** or **Adobe Lightroom Classic**, this guide walks you through every button, badge, and workflow step by step — in plain English, with zero intimidating jargon.
 
@@ -802,6 +802,8 @@ You can connect GlassBox Photo and darktable in under 60 seconds using the built
 
 ### Read-Only FOSS Ecosystem: **digiKam (`digikam4.db`)**, **RawTherapee (`.pp3`)** & **ART (`.arp`)** *(New in v9.20.x)*
 
+![Settings Catalog Bridge with digiKam, RawTherapee & ART Badges](manual_images/40_foss_ecosystem_digikam_rt_art.png)
+
 GlassBox Photo natively extends its read-only philosophy across the wider FOSS photography ecosystem:
 
 - **digiKam (`digikam4.db`) Read-Only Catalog Bridge:**
@@ -812,6 +814,15 @@ GlassBox Photo natively extends its read-only philosophy across the wider FOSS p
   - No setup required — whenever a photo has a matching `.pp3` (RawTherapee) or `.arp` (ART) sidecar (`IMG_1234.ARW.pp3` or `IMG_1234.pp3`), GlassBox Photo automatically reads `Rank`, `ColorLabel`, `InTrash`, `Notes`, and real develop edits (ignoring untouched default profiles) strictly read-only.
   - Developed RawTherapee/ART masters are protected against accidental cleanup in Smart Select & Auto-Cull and reported under `sidecar_editors` in **Catalog vs. Disk Audit**.
 - **XMP Sidecar Naming Tip:** Keep **`IMG_1234.JPG.xmp (darktable / digiKam / RT / ART)`** selected for FOSS editors so RAW+JPEG pairs never collide; digiKam also reads **`IMG_1234.xmp (Lightroom / Adobe / digiKam compat)`** if you share folders with Adobe tools.
+
+#### Visual Culling Rule Engine (`Rules…` — Mandatory Dry-Run & 1-Click `Ctrl+Z` Undo) *(New in v9.23.x)*
+
+![Visual Culling Rule Engine Modal with Dry-Run Preview & Undoable Apply](manual_images/41_visual_culling_rule_engine.png)
+
+- Click **`Rules…`** in the Library toolbar to open the declarative **Visual Culling Rule Engine** (100 % safe JSON rules, zero `eval()`).
+- Choose one of the **5 built-in starter presets** (*Reject Closed Eyes or Very Blurry*, *Queue 5★ Green Keepers to darktable*, *Mark Smiling Eye-Contact Portraits as Winners*, *Flag Overexposed Unrated Shots*, *Tag Photos Missing GPS Coordinates*) or your own saved rules, configure **`Match ALL / ANY`**, and keep **`Protect Developed Edits`** and **`Protect ★ Winners`** enabled.
+- Click **`Dry-Run Preview`** first to inspect the exact matched count, protected skip count, and sample filenames before **`Apply Rule (Undoable)`** unlocks. Every applied rule is 100 % undoable via **`Ctrl+Z` / `Ctrl+Y`**.
+- **500k+ Archive Performance & Official Linux AppImage (`v9.21.x – v9.22.x`):** Composite SQLite covering indexes + zero-count keyset pagination keep page turns under `~4 ms` even on 500,000-photo libraries, paired with a low-priority post-ingest WebP thumbnail prewarmer, official Linux x86_64 AppImage builds (`build_appimage.py`), rootless `.desktop`/Dolphin/Nautilus/Thunar integration, and Wayland/X11 WebKitGTK hardening.
 
 ---
 

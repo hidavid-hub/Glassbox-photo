@@ -22,7 +22,7 @@ import re
 import sqlite3
 import threading
 import time
-from typing import Any, Optional
+from typing import Any, Optional, Sequence
 import uuid
 
 import numpy as np
@@ -567,6 +567,32 @@ class LibraryStore:
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_media_edited ON media_items(is_offline, has_develop_edits) WHERE has_develop_edits = 1"
         )
+        # v9.21.0: Composite covering indexes for 500k+ archives & zero-temp-sort keyset pagination
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_media_root_sort_ts ON media_items(root_id, is_offline, COALESCE(exif_ts, mtime) DESC, id DESC)"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_media_rating_sort_ts ON media_items(is_offline, xmp_rating, COALESCE(exif_ts, mtime) DESC, id DESC)"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_media_type_sort_ts ON media_items(is_offline, media_type, COALESCE(exif_ts, mtime) DESC, id DESC)"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_media_sharpness_sort ON media_items(is_offline, COALESCE(sharpness, -1.0) DESC, id DESC)"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_media_quality_sort ON media_items(is_offline, COALESCE(quality_score, -1.0) DESC, id DESC)"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_media_name_sort ON media_items(is_offline, LOWER(filename) ASC, id ASC)"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_media_size_sort ON media_items(is_offline, size DESC, id DESC)"
+        )
+        try:
+            conn.execute("PRAGMA optimize")
+        except sqlite3.Error:
+            pass
         root_cols = {str(r["name"]) for r in conn.execute("PRAGMA table_info(library_roots)").fetchall()}
         if "volume_serial" not in root_cols:
             conn.execute("ALTER TABLE library_roots ADD COLUMN volume_serial TEXT NOT NULL DEFAULT ''")
@@ -2057,6 +2083,7 @@ class LibraryStore:
         limit: int = 100,
         offset: int = 0,
         cursor: Optional[str] = None,
+        skip_count: bool = False,
         vector_scores: Optional[dict[int, float]] = None,
         video_timestamps: Optional[dict[int, float]] = None,
         allowed_media_ids: Optional[set[int]] = None,
@@ -2375,13 +2402,29 @@ class LibraryStore:
                         [(int(mid),) for mid in allowed_media_ids],
                     )
 
-                total_row = conn.execute(
-                    f"SELECT COUNT(*) AS cnt FROM media_items{where_sql}",  # nosec B608 - parameterized WHERE
-                    params,
-                ).fetchone()
-                total = int(total_row["cnt"]) if total_row else 0
-                if total == 0:
-                    return {"total": 0, "items": [], "next_cursor": None}
+                decoded_cursor = self._decode_cursor(cursor, sort_key)
+                cursor_pred = (
+                    self._build_cursor_predicate(sort_key, decoded_cursor[0], decoded_cursor[1])
+                    if decoded_cursor is not None
+                    else None
+                )
+
+                # v9.21.0: Keyset fast-path can skip redundant COUNT(*) on subsequent pages
+                can_skip_count = (
+                    bool(skip_count)
+                    and cursor_pred is not None
+                    and not (vector_scores is not None and str(sort or "").lower() in ("relevance", "semantic"))
+                )
+                if can_skip_count:
+                    total = -1
+                else:
+                    total_row = conn.execute(
+                        f"SELECT COUNT(*) AS cnt FROM media_items{where_sql}",  # nosec B608 - parameterized WHERE
+                        params,
+                    ).fetchone()
+                    total = int(total_row["cnt"]) if total_row else 0
+                    if total == 0:
+                        return {"total": 0, "items": [], "next_cursor": None}
 
                 def _attach_marks(target_items: list[dict[str, Any]]) -> None:
                     if not target_items:
@@ -2416,12 +2459,6 @@ class LibraryStore:
                     _attach_marks(page_items)
                     return {"total": total, "items": page_items, "next_cursor": None}
 
-                decoded_cursor = self._decode_cursor(cursor, sort_key)
-                cursor_pred = (
-                    self._build_cursor_predicate(sort_key, decoded_cursor[0], decoded_cursor[1])
-                    if decoded_cursor is not None
-                    else None
-                )
                 if cursor_pred is not None:
                     c_sql, c_params = cursor_pred
                     page_where_clauses = [*where_clauses, c_sql]
@@ -2446,7 +2483,12 @@ class LibraryStore:
                     for r in rows
                 ]
                 _attach_marks(items)
-                return {"total": total, "items": items, "next_cursor": next_cursor}
+                return {
+                    "total": total,
+                    "total_skipped": can_skip_count,
+                    "items": items,
+                    "next_cursor": next_cursor,
+                }
             finally:
                 if use_temp_allowed_ids:
                     try:

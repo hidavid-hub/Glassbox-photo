@@ -165,6 +165,21 @@ export class LibraryView {
       btnReverseFace: document.getElementById("btn-lib-reverse-face"),
       btnVlmCopilot: document.getElementById("btn-lib-vlm-copilot"),
       btnHighlights: document.getElementById("btn-lib-highlights"),
+      btnCullingRules: document.getElementById("btn-lib-culling-rules"),
+      cullingRulesModal: document.getElementById("culling-rules-modal"),
+      cullingRulesSelect: document.getElementById("culling-rules-select"),
+      cullingRulesMatch: document.getElementById("culling-rules-match"),
+      cullingRulesDesc: document.getElementById("culling-rules-desc"),
+      cullingRulesProtectEdited: document.getElementById("culling-rules-protect-edited"),
+      cullingRulesProtectWinners: document.getElementById("culling-rules-protect-winners"),
+      cullingRulesSummary: document.getElementById("culling-rules-summary"),
+      cullingRulesDryrunBox: document.getElementById("culling-rules-dryrun-box"),
+      cullingRulesDryrunStats: document.getElementById("culling-rules-dryrun-stats"),
+      cullingRulesDryrunSamples: document.getElementById("culling-rules-dryrun-samples"),
+      btnCullingRulesClose: document.getElementById("btn-culling-rules-close"),
+      btnCullingRulesCancel: document.getElementById("btn-culling-rules-cancel"),
+      btnCullingRulesDryrun: document.getElementById("btn-culling-rules-dryrun"),
+      btnCullingRulesApply: document.getElementById("btn-culling-rules-apply"),
       btnStackSimilar: document.getElementById("btn-lib-stack-similar"),
       stackBar: document.getElementById("lib-stack-bar"),
       btnStackModeVisual: document.getElementById("btn-lib-stack-mode-visual"),
@@ -465,6 +480,18 @@ export class LibraryView {
     this.el.btnReverseFace?.addEventListener("click", () => this.onOpenReverseFace?.());
     this.el.btnVlmCopilot?.addEventListener("click", () => this.openVlmFilterFromSelection());
     this.el.btnHighlights?.addEventListener("click", () => this.onOpenHighlightsModal?.());
+    this.el.btnCullingRules?.addEventListener("click", () => this.openCullingRulesModal());
+    this.el.btnCullingRulesClose?.addEventListener("click", () => this.closeCullingRulesModal());
+    this.el.btnCullingRulesCancel?.addEventListener("click", () => this.closeCullingRulesModal());
+    this.el.cullingRulesModal?.addEventListener("click", (e) => {
+      if (e.target === this.el.cullingRulesModal) this.closeCullingRulesModal();
+    });
+    this.el.cullingRulesSelect?.addEventListener("change", () => this._renderSelectedCullingRule());
+    this.el.cullingRulesMatch?.addEventListener("change", () => this._invalidateCullingDryRun());
+    this.el.cullingRulesProtectEdited?.addEventListener("change", () => this._invalidateCullingDryRun());
+    this.el.cullingRulesProtectWinners?.addEventListener("change", () => this._invalidateCullingDryRun());
+    this.el.btnCullingRulesDryrun?.addEventListener("click", () => this.runCullingRuleDryRun());
+    this.el.btnCullingRulesApply?.addEventListener("click", () => this.applyCurrentCullingRule());
     this.el.btnStackSimilar?.addEventListener("click", () => this.toggleStackMode());
     this.el.btnStackModeVisual?.addEventListener("click", () => this.setStackModeKind("visual"));
     this.el.btnStackModeBurst?.addEventListener("click", () => this.setStackModeKind("burst"));
@@ -1344,13 +1371,16 @@ export class LibraryView {
       const params = this._buildQueryParams(this.items.length);
       if (this.nextCursor) {
         params.set("cursor", this.nextCursor);
+        if (this.total > 0) params.set("skip_count", "1");
       }
       const data = await this.apiFetch(`/api/library/query?${params.toString()}`);
       if (epoch !== this._queryEpoch || !this.showAllMode) return;
       const incoming = Array.isArray(data?.items) ? data.items : [];
       const seen = new Set(this.items.map((it) => String(it?.path || "")));
       const newItems = incoming.filter((it) => it?.path && !seen.has(String(it.path)));
-      this.total = Number(data?.total ?? this.total);
+      if (data?.total !== null && data?.total !== undefined && Number.isFinite(Number(data.total)) && Number(data.total) >= 0) {
+        this.total = Number(data.total);
+      }
       this.nextCursor = data?.next_cursor || null;
       if (newItems.length > 0) {
         const startIdx = this.items.length;
@@ -1396,6 +1426,7 @@ export class LibraryView {
       const pageCursor = this.cursorStack.get(this.filters.offset);
       if (pageCursor) {
         params.set("cursor", pageCursor);
+        if (!queryChanged && this.total > 0) params.set("skip_count", "1");
       }
     }
 
@@ -1403,7 +1434,11 @@ export class LibraryView {
       const data = await this.apiFetch(`/api/library/query?${params.toString()}`);
       if (epoch !== this._queryEpoch) return;
       this.items = Array.isArray(data?.items) ? data.items : [];
-      this.total = Number(data?.total ?? this.items.length);
+      if (data?.total !== null && data?.total !== undefined && Number.isFinite(Number(data.total)) && Number(data.total) >= 0) {
+        this.total = Number(data.total);
+      } else if (queryChanged || this.total <= 0) {
+        this.total = this.items.length;
+      }
       this._pairedCount = Number(data?.paired_count || 0);
       this.nextCursor = data?.next_cursor || null;
       if (this.nextCursor) {
@@ -4839,6 +4874,132 @@ export class LibraryView {
     } finally {
       this._xmpConflictBusy = false;
       this._updateToolbarButtons();
+    }
+  }
+
+  openCullingRulesModal() {
+    if (!this.el.cullingRulesModal) return;
+    this._cullingRulesCatalog = [];
+    this._lastCullingDryRun = null;
+    this.el.cullingRulesModal.classList.remove("hidden");
+    if (this.el.btnCullingRulesApply) this.el.btnCullingRulesApply.disabled = true;
+    this.el.cullingRulesDryrunBox?.classList.add("hidden");
+    this.apiFetch("/api/library/culling-rules")
+      .then((data) => {
+        const presets = Array.isArray(data?.presets) ? data.presets : [];
+        const custom = Array.isArray(data?.rules) ? data.rules : [];
+        this._cullingRulesCatalog = [...presets, ...custom];
+        if (this.el.cullingRulesSelect) {
+          this.el.cullingRulesSelect.innerHTML = this._cullingRulesCatalog
+            .map(
+              (r) =>
+                `<option value="${escHtml(String(r.id || ""))}">${r.builtin ? "[Preset] " : ""}${escHtml(String(r.name || ""))}</option>`
+            )
+            .join("");
+        }
+        this._renderSelectedCullingRule();
+      })
+      .catch((err) => {
+        this.showToast(`Failed to load culling rules: ${err?.message || err}`, "error");
+      });
+  }
+
+  closeCullingRulesModal() {
+    this.el.cullingRulesModal?.classList.add("hidden");
+  }
+
+  _invalidateCullingDryRun() {
+    this._lastCullingDryRun = null;
+    if (this.el.btnCullingRulesApply) this.el.btnCullingRulesApply.disabled = true;
+    this.el.cullingRulesDryrunBox?.classList.add("hidden");
+  }
+
+  _getCurrentCullingRulePayload() {
+    const selId = this.el.cullingRulesSelect?.value || "";
+    const base = (this._cullingRulesCatalog || []).find((r) => r.id === selId);
+    if (!base) return null;
+    return {
+      ...base,
+      match: this.el.cullingRulesMatch?.value || base.match || "all",
+      protect_edited: Boolean(this.el.cullingRulesProtectEdited?.checked),
+      protect_winners: Boolean(this.el.cullingRulesProtectWinners?.checked),
+    };
+  }
+
+  _renderSelectedCullingRule() {
+    this._invalidateCullingDryRun();
+    const selId = this.el.cullingRulesSelect?.value || "";
+    const rule = (this._cullingRulesCatalog || []).find((r) => r.id === selId);
+    if (!rule) return;
+    if (this.el.cullingRulesMatch) this.el.cullingRulesMatch.value = rule.match || "all";
+    if (this.el.cullingRulesProtectEdited) this.el.cullingRulesProtectEdited.checked = rule.protect_edited !== false;
+    if (this.el.cullingRulesProtectWinners) this.el.cullingRulesProtectWinners.checked = rule.protect_winners !== false;
+    if (this.el.cullingRulesDesc) this.el.cullingRulesDesc.textContent = rule.description || "";
+    if (this.el.cullingRulesSummary) {
+      const condText = (rule.conditions || [])
+        .map((c) => `${c.field} ${c.op} ${JSON.stringify(c.value)}`)
+        .join(rule.match === "any" ? " OR " : " AND ");
+      const actText = (rule.actions || [])
+        .map((a) => (a.value !== undefined ? `${a.type}(${a.value})` : a.type))
+        .join(", ");
+      this.el.cullingRulesSummary.textContent = `IF (${condText}) → THEN [${actText}]`;
+    }
+  }
+
+  async runCullingRuleDryRun() {
+    const rule = this._getCurrentCullingRulePayload();
+    if (!rule) return;
+    const rootIds = Array.isArray(this.filters?.root_ids) ? this.filters.root_ids : [];
+    const rootId = rootIds.length === 1 ? Number(rootIds[0]) : null;
+    try {
+      const res = await this.apiFetch("/api/library/culling-rules/dry-run", {
+        method: "POST",
+        body: { rule, root_id: rootId },
+      });
+      this._lastCullingDryRun = res;
+      this.el.cullingRulesDryrunBox?.classList.remove("hidden");
+      if (this.el.cullingRulesDryrunStats) {
+        this.el.cullingRulesDryrunStats.textContent =
+          `Dry-Run: ${res.matched_count} photo(s) matched out of ${res.total_evaluated} evaluated (${res.protected_skipped} protected & skipped).`;
+      }
+      if (this.el.cullingRulesDryrunSamples) {
+        const samples = Array.isArray(res.sample_items) ? res.sample_items : [];
+        this.el.cullingRulesDryrunSamples.innerHTML = samples.length
+          ? samples
+              .map(
+                (s) =>
+                  `<span class="pill" title="${escHtml(String(s.path || ""))}">${escHtml(String(s.filename || ""))}</span>`
+              )
+              .join("")
+          : `<span style="font-size:12px;color:var(--text-muted);">No matching photos in current view.</span>`;
+      }
+      if (this.el.btnCullingRulesApply) {
+        this.el.btnCullingRulesApply.disabled = !(Number(res.matched_count || 0) > 0);
+      }
+    } catch (err) {
+      this.showToast(`Dry-Run failed: ${err?.message || err}`, "error");
+    }
+  }
+
+  async applyCurrentCullingRule() {
+    const rule = this._getCurrentCullingRulePayload();
+    if (!rule || !this._lastCullingDryRun) return;
+    const rootIds = Array.isArray(this.filters?.root_ids) ? this.filters.root_ids : [];
+    const rootId = rootIds.length === 1 ? Number(rootIds[0]) : null;
+    if (this.el.btnCullingRulesApply) this.el.btnCullingRulesApply.disabled = true;
+    try {
+      const res = await this.apiFetch("/api/library/culling-rules/apply", {
+        method: "POST",
+        body: { rule, root_id: rootId },
+      });
+      this.showToast(
+        `Applied "${res.rule_name}" to ${res.matched_count} photo(s) (Ctrl+Z to undo).`,
+        "success"
+      );
+      this.closeCullingRulesModal();
+      this.queryItems();
+    } catch (err) {
+      this.showToast(`Failed to apply rule: ${err?.message || err}`, "error");
     }
   }
 

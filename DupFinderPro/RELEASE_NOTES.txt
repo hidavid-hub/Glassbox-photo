@@ -1,9 +1,146 @@
 ================================================================================
 GLASSBOX PHOTO — RELEASE NOTES
-Version: 9.20.2
+Version: 9.23.2
 Date:    2027-01-01
 ================================================================================
 
+v9.23.2 — STARTER CULLING PRESETS & SECURITY / FUZZ AUDIT
+--------------------------------------------------------------------------------
+1. Additional Non-Destructive Starter Presets (`backend/culling_rules.py`):
+   - Expanded `STARTER_CULLING_PRESETS` to 5 curated presets, adding:
+     * **Flag Overexposed Unrated Shots (Yellow)** (`GlassBox|CheckExposure`)
+     * **Tag Photos Missing GPS Coordinates** (`GlassBox|NeedsGPS`)
+   - Added `math.isfinite()` guard rejecting `NaN` / `Inf` numeric rule values.
+
+2. Security & Fuzz Verification (`tests/test_v9232_culling_rules_security_fuzz.py`):
+   - Verified schema fuzz rejection (path traversal IDs, `NaN`/`Inf`, boolean
+     coercion, oversized condition/action arrays, XSS color labels) and strict
+     reference-folder protection even when `protect_edited=False` and
+     `protect_winners=False`.
+
+================================================================================
+v9.23.1 — VISUAL RULE BUILDER MODAL (MANDATORY DRY-RUN & 1-CLICK UNDO)
+--------------------------------------------------------------------------------
+1. Undoable Rule Apply Command (`backend/commands.py`, `web_api/routers/library.py`):
+   - Added `ApplyCullingRuleCommand` and `POST /api/library/culling-rules/apply`
+     executing matched `mark_reject` / `mark_winner` / `set_rating` / `set_label`
+     / `add_tag` / `queue_darktable` actions with byte-exact `.xmp` and
+     `survey_marks` `Ctrl+Z` / `Ctrl+Y` Undo/Redo.
+
+2. Visual Culling Rule Builder Modal (`web_ui/index.html`, `web_ui/library.js`):
+   - Added **`Rules…`** button in the Library toolbar opening the Culling Rule
+     Modal with starter presets, `Match ALL / ANY`, `Protect Developed Edits`
+     and `Protect ★ Winners` guards, mandatory **`Dry-Run Preview`** (showing
+     exact matched counts, protected skips, and sample files), and 1-click
+     **`Apply Rule (Undoable)`**.
+
+================================================================================
+v9.23.0 — DECLARATIVE VISUAL CULLING RULE ENGINE (ZERO-EVAL & DRY-RUN)
+--------------------------------------------------------------------------------
+1. Safe Declarative Rule Engine (`backend/culling_rules.py`, `build_exe.py`):
+   - Strictly whitelisted JSON rule evaluator (zero `eval()`/`exec()`): combines
+     boolean, numeric, and string conditions (`is_blink`, `any_smile`,
+     `any_eye_contact`, `sharpness`, `quality_score`, `aesthetic_score`,
+     `taste_score`, `xmp_rating`, `xmp_label`, `clutter_type`, `exposure_status`,
+     `has_gps`, `has_develop_edits`, `is_stack_loser`) with `all`/`any` matching.
+   - Built-in safety guards always skip protected reference folders and protect
+     developed masters (`protect_edited=True`) and `★ Winners`
+     (`protect_winners=True`) against destructive reject rules.
+   - Ships 3 built-in starter presets + atomic `CullingRuleStore`
+     (`~/.GlassBoxPhoto/culling_rules.json`).
+
+2. Rule CRUD & Dry-Run Preview API (`web_api/routers/library.py`):
+   - Added `GET/POST /api/library/culling-rules`,
+     `DELETE /api/library/culling-rules/{rule_id}`, and read-only
+     `POST /api/library/culling-rules/dry-run` returning exact matched counts,
+     protected skip counts, and sample preview items.
+
+================================================================================
+v9.22.2 — WAYLAND / X11 PYWEBVIEW & BROWSER-FALLBACK HARDENING
+--------------------------------------------------------------------------------
+1. Linux Display & WebKitGTK Hardening (`main.py`):
+   - Added `detect_linux_display_env()` cleanly identifying Wayland, X11,
+     AppImage, Flatpak, and headless Linux sessions (routing headless sessions
+     directly to the browser/server fallback without triggering GTK display
+     errors).
+   - Added `configure_linux_webview_env()` setting
+     `WEBKIT_DISABLE_DMABUF_RENDERER=1` on Wayland/AppImage (respecting any
+     explicit user override) to prevent blank WebKitGTK frames on Wayland/GPU
+     drivers.
+
+================================================================================
+v9.22.1 — LINUX .DESKTOP LAUNCHER & FILE MANAGER INTEGRATION
+--------------------------------------------------------------------------------
+1. User-Local Linux Desktop Integration (`utils/linux_desktop.py`,
+   `web_api/server.py`, `build_exe.py`):
+   - Added rootless 1-click install/uninstall for:
+     * Freedesktop launcher (`~/.local/share/applications/glassbox-photo.desktop`)
+     * KDE Dolphin service menu (`~/.local/share/kio/servicemenus/glassbox-photo.desktop`)
+     * GNOME Nautilus script (`~/.local/share/nautilus/scripts/Open in GlassBox Photo`)
+     * XFCE Thunar custom action (`~/.config/Thunar/uca.xml`, idempotent XML merge)
+   - Auto-detects `$APPIMAGE` when launched from an AppImage or falls back to
+     `python main.py`, exposed via `GET/POST /api/settings/linux-desktop`.
+
+================================================================================
+v9.22.0 — OFFICIAL LINUX APPIMAGE BUILD SCRIPT & GITHUB ACTIONS PIPELINE
+--------------------------------------------------------------------------------
+1. Linux x86_64 AppImage Builder (`build_appimage.py`):
+   - Reuses the canonical manifest from `build_exe.py` (`BACKEND_HIDDEN_IMPORTS`,
+     `DIST_DOC_FILES`, Lite/Full ONNX assets) while excluding Windows-only
+     modules (`utils.explorer_menu`).
+   - Generates Freedesktop-compliant `glassbox-photo.desktop`, POSIX `AppRun`,
+     AppStream MetaInfo (`io.github.hidavid_hub.GlassBoxPhoto.appdata.xml`),
+     256×256 PNG icon staging, and `SHA256SUMS-linux.txt`.
+
+2. Dual-OS Release Pipeline (`.github/workflows/release.yml`):
+   - Added parallel `build-linux-appimage` (`ubuntu-latest`) job building,
+     smoke-testing (`--help`), uploading, and attaching Linux x86_64 AppImage
+     bundles alongside Windows `.zip` builds.
+
+================================================================================
+v9.21.2 — SYNTHETIC SCALE BENCHMARK SUITE & MEMORY HYGIENE AUDIT
+--------------------------------------------------------------------------------
+1. Automated Scale & Memory Verification
+   (`tests/test_v9212_scale_benchmark_and_memory.py`, `.github/workflows/ci.yml`):
+   - Added a synthetic multi-thousand-row SQLite WAL scale benchmark (25,000
+     rows by default in CI; configurable up to 500,000 via
+     `GLASSBOX_BENCH_ROWS`) verifying zero-duplicate keyset page turns with
+     `skip_count=True` and sub-50 ms CI / sub-5 ms local median latency.
+   - Added `tracemalloc` heap-growth & worker-thread shutdown hygiene tests
+     across repeated `LibraryStore.query_items()` and `ThumbPrewarmer` cycles.
+
+================================================================================
+v9.21.1 — POST-INGEST BACKGROUND WEBP THUMBNAIL PREWARMER
+--------------------------------------------------------------------------------
+1. Idle-Yielding WebP Prewarmer (`backend/thumb_prewarmer.py`, `build_exe.py`):
+   - Added `ThumbPrewarmer` daemon worker that automatically warms `320px` WebP
+     thumbnails into `OfflineThumbCache` after SD-card ingest (`Import Card…`),
+     skipping already-fresh entries and non-image files.
+   - Immediately yields whenever active write jobs run (`get_active_write_jobs`)
+     or when the user opens high-res previews (`/api/image`), preventing UI lag.
+   - Added `GET /api/library/prewarm/status` and clean `stop()` in
+     `AppContext.shutdown()`.
+
+================================================================================
+v9.21.0 — SQLITE COVERING INDEXES & KEYSET PAGINATION ENGINE (500K+ SCALE)
+--------------------------------------------------------------------------------
+1. Composite Covering Indexes (`backend/library_store.py`):
+   - Added 7 composite covering indexes in `_migrate_schema()` eliminating
+     `USE TEMP B-TREE FOR ORDER BY` on 500k+ row libraries across root-scoped
+     date sorting, rating filters, media type filters, sharpness, quality,
+     filename, and file size (`idx_media_root_sort_ts`,
+     `idx_media_rating_sort_ts`, `idx_media_type_sort_ts`,
+     `idx_media_sharpness_sort`, `idx_media_quality_sort`,
+     `idx_media_name_sort`, `idx_media_size_sort`) + automatic `PRAGMA optimize`.
+
+2. Zero-Count Keyset Fast-Path (`backend/library_store.py`,
+   `web_api/routers/library.py`, `web_ui/library.js`):
+   - Added `skip_count` support to `LibraryStore.query_items()` and
+     `GET /api/library/query?skip_count=1` so cursor-based page turns and
+     infinite-scroll `Load More` skip redundant `SELECT COUNT(*)` scans once
+     page 1 has reported the exact total.
+
+================================================================================
 v9.20.2 — CROSS-CATALOG AUDIT (DIGIKAM / RAWTHERAPEE / ART) & FOSS DOCS
 --------------------------------------------------------------------------------
 1. Cross-Catalog Audit & Edit Protection (`backend/catalog_bridge.py`,

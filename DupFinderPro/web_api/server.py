@@ -214,9 +214,16 @@ from utils.explorer_menu import (
     is_explorer_menu_supported,
     set_explorer_menu_enabled,
 )
+from utils.linux_desktop import (
+    get_linux_desktop_status,
+    install_linux_desktop_integration,
+    is_linux_desktop_supported,
+    uninstall_linux_desktop_integration,
+)
 from utils.helpers import open_path_in_os, reveal_path_in_file_manager, win_long_path
 from utils.image_io import HEIC_SUPPORTED, RAW_SUPPORTED, open_image_safe
 from utils.offline_thumb_cache import OfflineThumbCache
+from backend.thumb_prewarmer import ThumbPrewarmer
 from utils.report_generator import generate_enhanced_html_report
 from utils.thumbnail_cache import ThumbnailLoader
 from web_api.routers.autotag import build_autotag_router
@@ -878,6 +885,10 @@ class AppContext:
         self.offline_thumb_cache = OfflineThumbCache(
             OFFLINE_THUMBS_DIR,
             max_bytes=int(self.settings.get("offline_thumb_cache_mb", 500)) * 1024 * 1024,
+        )
+        self.thumb_prewarmer = ThumbPrewarmer(
+            self.offline_thumb_cache,
+            is_busy_fn=lambda: bool(self.get_active_write_jobs()),
         )
         self.lightroom_index = LightroomCatalogIndex()
         self.lightroom_adapter = LightroomCatalogAdapter(self.lightroom_index)
@@ -2675,6 +2686,10 @@ class AppContext:
             except Exception:
                 pass
         self.thumbnail_loader.shutdown()
+        try:
+            self.thumb_prewarmer.stop(timeout=2.0)
+        except Exception:
+            pass
         self.clear_thumb_caches()
         try:
             invalidate_catalog_preview_caches()
@@ -4067,6 +4082,21 @@ def create_app(
     def update_explorer_menu(payload: ExplorerMenuRequest) -> dict[str, Any]:
         return set_explorer_menu_enabled(payload.enabled)
 
+    @app.get("/api/settings/linux-desktop")
+    def get_linux_desktop_integration_status() -> dict[str, Any]:
+        return get_linux_desktop_status()
+
+    @app.post("/api/settings/linux-desktop")
+    def update_linux_desktop_integration(payload: ExplorerMenuRequest) -> dict[str, Any]:
+        if not is_linux_desktop_supported():
+            raise HTTPException(
+                status_code=400,
+                detail="Linux desktop integration is only available on Linux.",
+            )
+        if payload.enabled:
+            return install_linux_desktop_integration()
+        return uninstall_linux_desktop_integration()
+
     @app.post("/api/dialog/folder")
     async def open_folder_dialog() -> dict[str, str]:
         if ctx.webview_window is not None:
@@ -5019,6 +5049,8 @@ def create_app(
         size: int = Query(default=96, ge=16, le=512),
     ) -> Response:
         _require_allowed_path(path, allow_vault=True, allow_reference=True)
+        if getattr(ctx, "thumb_prewarmer", None) is not None:
+            ctx.thumb_prewarmer.notify_user_activity(1.2)
         try:
             st = _stat_regular_file_or_404(path)
         except HTTPException as exc:
@@ -5109,6 +5141,8 @@ def create_app(
         raw_preview: bool = Query(default=False),
     ) -> Response:
         _require_allowed_path(path, allow_vault=True, allow_reference=True)
+        if getattr(ctx, "thumb_prewarmer", None) is not None:
+            ctx.thumb_prewarmer.notify_user_activity(1.2)
         try:
             st = _stat_regular_file_or_404(path)
         except HTTPException as exc:

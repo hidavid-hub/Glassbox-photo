@@ -2496,8 +2496,6 @@ class WriteXmpGpsBatchCommand(Command):
         ok = self._apply_writes(capture_snapshots=False)
         self._notify_complete("redo", list(self.applied_paths))
         return ok
-
-
 class WriteXmpTemplateBatchCommand(Command):
     """Undoable command that atomically applies an XMP/IPTC metadata template to `.xmp` sidecars (v9.18.2).
 
@@ -2639,5 +2637,168 @@ class WriteXmpTemplateBatchCommand(Command):
 
     def redo(self) -> bool:
         ok = self._apply_writes(capture_snapshots=False)
+        self._notify_complete("redo", list(self.applied_paths))
+        return ok
+
+
+class ApplyCullingRuleCommand(Command):
+    """Applies a declarative culling rule to matched paths with byte-exact `.xmp` & survey_mark Undo/Redo (v9.23.1)."""
+
+    def __init__(
+        self,
+        paths: Iterable[str],
+        actions: Iterable[Dict[str, Any]],
+        *,
+        rule_name: str = "Culling Rule",
+        naming: str = "filename",
+        library_store: Any = None,
+        on_complete: Optional[Callable[[str, List[str]], None]] = None,
+    ) -> None:
+        self.paths: List[str] = [str(p).strip() for p in (paths or []) if isinstance(p, str) and str(p).strip()]
+        self.actions: List[dict[str, Any]] = [dict(a) for a in (actions or [])]
+        self.rule_name: str = str(rule_name or "Culling Rule")
+        self.undo_label: str = f"Culling Rule: {self.rule_name}"
+        self.naming: str = str(naming or "filename")
+        self.library_store = library_store
+        self.on_complete = on_complete
+        self._xmp_snapshots: Dict[str, Optional[bytes]] = {}
+        self._prev_survey_marks: Dict[str, str] = {}
+        self.applied_paths: List[str] = []
+        self.xmp_written: int = 0
+        self.survey_updated: int = 0
+
+    def _notify_complete(self, action: str, paths: List[str]) -> None:
+        if self.on_complete is not None:
+            try:
+                self.on_complete(action, paths)
+            except Exception as exc:
+                logger.debug("ApplyCullingRuleCommand on_complete failed: %s", exc)
+
+    def _plan_effects(self) -> tuple[Optional[str], Optional[int], Optional[str], List[str]]:
+        survey_mark: Optional[str] = None
+        rating: Optional[int] = None
+        label: Optional[str] = None
+        tags: List[str] = []
+        for act in self.actions:
+            atype = str(act.get("type") or "").lower()
+            if atype == "mark_reject":
+                survey_mark = "loser"
+                if rating is None:
+                    rating = -1
+            elif atype == "mark_winner":
+                survey_mark = "winner"
+            elif atype == "set_rating":
+                rating = int(act.get("value", 0))
+            elif atype == "set_label":
+                label = str(act.get("value") or "")
+            elif atype == "add_tag":
+                tv = str(act.get("value") or "").strip()
+                if tv and tv not in tags:
+                    tags.append(tv)
+        return survey_mark, rating, label, tags
+
+    def _apply(self, capture_snapshots: bool) -> bool:
+        from backend.xmp_writer import (
+            find_existing_xmp_sidecar,
+            resolve_xmp_sidecar_path,
+            write_xmp_metadata,
+        )
+
+        survey_mark, rating, label, tags = self._plan_effects()
+        needs_xmp = (rating is not None) or (label is not None) or bool(tags)
+        self.applied_paths = []
+        self.xmp_written = 0
+        self.survey_updated = 0
+
+        if capture_snapshots and survey_mark is not None and self.library_store is not None:
+            self._prev_survey_marks.clear()
+            try:
+                all_marks = self.library_store.get_survey_marks() or {}
+                w_set = {os.path.normcase(os.path.normpath(x)) for x in (all_marks.get("winners") or [])}
+                l_set = {os.path.normcase(os.path.normpath(x)) for x in (all_marks.get("losers") or [])}
+                for p in self.paths:
+                    nk = os.path.normcase(os.path.normpath(p))
+                    self._prev_survey_marks[p] = "winner" if nk in w_set else ("loser" if nk in l_set else "")
+            except Exception:
+                for p in self.paths:
+                    self._prev_survey_marks[p] = ""
+
+        if survey_mark is not None and self.library_store is not None and self.paths:
+            for p in self.paths:
+                try:
+                    self.library_store.set_survey_mark(p, survey_mark)
+                    self.survey_updated += 1
+                except Exception as exc:
+                    logger.warning("ApplyCullingRuleCommand survey mark update failed for %s: %s", p, exc)
+
+        seen_xmp: set[str] = set()
+        for p in self.paths:
+            if not os.path.isfile(win_long_path(p)):
+                continue
+            if needs_xmp:
+                existing_sc = find_existing_xmp_sidecar(p, preferred_naming=self.naming)
+                xmp_path = existing_sc or resolve_xmp_sidecar_path(p, naming=self.naming)
+                xmp_key = os.path.normcase(os.path.normpath(xmp_path))
+                if capture_snapshots and xmp_key not in seen_xmp:
+                    lp_xmp = win_long_path(xmp_path)
+                    if os.path.isfile(lp_xmp):
+                        with open(lp_xmp, "rb") as fh:
+                            self._xmp_snapshots[xmp_path] = fh.read()
+                    else:
+                        self._xmp_snapshots[xmp_path] = None
+                    seen_xmp.add(xmp_key)
+                try:
+                    write_xmp_metadata(
+                        p,
+                        rating=rating,
+                        label=label,
+                        tags=tags if tags else None,
+                        naming=self.naming,
+                    )
+                    self.xmp_written += 1
+                except Exception as exc:
+                    logger.warning("ApplyCullingRuleCommand XMP write failed for %s: %s", p, exc)
+            self.applied_paths.append(p)
+
+        return (self.xmp_written > 0) or (self.survey_updated > 0)
+
+    def execute(self) -> bool:
+        self._xmp_snapshots.clear()
+        ok = self._apply(capture_snapshots=True)
+        self._notify_complete("execute", list(self.applied_paths))
+        return ok
+
+    def undo(self) -> bool:
+        all_ok = True
+        for xmp_path, orig_bytes in list(self._xmp_snapshots.items()):
+            lp_xmp = win_long_path(xmp_path)
+            try:
+                if orig_bytes is None:
+                    if os.path.isfile(lp_xmp):
+                        os.remove(lp_xmp)
+                else:
+                    parent = os.path.dirname(xmp_path) or "."
+                    os.makedirs(win_long_path(parent), exist_ok=True)
+                    tmp_path = os.path.join(parent, f".dupfinder_rule_undo_{uuid.uuid4().hex[:8]}.tmp")
+                    with open(win_long_path(tmp_path), "wb") as fh:
+                        fh.write(orig_bytes)
+                    os.replace(win_long_path(tmp_path), lp_xmp)
+            except OSError as exc:
+                logger.error("Failed to undo culling rule XMP %s: %s", xmp_path, exc)
+                all_ok = False
+
+        if self._prev_survey_marks and self.library_store is not None:
+            for p, prev_m in self._prev_survey_marks.items():
+                try:
+                    self.library_store.set_survey_mark(p, prev_m or None)
+                except Exception as exc:
+                    logger.warning("Failed to restore survey mark for %s on undo: %s", p, exc)
+                    all_ok = False
+
+        self._notify_complete("undo", list(self.applied_paths))
+        return all_ok
+
+    def redo(self) -> bool:
+        ok = self._apply(capture_snapshots=False)
         self._notify_complete("redo", list(self.applied_paths))
         return ok

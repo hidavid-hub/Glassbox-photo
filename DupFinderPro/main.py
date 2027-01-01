@@ -23,7 +23,7 @@ import socket
 import sys
 import threading
 import time
-from typing import Any, Optional
+from typing import Any, Mapping, MutableMapping, Optional
 import urllib.parse
 import webbrowser
 
@@ -241,6 +241,38 @@ def _wait_for_server(
     return False
 
 
+def detect_linux_display_env(env: Optional[Mapping[str, str]] = None) -> dict[str, Any]:
+    """Inspects Linux Wayland/X11/AppImage/Flatpak/Headless display environment (v9.22.2)."""
+    e = os.environ if env is None else env
+    wayland_display = str(e.get("WAYLAND_DISPLAY") or "").strip()
+    x11_display = str(e.get("DISPLAY") or "").strip()
+    session_type = str(e.get("XDG_SESSION_TYPE") or "").strip().lower()
+    is_wayland = bool(wayland_display) or session_type == "wayland"
+    is_x11 = bool(x11_display)
+    is_headless = (not is_wayland) and (not is_x11)
+    is_appimage = bool(str(e.get("APPIMAGE") or "").strip() or str(e.get("GLASSBOX_APPIMAGE") or "").strip() == "1")
+    is_flatpak = bool(str(e.get("FLATPAK_ID") or "").strip())
+    return {
+        "session_type": session_type or ("wayland" if is_wayland else ("x11" if is_x11 else "headless")),
+        "is_wayland": is_wayland,
+        "is_x11": is_x11,
+        "is_headless": is_headless,
+        "is_appimage": is_appimage,
+        "is_flatpak": is_flatpak,
+    }
+
+
+def configure_linux_webview_env(env: Optional[MutableMapping[str, str]] = None) -> dict[str, str]:
+    """Applies safe WebKitGTK environment defaults on Wayland/AppImage to avoid blank GPU frames."""
+    target = os.environ if env is None else env
+    info = detect_linux_display_env(target)
+    applied: dict[str, str] = {}
+    if (info["is_wayland"] or info["is_appimage"]) and "WEBKIT_DISABLE_DMABUF_RENDERER" not in target:
+        target["WEBKIT_DISABLE_DMABUF_RENDERER"] = "1"
+        applied["WEBKIT_DISABLE_DMABUF_RENDERER"] = "1"
+    return applied
+
+
 def _is_rect_on_active_monitor(x: int, y: int, width: int, height: int) -> bool:
     """Returns True if the given window rectangle & titlebar point are on an active monitor (Windows Win32)."""
     if os.name != "nt":
@@ -449,6 +481,15 @@ def main() -> None:
     use_webview = not args.browser
     webview_mod: Any = None
     webview_fallback_reason: Optional[str] = None
+    if use_webview and sys.platform.startswith("linux"):
+        linux_env = detect_linux_display_env()
+        if linux_env["is_headless"]:
+            use_webview = False
+            webview_fallback_reason = (
+                "headless Linux session (neither DISPLAY nor WAYLAND_DISPLAY set)"
+            )
+        else:
+            configure_linux_webview_env()
     if use_webview:
         try:
             import webview as _webview  # type: ignore[import-untyped]

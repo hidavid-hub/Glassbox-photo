@@ -137,6 +137,15 @@ jobs:
           tests/test_v9200_rt_art_sidecar_adapter.py
           tests/test_v9201_digikam_catalog_bridge.py
           tests/test_v9202_foss_ecosystem_audit.py
+          tests/test_v9210_covering_indexes_and_keyset.py
+          tests/test_v9211_thumb_prewarmer.py
+          tests/test_v9212_scale_benchmark_and_memory.py
+          tests/test_v9220_linux_appimage_packaging.py
+          tests/test_v9221_linux_desktop_integration.py
+          tests/test_v9222_linux_wayland_fallback.py
+          tests/test_v9230_culling_rules_engine.py
+          tests/test_v9231_culling_rule_apply_and_ui.py
+          tests/test_v9232_culling_rules_security_fuzz.py
           tests/test_v9131_perf_engine.py
           tests/test_v9132_cache_and_ui_perf.py
           tests/test_v9133_catalog_bridge_pro.py

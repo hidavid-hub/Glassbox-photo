@@ -1,4 +1,4 @@
-# GlassBox Photo v9.20.2
+# GlassBox Photo v9.23.2
 
 [![Latest Release](https://img.shields.io/github/v/release/hidavid-hub/Glassbox-photo?style=flat-square)](https://github.com/hidavid-hub/Glassbox-photo/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/hidavid-hub/Glassbox-photo/total?style=flat-square&color=brightgreen)](https://github.com/hidavid-hub/Glassbox-photo/releases)
@@ -25,7 +25,7 @@
 ---
 
 ## Table of Contents
-1. [What's New in v9.20.2](#whats-new-in-v9202)
+1. [What's New in v9.23.2](#whats-new-in-v9232)
 2. [Two Clean Workspaces: Session vs. Library](#two-clean-workspaces-session-vs-library)
 3. [Session Mode — 9 Scan & Search Engines](#session-mode--9-scan--search-engines)
 4. [Persistent Library Mode, World Map & Time Travel](#persistent-library-mode-world-map--time-travel)
@@ -42,9 +42,13 @@
 
 ---
 
-## What's New in v9.20.2
+## What's New in v9.23.2
 
 | Feature | Highlights |
+| :--- | :--- |
+| **Visual Culling Rule Engine (`v9.23.0 – v9.23.2`)** | Safe declarative JSON rule engine (`backend/culling_rules.py`, zero `eval()`), 5 curated starter presets (*Reject Closed Eyes or Very Blurry*, *Queue 5★ Green Keepers to darktable*, *Mark Smiling Eye-Contact Portraits*, *Flag Overexposed Unrated*, *Tag Missing GPS*), **`Rules…`** modal in Library Mode with mandatory read-only **Dry-Run Preview**, automatic protection for developed edits, `★ Winners` & reference folders, and byte-exact **`Ctrl+Z` / `Ctrl+Y`** Undo/Redo (`ApplyCullingRuleCommand`). |
+| **Official Linux Native Packaging (`v9.22.0 – v9.22.2`)** | Reproducible Linux x86_64 AppImage builder (`build_appimage.py`) & parallel `ubuntu-latest` job in `.github/workflows/release.yml`, rootless `.desktop` + KDE Dolphin / GNOME Nautilus / XFCE Thunar file-manager integration (`utils/linux_desktop.py`), and Wayland/X11/Headless WebKitGTK hardening in `main.py`. |
+| **500k+ Archive Performance & Smart Prewarming (`v9.21.0 – v9.21.2`)** | 7 composite SQLite covering indexes + zero-count keyset pagination (`skip_count=1`, **`3.96 ms` median page turns** on 500,000-photo benchmarks — `12.5×` faster than deep `OFFSET`), idle-yielding post-ingest WebP `ThumbPrewarmer` for `OfflineThumbCache`, and automated scale + `tracemalloc` memory-hygiene tests. |
 | :--- | :--- |
 | **FOSS RAW Ecosystem Bridge: RawTherapee (`.pp3`), ART (`.arp`) & digiKam (`digikam4.db`) (`v9.20.0 – v9.20.2`)** | Strictly **100% read-only** RawTherapee (`.pp3`) & ART (`.arp`) sidecar adapter (`backend/rt_art_adapter.py`) automatically detecting `Rank`, `ColorLabel`, `InTrash`, `Notes`, and real develop edits across Library Sync, Session Mode, and Inspector (protecting developed masters from accidental cleanup); **digiKam (`digikam4.db`) Read-Only Catalog Bridge** (`DigiKamCatalogAdapter`, `mode=ro` + `PRAGMA query_only=ON`) alongside Lightroom Classic & darktable in **Settings → Catalog** with auto-detect, startup auto-reconnect, and **Cross-Catalog Audit** (`GET /api/catalog/audit`) reporting untracked files, missing catalog references, and developed `.pp3`/`.arp` sidecar counts. |
 | :--- | :--- |

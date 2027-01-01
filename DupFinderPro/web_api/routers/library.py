@@ -567,6 +567,7 @@ def build_library_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
         limit: int = 100,
         offset: int = 0,
         cursor: Optional[str] = None,
+        skip_count: bool = False,
     ) -> dict[str, Any]:
         store = ctx.get_library_store()
         smart_q_hydrated = False
@@ -790,6 +791,7 @@ def build_library_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
             limit=limit,
             offset=offset,
             cursor=cursor,
+            skip_count=skip_count,
             vector_scores=vector_scores,
             video_timestamps=video_timestamps,
             allowed_media_ids=allowed_media_ids,
@@ -811,7 +813,8 @@ def build_library_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
                 item.update(edit_meta)
 
         return {
-            "total": int(res["total"]),
+            "total": None if res.get("total_skipped") else int(res["total"]),
+            "total_skipped": bool(res.get("total_skipped", False)),
             "items": items,
             "next_cursor": res.get("next_cursor"),
             "semantic_used": semantic_used,
@@ -858,6 +861,7 @@ def build_library_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
         limit: int = 100,
         offset: int = 0,
         cursor: Optional[str] = None,
+        skip_count: bool = Query(default=False),
         pair_raw_jpeg: Optional[bool] = Query(default=None),
     ) -> dict[str, Any]:
         eff_survey_mark: Optional[str] = None
@@ -920,6 +924,7 @@ def build_library_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
             limit=eff_limit,
             offset=eff_offset,
             cursor=cursor,
+            skip_count=skip_count,
         )
         with ctx.lock:
             eff_pair = (
@@ -935,6 +940,7 @@ def build_library_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
         return {
             "ok": True,
             "total": q_res["total"],
+            "total_skipped": bool(q_res.get("total_skipped", False)),
             "items": items,
             "next_cursor": q_res.get("next_cursor"),
             "took_ms": took_ms,
@@ -1121,6 +1127,17 @@ def build_library_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
             if cs_val in _VALID_CATALOG_STATUSES:
                 eff_catalog_status = cs_val
 
+        def _opt_float(val: Any) -> Optional[float]:
+            if val is None or val == "":
+                return None
+            try:
+                return float(val)
+            except (TypeError, ValueError):
+                return None
+
+        eff_date_from = _opt_float(req.date_from)
+        eff_date_to = _opt_float(req.date_to)
+
         # Fetch up to 4,000 image candidates in paginated 500-item slices preserving caller sort order
         candidates: list[dict[str, Any]] = []
         active_model_id = "clip-vit-b32"
@@ -1134,8 +1151,8 @@ def build_library_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
                 root_ids=req.root_ids,
                 year=req.year,
                 month=req.month,
-                date_from=req.date_from,
-                date_to=req.date_to,
+                date_from=eff_date_from,
+                date_to=eff_date_to,
                 camera=req.camera,
                 lens=req.lens,
                 place=req.place,
@@ -1409,12 +1426,19 @@ def build_library_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
         get_actions_file = deps.get("get_catalog_actions_file")
         out_file = get_actions_file() if callable(get_actions_file) else None
 
-        export_res = export_catalog_actions(
-            provider=provider,
-            groups=groups_payload,
-            tags=tags_payload,
-            output_file=out_file,
-        )
+        if isinstance(out_file, str) and out_file.strip():
+            export_res = export_catalog_actions(
+                provider=provider,
+                groups=groups_payload,
+                tags=tags_payload,
+                output_file=out_file,
+            )
+        else:
+            export_res = export_catalog_actions(
+                provider=provider,
+                groups=groups_payload,
+                tags=tags_payload,
+            )
         return {
             "ok": True,
             "provider": provider,
@@ -1613,6 +1637,175 @@ def build_library_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
             return {"ok": True, **res}
         except KeyError as e:
             raise HTTPException(status_code=404, detail="Collection not found") from e
+
+    @router.get("/api/library/prewarm/status")
+    def get_library_prewarm_status() -> dict[str, Any]:
+        prewarmer = getattr(ctx, "thumb_prewarmer", None)
+        if prewarmer is None:
+            return {
+                "ok": True,
+                "running": False,
+                "paused": False,
+                "queued": 0,
+                "warmed": 0,
+                "skipped": 0,
+                "failed": 0,
+                "cache_enabled": False,
+            }
+        return {"ok": True, **prewarmer.get_status()}
+
+    def _get_culling_rule_store():
+        from backend.culling_rules import CullingRuleStore
+
+        store = getattr(ctx, "_culling_rule_store", None)
+        if store is None:
+            store = CullingRuleStore()
+            ctx._culling_rule_store = store
+        return store
+
+    @router.get("/api/library/culling-rules")
+    def list_culling_rules() -> dict[str, Any]:
+        from backend.culling_rules import STARTER_CULLING_PRESETS
+
+        rstore = _get_culling_rule_store()
+        return {
+            "ok": True,
+            "rules": rstore.list_rules(),
+            "presets": list(STARTER_CULLING_PRESETS),
+        }
+
+    @router.post("/api/library/culling-rules")
+    def upsert_culling_rule(payload: dict[str, Any]) -> dict[str, Any]:
+        rstore = _get_culling_rule_store()
+        try:
+            saved = rstore.upsert_rule(payload)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"ok": True, "rule": saved, "rules": rstore.list_rules()}
+
+    @router.delete("/api/library/culling-rules/{rule_id}")
+    def delete_culling_rule(rule_id: str) -> dict[str, Any]:
+        rstore = _get_culling_rule_store()
+        if not rstore.delete_rule(rule_id):
+            raise HTTPException(status_code=404, detail="Culling rule not found")
+        return {"ok": True, "deleted_id": rule_id, "rules": rstore.list_rules()}
+
+    @router.post("/api/library/culling-rules/dry-run")
+    def dry_run_culling_rule(payload: dict[str, Any]) -> dict[str, Any]:
+        from backend.culling_rules import evaluate_culling_rule
+
+        rstore = _get_culling_rule_store()
+        rule_obj = payload.get("rule")
+        if rule_obj is None and payload.get("rule_id"):
+            rule_obj = rstore.get_rule(str(payload.get("rule_id") or ""))
+        if not isinstance(rule_obj, dict):
+            raise HTTPException(status_code=400, detail="A valid 'rule' object or 'rule_id' is required.")
+
+        lib_store = ctx.get_library_store()
+        root_id = payload.get("root_id")
+        max_items = max(1, min(4000, int(payload.get("limit") or 1000)))
+        items: list[dict[str, Any]] = []
+        for offset in range(0, max_items, 500):
+            page = lib_store.query_items(
+                root_id=int(root_id) if root_id is not None else None,
+                limit=min(500, max_items - offset),
+                offset=offset,
+            )
+            batch = page.get("items") or []
+            for it in batch:
+                p_str = str(it.get("path") or it.get("canonical_path") or "")
+                it["is_protected"] = bool(p_str and ctx.is_path_protected(p_str))
+            items.extend(batch)
+            if len(batch) < 500:
+                break
+
+        try:
+            result = evaluate_culling_rule(rule_obj, items)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"ok": True, **result}
+
+    @router.post("/api/library/culling-rules/apply")
+    def apply_culling_rule(payload: dict[str, Any]) -> dict[str, Any]:
+        from backend.commands import ApplyCullingRuleCommand
+        from backend.culling_rules import evaluate_culling_rule
+
+        rstore = _get_culling_rule_store()
+        rule_obj = payload.get("rule")
+        if rule_obj is None and payload.get("rule_id"):
+            rule_obj = rstore.get_rule(str(payload.get("rule_id") or ""))
+        if not isinstance(rule_obj, dict):
+            raise HTTPException(status_code=400, detail="A valid 'rule' object or 'rule_id' is required.")
+
+        lib_store = ctx.get_library_store()
+        root_id = payload.get("root_id")
+        max_items = max(1, min(4000, int(payload.get("limit") or 1000)))
+        items: list[dict[str, Any]] = []
+        for offset in range(0, max_items, 500):
+            page = lib_store.query_items(
+                root_id=int(root_id) if root_id is not None else None,
+                limit=min(500, max_items - offset),
+                offset=offset,
+            )
+            batch = page.get("items") or []
+            for it in batch:
+                p_str = str(it.get("path") or it.get("canonical_path") or "")
+                it["is_protected"] = bool(p_str and ctx.is_path_protected(p_str))
+            items.extend(batch)
+            if len(batch) < 500:
+                break
+
+        try:
+            dry_res = evaluate_culling_rule(rule_obj, items)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        matched_paths = []
+        for p in dry_res["matched_paths"]:
+            try:
+                require_allowed_path(p, allow_vault=False)
+                if not ctx.is_path_protected(p):
+                    matched_paths.append(p)
+            except HTTPException:
+                continue
+
+        with ctx.lock:
+            naming = normalize_xmp_naming(ctx.settings.get("xmp_sidecar_naming", "filename"))
+
+        actions = dry_res["actions"]
+        darktable_queued = 0
+        if matched_paths and any(a.get("type") == "queue_darktable" for a in actions):
+            get_actions_file = deps.get("get_catalog_actions_file")
+            out_file = get_actions_file() if callable(get_actions_file) else None
+            tag_entry = [{"tag": f"GlassBox|{dry_res['rule_name']}", "paths": matched_paths}]
+            if isinstance(out_file, str) and out_file.strip():
+                export_catalog_actions(provider="darktable", tags=tag_entry, output_file=out_file)
+            else:
+                export_catalog_actions(provider="darktable", tags=tag_entry)
+            darktable_queued = len(matched_paths)
+
+        cmd = ApplyCullingRuleCommand(
+            matched_paths,
+            actions,
+            rule_name=dry_res["rule_name"],
+            naming=naming,
+            library_store=lib_store,
+        )
+        executed = False
+        if matched_paths:
+            executed = bool(ctx.state.execute_command(cmd))
+
+        return {
+            "ok": True,
+            "rule_id": dry_res["rule_id"],
+            "rule_name": dry_res["rule_name"],
+            "matched_count": len(matched_paths),
+            "protected_skipped": dry_res["protected_skipped"],
+            "xmp_written": cmd.xmp_written,
+            "survey_updated": cmd.survey_updated,
+            "darktable_queued": darktable_queued,
+            "undo_available": bool(executed),
+        }
 
     return router
 
