@@ -146,6 +146,10 @@ jobs:
           tests/test_v9230_culling_rules_engine.py
           tests/test_v9231_culling_rule_apply_and_ui.py
           tests/test_v9232_culling_rules_security_fuzz.py
+          tests/test_v9240_backup_sidecar_diff.py
+          tests/test_v9241_bitrot_repair.py
+          tests/test_v9242_archive_health_report.py
+          tests/test_v9250_i18n_and_session_polish.py
           tests/test_v9131_perf_engine.py
           tests/test_v9132_cache_and_ui_perf.py
           tests/test_v9133_catalog_bridge_pro.py

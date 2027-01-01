@@ -28,30 +28,46 @@ kbd {
 .context-menu {
   position: fixed;
   z-index: 3500;
-  min-width: 190px;
-  padding: 5px;
+  min-width: 224px;
+  padding: 6px;
   border-radius: var(--radius-md);
   background: var(--bg-elevated);
   border: 1px solid var(--border);
   box-shadow: var(--shadow-lg);
   display: flex;
   flex-direction: column;
+  gap: 1px;
+}
+
+.ctx-section-label {
+  padding: 4px 10px 2px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  user-select: none;
 }
 
 .ctx-item {
   width: 100%;
   text-align: left;
-  padding: 7px 10px;
+  padding: 6px 10px;
   border: none;
   border-radius: 6px;
   background: transparent;
   color: var(--text-primary);
   font-family: inherit;
   font-size: 12.5px;
+  line-height: 1.3;
   cursor: pointer;
+  white-space: nowrap;
 }
 .ctx-item:hover { background: var(--accent); color: #fff; }
-.ctx-sep { height: 1px; background: var(--border); margin: 4px 0; }
+.ctx-item-winner:not(:disabled) { color: var(--amber); }
+.ctx-item-winner:not(:disabled):hover { background: var(--amber); color: #0f172a; }
+.ctx-item-reject:not(:disabled):hover { background: var(--red); color: #fff; }
+.ctx-sep { height: 1px; background: var(--border); margin: 5px 4px; }
 
 .toast-container {
   position: fixed;

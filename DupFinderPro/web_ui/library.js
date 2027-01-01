@@ -180,6 +180,14 @@ export class LibraryView {
       btnCullingRulesCancel: document.getElementById("btn-culling-rules-cancel"),
       btnCullingRulesDryrun: document.getElementById("btn-culling-rules-dryrun"),
       btnCullingRulesApply: document.getElementById("btn-culling-rules-apply"),
+      btnCullingRulesDelete: document.getElementById("btn-culling-rules-delete"),
+      btnCullingRulesSave: document.getElementById("btn-culling-rules-save"),
+      btnCullingAddCond: document.getElementById("btn-culling-add-cond"),
+      btnCullingAddAct: document.getElementById("btn-culling-add-act"),
+      cullingRulesName: document.getElementById("culling-rules-name"),
+      cullingRulesCondList: document.getElementById("culling-rules-cond-list"),
+      cullingRulesActList: document.getElementById("culling-rules-act-list"),
+      cullingRulesEditorDetails: document.getElementById("culling-rules-editor-details"),
       btnStackSimilar: document.getElementById("btn-lib-stack-similar"),
       stackBar: document.getElementById("lib-stack-bar"),
       btnStackModeVisual: document.getElementById("btn-lib-stack-mode-visual"),
@@ -486,12 +494,98 @@ export class LibraryView {
     this.el.cullingRulesModal?.addEventListener("click", (e) => {
       if (e.target === this.el.cullingRulesModal) this.closeCullingRulesModal();
     });
+    // Grouped Library Toolbar Dropdowns (v9.23.4)
+    const closeAllLibDropdowns = () => {
+      document.querySelectorAll(".lib-toolbar-dropdown.is-open").forEach((dd) => {
+        dd.classList.remove("is-open");
+        dd.querySelector(".lib-dropdown-trigger")?.setAttribute("aria-expanded", "false");
+      });
+    };
+    document.querySelectorAll(".lib-dropdown-trigger").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const wrap = btn.closest(".lib-toolbar-dropdown");
+        if (!wrap) return;
+        const wasOpen = wrap.classList.contains("is-open");
+        closeAllLibDropdowns();
+        if (!wasOpen) {
+          wrap.classList.add("is-open");
+          btn.setAttribute("aria-expanded", "true");
+        }
+      });
+    });
+    document.querySelectorAll(".lib-dropdown-menu").forEach((menu) => {
+      menu.addEventListener("click", (e) => {
+        if (e.target.closest(".lib-dropdown-item")) {
+          closeAllLibDropdowns();
+        }
+      });
+    });
+    document.addEventListener("click", (e) => {
+      if (!e.target.closest(".lib-toolbar-dropdown")) closeAllLibDropdowns();
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") closeAllLibDropdowns();
+    });
     this.el.cullingRulesSelect?.addEventListener("change", () => this._renderSelectedCullingRule());
-    this.el.cullingRulesMatch?.addEventListener("change", () => this._invalidateCullingDryRun());
+    this.el.cullingRulesMatch?.addEventListener("change", () => {
+      this._invalidateCullingDryRun();
+      this._renderCullingRuleHumanSummary();
+    });
     this.el.cullingRulesProtectEdited?.addEventListener("change", () => this._invalidateCullingDryRun());
     this.el.cullingRulesProtectWinners?.addEventListener("change", () => this._invalidateCullingDryRun());
     this.el.btnCullingRulesDryrun?.addEventListener("click", () => this.runCullingRuleDryRun());
     this.el.btnCullingRulesApply?.addEventListener("click", () => this.applyCurrentCullingRule());
+    this.el.btnCullingRulesSave?.addEventListener("click", () => this.saveCustomCullingRule());
+    this.el.btnCullingRulesDelete?.addEventListener("click", () => this.deleteSelectedCullingRule());
+    this.el.btnCullingAddCond?.addEventListener("click", () => {
+      this._appendCullingConditionRow({ field: "sharpness", op: "lt", value: 30 });
+      this._invalidateCullingDryRun();
+      this._renderCullingRuleHumanSummary();
+    });
+    this.el.btnCullingAddAct?.addEventListener("click", () => {
+      this._appendCullingActionRow({ type: "set_label", value: "Yellow" });
+      this._invalidateCullingDryRun();
+      this._renderCullingRuleHumanSummary();
+    });
+    this.el.cullingRulesCondList?.addEventListener("input", () => {
+      this._invalidateCullingDryRun();
+      this._renderCullingRuleHumanSummary();
+    });
+    this.el.cullingRulesCondList?.addEventListener("change", (e) => {
+      if (e.target?.classList?.contains("culling-cond-field")) {
+        this._syncCullingCondRowInputs(e.target.closest(".culling-editor-row"));
+      }
+      this._invalidateCullingDryRun();
+      this._renderCullingRuleHumanSummary();
+    });
+    this.el.cullingRulesCondList?.addEventListener("click", (e) => {
+      const rm = e.target.closest("[data-remove-row]");
+      if (rm && (this.el.cullingRulesCondList?.children?.length || 0) > 1) {
+        rm.closest(".culling-editor-row")?.remove();
+        this._invalidateCullingDryRun();
+        this._renderCullingRuleHumanSummary();
+      }
+    });
+    this.el.cullingRulesActList?.addEventListener("input", () => {
+      this._invalidateCullingDryRun();
+      this._renderCullingRuleHumanSummary();
+    });
+    this.el.cullingRulesActList?.addEventListener("change", (e) => {
+      if (e.target?.classList?.contains("culling-act-type")) {
+        this._syncCullingActRowInputs(e.target.closest(".culling-editor-row"));
+      }
+      this._invalidateCullingDryRun();
+      this._renderCullingRuleHumanSummary();
+    });
+    this.el.cullingRulesActList?.addEventListener("click", (e) => {
+      const rm = e.target.closest("[data-remove-row]");
+      if (rm && (this.el.cullingRulesActList?.children?.length || 0) > 1) {
+        rm.closest(".culling-editor-row")?.remove();
+        this._invalidateCullingDryRun();
+        this._renderCullingRuleHumanSummary();
+      }
+    });
     this.el.btnStackSimilar?.addEventListener("click", () => this.toggleStackMode());
     this.el.btnStackModeVisual?.addEventListener("click", () => this.setStackModeKind("visual"));
     this.el.btnStackModeBurst?.addEventListener("click", () => this.setStackModeKind("burst"));
@@ -4914,16 +5008,232 @@ export class LibraryView {
     this.el.cullingRulesDryrunBox?.classList.add("hidden");
   }
 
+  _getCullingFieldMeta(field) {
+    const map = {
+      is_blink: { label: "Eyes Closed", kind: "bool" },
+      any_smile: { label: "Smiling", kind: "bool" },
+      any_eye_contact: { label: "Eye Contact", kind: "bool" },
+      has_gps: { label: "Has GPS", kind: "bool" },
+      has_develop_edits: { label: "Developed Edits", kind: "bool" },
+      sharpness: { label: "Sharpness", kind: "num" },
+      quality_score: { label: "Quality Score", kind: "num" },
+      aesthetic_score: { label: "Aesthetic Score", kind: "num" },
+      xmp_rating: { label: "Star Rating", kind: "num" },
+      exposure_status: { label: "Exposure", kind: "str" },
+      xmp_label: { label: "Color Label", kind: "str" },
+      media_type: { label: "Media Type", kind: "str" },
+    };
+    return map[field] || { label: field, kind: "str" };
+  }
+
+  _formatCullingConditionHuman(cond) {
+    const meta = this._getCullingFieldMeta(cond.field);
+    const opMap = { eq: "=", neq: "≠", lt: "<", lte: "≤", gt: ">", gte: "≥", contains: "contains", in: "in" };
+    const opLbl = opMap[cond.op] || cond.op;
+    let valLbl = String(cond.value ?? "");
+    if (meta.kind === "bool") valLbl = cond.value ? "Yes" : "No";
+    return `${meta.label} ${opLbl} ${valLbl}`;
+  }
+
+  _formatCullingActionHuman(act) {
+    const t = String(act?.type || "");
+    if (t === "mark_reject") return "Mark Rejected";
+    if (t === "mark_winner") return "Mark ★ Winner";
+    if (t === "set_rating") return Number(act.value) < 0 ? "Rating: Reject (-1)" : `Rating: ${act.value}★`;
+    if (t === "set_label") return `Label: ${act.value || "None"}`;
+    if (t === "add_tag") return `Tag: #${act.value}`;
+    if (t === "queue_darktable") return "Queue to darktable";
+    return t;
+  }
+
+  _appendCullingConditionRow(cond = { field: "sharpness", op: "lt", value: 25 }) {
+    if (!this.el.cullingRulesCondList) return;
+    const row = document.createElement("div");
+    row.className = "culling-editor-row";
+    row.innerHTML = `
+      <select class="input-select culling-cond-field">
+        <option value="is_blink">Eyes Closed</option>
+        <option value="sharpness">Sharpness</option>
+        <option value="quality_score">Quality Score</option>
+        <option value="aesthetic_score">Aesthetic Score</option>
+        <option value="xmp_rating">Star Rating</option>
+        <option value="xmp_label">Color Label</option>
+        <option value="any_smile">Smiling</option>
+        <option value="any_eye_contact">Eye Contact</option>
+        <option value="exposure_status">Exposure</option>
+        <option value="has_gps">Has GPS</option>
+        <option value="has_develop_edits">Developed Edits</option>
+        <option value="media_type">Media Type</option>
+      </select>
+      <select class="input-select culling-cond-op">
+        <option value="eq">=</option>
+        <option value="neq">&ne;</option>
+        <option value="lt">&lt;</option>
+        <option value="lte">&le;</option>
+        <option value="gt">&gt;</option>
+        <option value="gte">&ge;</option>
+        <option value="contains">contains</option>
+      </select>
+      <input type="text" class="text-input culling-cond-val" style="width:110px;" />
+      <select class="input-select culling-cond-bool hidden">
+        <option value="true">Yes</option>
+        <option value="false">No</option>
+      </select>
+      <button type="button" class="icon-btn icon-btn-sm" data-remove-row="1" title="Remove condition">&times;</button>
+    `;
+    const fSel = row.querySelector(".culling-cond-field");
+    const opSel = row.querySelector(".culling-cond-op");
+    const vInp = row.querySelector(".culling-cond-val");
+    const bSel = row.querySelector(".culling-cond-bool");
+    if (fSel) fSel.value = cond.field || "sharpness";
+    if (opSel) opSel.value = cond.op || "eq";
+    this._syncCullingCondRowInputs(row);
+    const meta = this._getCullingFieldMeta(fSel?.value);
+    if (meta.kind === "bool" && bSel) {
+      bSel.value = cond.value ? "true" : "false";
+    } else if (vInp) {
+      vInp.value = cond.value !== undefined && cond.value !== null ? String(cond.value) : "";
+    }
+    this.el.cullingRulesCondList.appendChild(row);
+  }
+
+  _syncCullingCondRowInputs(row) {
+    if (!row) return;
+    const field = row.querySelector(".culling-cond-field")?.value || "sharpness";
+    const opSel = row.querySelector(".culling-cond-op");
+    const vInp = row.querySelector(".culling-cond-val");
+    const bSel = row.querySelector(".culling-cond-bool");
+    const meta = this._getCullingFieldMeta(field);
+    if (meta.kind === "bool") {
+      vInp?.classList.add("hidden");
+      bSel?.classList.remove("hidden");
+      if (opSel && !["eq", "neq"].includes(opSel.value)) opSel.value = "eq";
+    } else {
+      vInp?.classList.remove("hidden");
+      bSel?.classList.add("hidden");
+      if (vInp) vInp.type = meta.kind === "num" ? "number" : "text";
+    }
+  }
+
+  _appendCullingActionRow(act = { type: "mark_reject" }) {
+    if (!this.el.cullingRulesActList) return;
+    const row = document.createElement("div");
+    row.className = "culling-editor-row";
+    row.innerHTML = `
+      <select class="input-select culling-act-type">
+        <option value="mark_reject">Mark Rejected</option>
+        <option value="mark_winner">Mark &#9733; Winner</option>
+        <option value="set_rating">Set Star Rating</option>
+        <option value="set_label">Set Color Label</option>
+        <option value="add_tag">Add Tag</option>
+        <option value="queue_darktable">Queue to darktable</option>
+      </select>
+      <input type="text" class="text-input culling-act-val hidden" style="width:140px;" placeholder="Value" />
+      <select class="input-select culling-act-label hidden">
+        <option value="Red">Red</option>
+        <option value="Yellow">Yellow</option>
+        <option value="Green">Green</option>
+        <option value="Blue">Blue</option>
+        <option value="Purple">Purple</option>
+      </select>
+      <button type="button" class="icon-btn icon-btn-sm" data-remove-row="1" title="Remove action">&times;</button>
+    `;
+    const tSel = row.querySelector(".culling-act-type");
+    const vInp = row.querySelector(".culling-act-val");
+    const lSel = row.querySelector(".culling-act-label");
+    if (tSel) tSel.value = act.type || "mark_reject";
+    this._syncCullingActRowInputs(row);
+    if (act.type === "set_label" && lSel && act.value) lSel.value = String(act.value);
+    else if (vInp && act.value !== undefined) vInp.value = String(act.value);
+    this.el.cullingRulesActList.appendChild(row);
+  }
+
+  _syncCullingActRowInputs(row) {
+    if (!row) return;
+    const atype = row.querySelector(".culling-act-type")?.value || "mark_reject";
+    const vInp = row.querySelector(".culling-act-val");
+    const lSel = row.querySelector(".culling-act-label");
+    if (atype === "set_label") {
+      vInp?.classList.add("hidden");
+      lSel?.classList.remove("hidden");
+    } else if (atype === "set_rating" || atype === "add_tag") {
+      lSel?.classList.add("hidden");
+      vInp?.classList.remove("hidden");
+      if (vInp) {
+        vInp.type = atype === "set_rating" ? "number" : "text";
+        vInp.placeholder = atype === "set_rating" ? "1..5 (or -1)" : "GlassBox|Review";
+        if (!vInp.value) vInp.value = atype === "set_rating" ? "4" : "GlassBox|Review";
+      }
+    } else {
+      vInp?.classList.add("hidden");
+      lSel?.classList.add("hidden");
+    }
+  }
+
+  _readCullingEditorConditions() {
+    const rows = [...(this.el.cullingRulesCondList?.querySelectorAll(".culling-editor-row") || [])];
+    return rows.map((row) => {
+      const field = row.querySelector(".culling-cond-field")?.value || "sharpness";
+      const op = row.querySelector(".culling-cond-op")?.value || "eq";
+      const meta = this._getCullingFieldMeta(field);
+      let value;
+      if (meta.kind === "bool") {
+        value = row.querySelector(".culling-cond-bool")?.value === "true";
+      } else if (meta.kind === "num") {
+        value = Number(row.querySelector(".culling-cond-val")?.value || 0);
+      } else {
+        value = String(row.querySelector(".culling-cond-val")?.value || "").trim();
+      }
+      return { field, op, value };
+    });
+  }
+
+  _readCullingEditorActions() {
+    const rows = [...(this.el.cullingRulesActList?.querySelectorAll(".culling-editor-row") || [])];
+    return rows.map((row) => {
+      const type = row.querySelector(".culling-act-type")?.value || "mark_reject";
+      if (type === "set_label") {
+        return { type, value: row.querySelector(".culling-act-label")?.value || "Red" };
+      }
+      if (type === "set_rating") {
+        return { type, value: Number(row.querySelector(".culling-act-val")?.value || 0) };
+      }
+      if (type === "add_tag") {
+        return { type, value: String(row.querySelector(".culling-act-val")?.value || "GlassBox|Review").trim() };
+      }
+      return { type };
+    });
+  }
+
   _getCurrentCullingRulePayload() {
     const selId = this.el.cullingRulesSelect?.value || "";
-    const base = (this._cullingRulesCatalog || []).find((r) => r.id === selId);
-    if (!base) return null;
+    const base = (this._cullingRulesCatalog || []).find((r) => r.id === selId) || {};
+    const conditions = this._readCullingEditorConditions();
+    const actions = this._readCullingEditorActions();
     return {
       ...base,
+      name: String(this.el.cullingRulesName?.value || base.name || "Custom Rule").trim(),
       match: this.el.cullingRulesMatch?.value || base.match || "all",
       protect_edited: Boolean(this.el.cullingRulesProtectEdited?.checked),
       protect_winners: Boolean(this.el.cullingRulesProtectWinners?.checked),
+      conditions: conditions.length ? conditions : (base.conditions || []),
+      actions: actions.length ? actions : (base.actions || []),
     };
+  }
+
+  _renderCullingRuleHumanSummary() {
+    if (!this.el.cullingRulesSummary) return;
+    const rule = this._getCurrentCullingRulePayload();
+    if (!rule) return;
+    const joiner = rule.match === "any" ? "OR" : "AND";
+    const condHtml = (rule.conditions || [])
+      .map((c) => `<span class="culling-rule-chip">${escHtml(this._formatCullingConditionHuman(c))}</span>`)
+      .join(`<span class="culling-rule-join">${joiner}</span>`);
+    const actHtml = (rule.actions || [])
+      .map((a) => `<span class="culling-rule-chip is-action">${escHtml(this._formatCullingActionHuman(a))}</span>`)
+      .join("");
+    this.el.cullingRulesSummary.innerHTML =
+      `<span class="culling-rule-join">When:</span> ${condHtml} <span class="culling-rule-join">&rarr; Then:</span> ${actHtml}`;
   }
 
   _renderSelectedCullingRule() {
@@ -4935,14 +5245,60 @@ export class LibraryView {
     if (this.el.cullingRulesProtectEdited) this.el.cullingRulesProtectEdited.checked = rule.protect_edited !== false;
     if (this.el.cullingRulesProtectWinners) this.el.cullingRulesProtectWinners.checked = rule.protect_winners !== false;
     if (this.el.cullingRulesDesc) this.el.cullingRulesDesc.textContent = rule.description || "";
-    if (this.el.cullingRulesSummary) {
-      const condText = (rule.conditions || [])
-        .map((c) => `${c.field} ${c.op} ${JSON.stringify(c.value)}`)
-        .join(rule.match === "any" ? " OR " : " AND ");
-      const actText = (rule.actions || [])
-        .map((a) => (a.value !== undefined ? `${a.type}(${a.value})` : a.type))
-        .join(", ");
-      this.el.cullingRulesSummary.textContent = `IF (${condText}) → THEN [${actText}]`;
+    if (this.el.cullingRulesName) this.el.cullingRulesName.value = rule.builtin ? `${rule.name} (Custom)` : (rule.name || "");
+    this.el.btnCullingRulesDelete?.classList.toggle("hidden", Boolean(rule.builtin));
+    if (this.el.cullingRulesCondList) {
+      this.el.cullingRulesCondList.innerHTML = "";
+      (rule.conditions || []).forEach((c) => this._appendCullingConditionRow(c));
+    }
+    if (this.el.cullingRulesActList) {
+      this.el.cullingRulesActList.innerHTML = "";
+      (rule.actions || []).forEach((a) => this._appendCullingActionRow(a));
+    }
+    this._renderCullingRuleHumanSummary();
+  }
+
+  async saveCustomCullingRule() {
+    const payload = this._getCurrentCullingRulePayload();
+    if (!payload) return;
+    if (payload.builtin) {
+      delete payload.id;
+      delete payload.builtin;
+    }
+    try {
+      const res = await this.apiFetch("/api/library/culling-rules", {
+        method: "POST",
+        body: payload,
+      });
+      this.showToast(`Saved rule "${res.rule?.name || payload.name}".`, "success");
+      const savedId = res.rule?.id;
+      const listData = await this.apiFetch("/api/library/culling-rules");
+      this._cullingRulesCatalog = [...(listData?.presets || []), ...(listData?.rules || [])];
+      if (this.el.cullingRulesSelect) {
+        this.el.cullingRulesSelect.innerHTML = this._cullingRulesCatalog
+          .map(
+            (r) =>
+              `<option value="${escHtml(String(r.id || ""))}">${r.builtin ? "[Preset] " : ""}${escHtml(String(r.name || ""))}</option>`
+          )
+          .join("");
+        if (savedId) this.el.cullingRulesSelect.value = savedId;
+      }
+      this._renderSelectedCullingRule();
+    } catch (err) {
+      this.showToast(`Could not save rule: ${err?.message || err}`, "error");
+    }
+  }
+
+  async deleteSelectedCullingRule() {
+    const selId = this.el.cullingRulesSelect?.value || "";
+    const rule = (this._cullingRulesCatalog || []).find((r) => r.id === selId);
+    if (!rule || rule.builtin) return;
+    try {
+      await this.apiFetch(`/api/library/culling-rules/${encodeURIComponent(selId)}`, { method: "DELETE" });
+      this.showToast(`Deleted rule "${rule.name}".`, "info");
+      this.openCullingRulesModal();
+    } catch (err) {
+      this.showToast(`Could not delete rule: ${err?.message || err}`, "error");
     }
   }
 
@@ -4966,10 +5322,11 @@ export class LibraryView {
         const samples = Array.isArray(res.sample_items) ? res.sample_items : [];
         this.el.cullingRulesDryrunSamples.innerHTML = samples.length
           ? samples
-              .map(
-                (s) =>
-                  `<span class="pill" title="${escHtml(String(s.path || ""))}">${escHtml(String(s.filename || ""))}</span>`
-              )
+              .map((s) => {
+                const thumbUrl = `/api/thumbnail?path=${encodeURIComponent(String(s.path || ""))}&size=128`;
+                const fname = escHtml(String(s.filename || ""));
+                return `<div class="culling-dryrun-thumb" title="${escHtml(String(s.path || ""))}"><img src="${thumbUrl}" alt="${fname}" loading="lazy" /><span>${fname}</span></div>`;
+              })
               .join("")
           : `<span style="font-size:12px;color:var(--text-muted);">No matching photos in current view.</span>`;
       }

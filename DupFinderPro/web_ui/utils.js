@@ -314,3 +314,347 @@ export function renderXmpTagPillsHtml(meta, isGrid = false) {
   }
   return out.join("");
 }
+
+// ---------------------------------------------------------------------------
+// Zero-Build Lightweight i18n Engine (EN / DE / FR — v9.25.0)
+// ---------------------------------------------------------------------------
+
+export const UI_LANG_STORAGE_KEY = "glassbox_ui_lang";
+export const SUPPORTED_UI_LANGS = ["en", "de", "fr"];
+
+export const I18N_DICTIONARIES = {
+  en: {
+    "ws.session": "Session",
+    "ws.library": "Library",
+    "nav.results": "Results",
+    "nav.dashboard": "Dashboard",
+    "nav.vault": "Vault",
+    "hdr.undo": "Undo",
+    "hdr.redo": "Redo",
+    "hdr.settings": "Settings",
+    "settings.tab.general": "General",
+    "settings.tab.culling": "Culling",
+    "settings.tab.catalog": "Catalog",
+    "settings.tab.ai": "AI",
+    "settings.tab.about": "About",
+    "settings.ui_language": "Interface Language",
+    "lib.search_placeholder": "Search keywords, EXIF, faces, people, OCR (e.g. kid, eyecontact, <50mm, 2024, text:marathon)...",
+    "lib.view.grid": "Grid",
+    "lib.view.map": "Map",
+    "lib.add_folder": "+ Add Folder",
+    "lib.sync": "Sync Library",
+    "lib.stack_similar": "Stack Similar",
+    "lib.menu.ai": "AI & Culling ▾",
+    "lib.menu.batch": "Import & Export ▾",
+    "lib.menu.catalog": "Catalog ▾",
+    "lib.highlights": "Highlights",
+    "lib.rules": "Rules…",
+    "lib.survey": "Survey Page",
+    "lib.find_person": "Find Person",
+    "lib.ask_vlm": "Ask VLM",
+    "lib.scan_ocr": "Scan OCR",
+    "lib.index_videos": "Index Videos",
+    "lib.import_card": "💾 Import Card…",
+    "lib.copy_folder": "Copy to Folder…",
+    "lib.batch_rename": "Batch Rename…",
+    "lib.photobook": "Photobook…",
+    "lib.gallery_print": "Gallery / Print…",
+    "lib.check_session": "Check in Session",
+    "lib.dt_import": "darktable Import",
+    "lib.xmp_conflicts": "XMP Conflicts",
+    "lib.edited_view": "Edited View",
+    "lib.inspector": "Inspector",
+    "lib.stack.visual": "Visual Similar",
+    "lib.stack.burst": "Time-Burst Series",
+    "sess.review": "Review Mode",
+    "sess.survey": "Survey",
+    "sess.check_library": "Check in Library",
+    "sess.auto_tag": "Auto-Tag",
+    "sess.trash": "Trash",
+    "sess.quarantine": "Quarantine",
+    "sess.vault": "Vault",
+    "sess.hardlink": "Hardlink",
+    "sess.filter.all": "All",
+    "sess.filter.culling": "Culling ▾",
+    "ctx.sec.view_cull": "View & Cull",
+    "ctx.sec.metadata": "Metadata & GPS",
+    "ctx.sec.tools": "Tools & File",
+    "ctx.group.ai": "AI & Analysis",
+    "ctx.group.file": "File & Organize",
+    "ctx.open_file": "Open File",
+    "ctx.compare_ab": "Compare A/B (Side-by-Side / Wipe)",
+    "ctx.compare_n": "Compare {n} Selected (Side-by-Side / Wipe)",
+    "ctx.open_folder": "Open Containing Folder",
+    "ctx.copy_path": "Copy Path",
+    "ctx.rename_file": "Rename File…",
+    "ctx.batch_rename": "Batch Rename…",
+    "ctx.fix_exif_date": "Fix Date from EXIF / Video Metadata",
+    "ctx.find_similar": "Find Similar Images…",
+    "ctx.auto_tag": "Auto-Tag This Photo…",
+    "ctx.identify_faces": "Assign / Train Faces…",
+    "ctx.extract_ocr": "Extract Text (OCR)…",
+    "ctx.edit_xmp": "Edit XMP Metadata…",
+    "ctx.apply_xmp_tpl": "Apply XMP Template",
+    "ctx.tpl_loading": "Loading templates…",
+    "ctx.tpl_empty": "No templates saved yet",
+    "ctx.tpl_error": "Could not load templates",
+    "ctx.tpl_manage": "+ Manage Templates…",
+    "ctx.assign_gps": "Assign GPS Location on Map…",
+    "ctx.assign_gps_n": "Assign GPS Location ({n} photos)…",
+    "ctx.vlm_caption": "Generate AI Captions (.xmp)…",
+    "ctx.vlm_compare": "Compare Selected with Local VLM…",
+    "ctx.add_album": "Add to Album…",
+    "ctx.export_gallery": "Export HTML Gallery / Sheet…",
+    "ctx.open_survey": "Open in Survey View…",
+    "ctx.mark_winner": "★ Mark as Winner",
+    "ctx.remove_winner": "Remove ★ Winner",
+    "ctx.mark_rejected": "✕ Mark as Rejected",
+    "ctx.remove_rejected": "Remove Rejected",
+    "ctx.toggle_select": "Toggle Selection",
+    "ctx.select_photo": "Select Photo",
+    "ctx.deselect_photo": "Remove from Selection",
+    "ctx.protected_locked": "Protected (Locked)",
+  },
+  de: {
+    "ws.session": "Sitzung",
+    "ws.library": "Bibliothek",
+    "nav.results": "Ergebnisse",
+    "nav.dashboard": "Übersicht",
+    "nav.vault": "Tresor",
+    "hdr.undo": "Rückgängig",
+    "hdr.redo": "Wiederholen",
+    "hdr.settings": "Einstellungen",
+    "settings.tab.general": "Allgemein",
+    "settings.tab.culling": "Auswahl",
+    "settings.tab.catalog": "Katalog",
+    "settings.tab.ai": "KI",
+    "settings.tab.about": "Über",
+    "settings.ui_language": "Oberflächensprache",
+    "lib.search_placeholder": "Suche nach Stichwörtern, EXIF, Gesichtern, Personen, OCR (z.B. <50mm, 2024, text:marathon)...",
+    "lib.view.grid": "Raster",
+    "lib.view.map": "Karte",
+    "lib.add_folder": "+ Ordner",
+    "lib.sync": "Synchronisieren",
+    "lib.stack_similar": "Ähnliche stapeln",
+    "lib.menu.ai": "KI & Auswahl ▾",
+    "lib.menu.batch": "Import & Export ▾",
+    "lib.menu.catalog": "Katalog ▾",
+    "lib.highlights": "Highlights",
+    "lib.rules": "Regeln…",
+    "lib.survey": "Auswahl-Grid",
+    "lib.find_person": "Person suchen",
+    "lib.ask_vlm": "VLM fragen",
+    "lib.scan_ocr": "OCR scannen",
+    "lib.index_videos": "Videos indizieren",
+    "lib.import_card": "💾 Karte importieren…",
+    "lib.copy_folder": "In Ordner kopieren…",
+    "lib.batch_rename": "Stapel-Umbenennung…",
+    "lib.photobook": "Fotobuch…",
+    "lib.gallery_print": "Galerie / Druck…",
+    "lib.check_session": "In Sitzung prüfen",
+    "lib.dt_import": "darktable Import",
+    "lib.xmp_conflicts": "XMP-Konflikte",
+    "lib.edited_view": "Bearbeitet",
+    "lib.inspector": "Inspektor",
+    "lib.stack.visual": "Visuell ähnlich",
+    "lib.stack.burst": "Serienbilder",
+    "sess.review": "Prüfmodus",
+    "sess.survey": "Auswahl-Grid",
+    "sess.check_library": "In Bibliothek",
+    "sess.auto_tag": "Auto-Tag",
+    "sess.trash": "Papierkorb",
+    "sess.quarantine": "Quarantäne",
+    "sess.vault": "Tresor",
+    "sess.hardlink": "Hardlink",
+    "sess.filter.all": "Alle",
+    "sess.filter.culling": "Auswahl ▾",
+    "ctx.sec.view_cull": "Ansicht & Auswahl",
+    "ctx.sec.metadata": "Metadaten & GPS",
+    "ctx.sec.tools": "Werkzeuge & Datei",
+    "ctx.group.ai": "KI & Analyse",
+    "ctx.group.file": "Datei & Organisieren",
+    "ctx.open_file": "Datei öffnen",
+    "ctx.compare_ab": "A/B vergleichen (Nebeneinander / Wischen)",
+    "ctx.compare_n": "{n} Ausgewählte vergleichen (Nebeneinander / Wischen)",
+    "ctx.open_folder": "Ordner öffnen",
+    "ctx.copy_path": "Pfad kopieren",
+    "ctx.rename_file": "Umbenennen…",
+    "ctx.batch_rename": "Stapel-Umbenennung…",
+    "ctx.fix_exif_date": "Datum aus EXIF / Video-Metadaten korrigieren",
+    "ctx.find_similar": "Ähnliche Bilder suchen…",
+    "ctx.auto_tag": "Foto automatisch verschlagworten…",
+    "ctx.identify_faces": "Gesichter zuweisen / trainieren…",
+    "ctx.extract_ocr": "Text extrahieren (OCR)…",
+    "ctx.edit_xmp": "XMP-Metadaten bearbeiten…",
+    "ctx.apply_xmp_tpl": "XMP-Vorlage anwenden",
+    "ctx.tpl_loading": "Lade Vorlagen…",
+    "ctx.tpl_empty": "Noch keine Vorlagen gespeichert",
+    "ctx.tpl_error": "Vorlagen konnten nicht geladen werden",
+    "ctx.tpl_manage": "+ Vorlagen verwalten…",
+    "ctx.assign_gps": "GPS auf Karte zuweisen…",
+    "ctx.assign_gps_n": "GPS zuweisen ({n} Fotos)…",
+    "ctx.vlm_caption": "KI-Bildbeschreibungen erzeugen (.xmp)…",
+    "ctx.vlm_compare": "Auswahl mit lokalem VLM vergleichen…",
+    "ctx.add_album": "Zu Album hinzufügen…",
+    "ctx.export_gallery": "HTML-Galerie / Kontaktbogen exportieren…",
+    "ctx.open_survey": "Im Auswahl-Grid öffnen…",
+    "ctx.mark_winner": "★ Als Gewinner markieren",
+    "ctx.remove_winner": "★ Gewinner entfernen",
+    "ctx.mark_rejected": "✕ Als abgelehnt markieren",
+    "ctx.remove_rejected": "Abgelehnt entfernen",
+    "ctx.toggle_select": "Auswahl umschalten",
+    "ctx.select_photo": "Foto auswählen",
+    "ctx.deselect_photo": "Aus Auswahl entfernen",
+    "ctx.protected_locked": "Geschützt (Gesperrt)",
+  },
+  fr: {
+    "ws.session": "Session",
+    "ws.library": "Bibliothèque",
+    "nav.results": "Résultats",
+    "nav.dashboard": "Tableau de bord",
+    "nav.vault": "Coffre",
+    "hdr.undo": "Annuler",
+    "hdr.redo": "Rétablir",
+    "hdr.settings": "Paramètres",
+    "settings.tab.general": "Général",
+    "settings.tab.culling": "Tri",
+    "settings.tab.catalog": "Catalogue",
+    "settings.tab.ai": "IA",
+    "settings.tab.about": "À propos",
+    "settings.ui_language": "Langue de l'interface",
+    "lib.search_placeholder": "Rechercher mots-clés, EXIF, visages, personnes, OCR (ex. <50mm, 2024, text:marathon)...",
+    "lib.view.grid": "Grille",
+    "lib.view.map": "Carte",
+    "lib.add_folder": "+ Dossier",
+    "lib.sync": "Synchroniser",
+    "lib.stack_similar": "Empiler similaires",
+    "lib.menu.ai": "IA & Tri ▾",
+    "lib.menu.batch": "Import & Export ▾",
+    "lib.menu.catalog": "Catalogue ▾",
+    "lib.highlights": "Temps forts",
+    "lib.rules": "Règles…",
+    "lib.survey": "Grille de tri",
+    "lib.find_person": "Trouver personne",
+    "lib.ask_vlm": "Demander au VLM",
+    "lib.scan_ocr": "Scanner OCR",
+    "lib.index_videos": "Indexer vidéos",
+    "lib.import_card": "💾 Importer carte…",
+    "lib.copy_folder": "Copier vers dossier…",
+    "lib.batch_rename": "Renommage par lot…",
+    "lib.photobook": "Livre photo…",
+    "lib.gallery_print": "Galerie / Impression…",
+    "lib.check_session": "Vérifier en session",
+    "lib.dt_import": "Import darktable",
+    "lib.xmp_conflicts": "Conflits XMP",
+    "lib.edited_view": "Vue éditée",
+    "lib.inspector": "Inspecteur",
+    "lib.stack.visual": "Similaires visuels",
+    "lib.stack.burst": "Rafales temporelles",
+    "sess.review": "Mode revue",
+    "sess.survey": "Grille de tri",
+    "sess.check_library": "Voir en bibliothèque",
+    "sess.auto_tag": "Auto-Tag",
+    "sess.trash": "Corbeille",
+    "sess.quarantine": "Quarantaine",
+    "sess.vault": "Coffre",
+    "sess.hardlink": "Lien physique",
+    "sess.filter.all": "Tous",
+    "sess.filter.culling": "Tri ▾",
+    "ctx.sec.view_cull": "Vue & Tri",
+    "ctx.sec.metadata": "Métadonnées & GPS",
+    "ctx.sec.tools": "Outils & Fichier",
+    "ctx.group.ai": "IA & Analyse",
+    "ctx.group.file": "Fichier & Organiser",
+    "ctx.open_file": "Ouvrir le fichier",
+    "ctx.compare_ab": "Comparer A/B (Côte à côte / Balayage)",
+    "ctx.compare_n": "Comparer {n} sélectionnés (Côte à côte / Balayage)",
+    "ctx.open_folder": "Ouvrir le dossier",
+    "ctx.copy_path": "Copier le chemin",
+    "ctx.rename_file": "Renommer…",
+    "ctx.batch_rename": "Renommage par lot…",
+    "ctx.fix_exif_date": "Corriger la date (EXIF / Vidéo)",
+    "ctx.find_similar": "Trouver des images similaires…",
+    "ctx.auto_tag": "Auto-taguer cette photo…",
+    "ctx.identify_faces": "Assigner / entraîner les visages…",
+    "ctx.extract_ocr": "Extraire le texte (OCR)…",
+    "ctx.edit_xmp": "Modifier métadonnées XMP…",
+    "ctx.apply_xmp_tpl": "Appliquer modèle XMP",
+    "ctx.tpl_loading": "Chargement des modèles…",
+    "ctx.tpl_empty": "Aucun modèle enregistré",
+    "ctx.tpl_error": "Impossible de charger les modèles",
+    "ctx.tpl_manage": "+ Gérer les modèles…",
+    "ctx.assign_gps": "Assigner GPS sur la carte…",
+    "ctx.assign_gps_n": "Assigner GPS ({n} photos)…",
+    "ctx.vlm_caption": "Générer légendes IA (.xmp)…",
+    "ctx.vlm_compare": "Comparer la sélection avec VLM local…",
+    "ctx.add_album": "Ajouter à l'album…",
+    "ctx.export_gallery": "Exporter galerie HTML / planche…",
+    "ctx.open_survey": "Ouvrir en grille de tri…",
+    "ctx.mark_winner": "★ Marquer comme gagnant",
+    "ctx.remove_winner": "Retirer ★ gagnant",
+    "ctx.mark_rejected": "✕ Marquer comme rejeté",
+    "ctx.remove_rejected": "Retirer le rejet",
+    "ctx.toggle_select": "Basculer la sélection",
+    "ctx.select_photo": "Sélectionner la photo",
+    "ctx.deselect_photo": "Retirer de la sélection",
+    "ctx.protected_locked": "Protégé (Verrouillé)",
+  },
+};
+
+export function normalizeUiLanguage(lang) {
+  const low = String(lang || "").trim().toLowerCase().slice(0, 2);
+  return SUPPORTED_UI_LANGS.includes(low) ? low : "en";
+}
+
+export function getUiLanguage() {
+  try {
+    const saved = localStorage.getItem(UI_LANG_STORAGE_KEY);
+    if (saved) return normalizeUiLanguage(saved);
+  } catch {
+    // ignore storage errors
+  }
+  return "en";
+}
+
+export function t(key, fallback = "", lang = null) {
+  const eff = normalizeUiLanguage(lang || getUiLanguage());
+  const dict = I18N_DICTIONARIES[eff] || I18N_DICTIONARIES.en;
+  if (Object.prototype.hasOwnProperty.call(dict, key)) return dict[key];
+  if (Object.prototype.hasOwnProperty.call(I18N_DICTIONARIES.en, key)) return I18N_DICTIONARIES.en[key];
+  return fallback || key;
+}
+
+export function applyUiTranslations(root = document, lang = null) {
+  const eff = normalizeUiLanguage(lang || getUiLanguage());
+  if (!root || typeof root.querySelectorAll !== "function") return eff;
+  try {
+    if (root === document && document.documentElement) {
+      document.documentElement.lang = eff;
+    }
+  } catch {
+    // ignore
+  }
+  root.querySelectorAll("[data-i18n]").forEach((node) => {
+    const key = node.getAttribute("data-i18n");
+    if (!key) return;
+    const translated = t(key, node.textContent || "", eff);
+    if (translated) node.textContent = translated;
+  });
+  root.querySelectorAll("[data-i18n-placeholder]").forEach((node) => {
+    const key = node.getAttribute("data-i18n-placeholder");
+    if (!key) return;
+    const translated = t(key, node.getAttribute("placeholder") || "", eff);
+    if (translated) node.setAttribute("placeholder", translated);
+  });
+  return eff;
+}
+
+export function setUiLanguage(lang, root = document) {
+  const eff = normalizeUiLanguage(lang);
+  try {
+    localStorage.setItem(UI_LANG_STORAGE_KEY, eff);
+  } catch {
+    // ignore
+  }
+  return applyUiTranslations(root, eff);
+}

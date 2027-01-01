@@ -1,4 +1,4 @@
-# GlassBox Photo v9.23.2
+# GlassBox Photo v9.25.2
 
 [![Latest Release](https://img.shields.io/github/v/release/hidavid-hub/Glassbox-photo?style=flat-square)](https://github.com/hidavid-hub/Glassbox-photo/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/hidavid-hub/Glassbox-photo/total?style=flat-square&color=brightgreen)](https://github.com/hidavid-hub/Glassbox-photo/releases)
@@ -25,7 +25,7 @@
 ---
 
 ## Table of Contents
-1. [What's New in v9.23.2](#whats-new-in-v9232)
+1. [What's New in v9.25.2](#whats-new-in-v9252)
 2. [Two Clean Workspaces: Session vs. Library](#two-clean-workspaces-session-vs-library)
 3. [Session Mode — 9 Scan & Search Engines](#session-mode--9-scan--search-engines)
 4. [Persistent Library Mode, World Map & Time Travel](#persistent-library-mode-world-map--time-travel)
@@ -42,11 +42,13 @@
 
 ---
 
-## What's New in v9.23.2
+## What's New in v9.25.2
 
 | Feature | Highlights |
 | :--- | :--- |
-| **Visual Culling Rule Engine (`v9.23.0 – v9.23.2`)** | Safe declarative JSON rule engine (`backend/culling_rules.py`, zero `eval()`), 5 curated starter presets (*Reject Closed Eyes or Very Blurry*, *Queue 5★ Green Keepers to darktable*, *Mark Smiling Eye-Contact Portraits*, *Flag Overexposed Unrated*, *Tag Missing GPS*), **`Rules…`** modal in Library Mode with mandatory read-only **Dry-Run Preview**, automatic protection for developed edits, `★ Winners` & reference folders, and byte-exact **`Ctrl+Z` / `Ctrl+Y`** Undo/Redo (`ApplyCullingRuleCommand`). |
+| **Multi-Language UI (`EN / DE / FR`), Grouped Context Menu & Session Polish (`v9.25.0 – v9.25.2`)** | Lightweight zero-build i18n engine (`web_ui/utils.js`) with live **`Interface Language`** selector (`English`, `Deutsch`, `Français`) in **Settings → General**, 100 % EN/DE/FR coverage across Topbar, Session Mode, Library Mode & Context Menu; visually decluttered **Grouped Right-Click Context Menu** (`View & Cull`, `Metadata & GPS`, `AI & Analysis ▸`, `File & Organize ▸` with smart viewport flip-left/flip-up); wrapped Session Inspector toolbar with zero right-edge clipping; right-click **`Compare A/B (Side-by-Side / Wipe)`** directly in Session Mode; and Block-2 Security, Bandit & Regression Gate. |
+| **Archive Forensics 2.0 & 3-2-1 Backup Repair (`v9.24.0 – v9.24.2`)** | Read-only **Primary vs. Backup Sidecar Diff Engine** (`audit_sidecar_drift`, `POST /api/backup/sidecar-diff`) comparing `.xmp`, `.pp3`, `.arp`, `.dop` & `.cos` via SHA-256 & mtime; **Guided Double-Verified Bit-Rot Repair** (`repair_bitrot_from_backup`, `POST /api/integrity/repair`) that verifies healthy backup SHA-256, quarantines damaged files into `~/.GlassBoxPhoto/bitrot_quarantine/` first, double-verifies the temp copy, and swaps atomically via `os.replace()`; and 1-click **Exportable Archive Health & 3-2-1 Compliance Report** (`POST /api/backup/health-report`, self-contained offline `@media print` HTML/PDF). |
+| **Visual Culling Rules 2.0 & Toolbar Surface Cleanup (`v9.23.0 – v9.23.4`)** | Safe declarative JSON rule engine (`backend/culling_rules.py`, zero `eval()`), 5 curated starter presets, human-readable chips, **`72×72` visual Dry-Run Thumbnail Grid**, collapsible **Custom Rule Editor** (`Save Rule` / `Delete`), automatic protection for developed edits, `★ Winners` & reference folders, byte-exact **`Ctrl+Z` / `Ctrl+Y`** Undo/Redo (`ApplyCullingRuleCommand`), and a calm **single-row Library Toolbar** grouping secondary tools into **`AI & Culling ▾`**, **`Import & Export ▾`**, and **`Catalog ▾`** with zero feature loss. |
 | **Official Linux Native Packaging (`v9.22.0 – v9.22.2`)** | Reproducible Linux x86_64 AppImage builder (`build_appimage.py`) & parallel `ubuntu-latest` job in `.github/workflows/release.yml`, rootless `.desktop` + KDE Dolphin / GNOME Nautilus / XFCE Thunar file-manager integration (`utils/linux_desktop.py`), and Wayland/X11/Headless WebKitGTK hardening in `main.py`. |
 | **500k+ Archive Performance & Smart Prewarming (`v9.21.0 – v9.21.2`)** | 7 composite SQLite covering indexes + zero-count keyset pagination (`skip_count=1`, **`3.96 ms` median page turns** on 500,000-photo benchmarks — `12.5×` faster than deep `OFFSET`), idle-yielding post-ingest WebP `ThumbPrewarmer` for `OfflineThumbCache`, and automated scale + `tracemalloc` memory-hygiene tests. |
 | :--- | :--- |

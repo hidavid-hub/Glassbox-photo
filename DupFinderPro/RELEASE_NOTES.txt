@@ -1,9 +1,136 @@
 ================================================================================
 GLASSBOX PHOTO — RELEASE NOTES
-Version: 9.23.2
+Version: 9.25.2
 Date:    2027-01-01
 ================================================================================
 
+v9.25.2 — GROUPED CONTEXT MENU, SESSION COMPARE A/B & BLOCK-2 SECURITY GATE
+--------------------------------------------------------------------------------
+1. Visually Grouped Right-Click Context Menu (`web_ui/index.html`,
+   `web_ui/styles_modals.css`, `web_ui/styles.css`, `web_ui/app.js`,
+   `web_ui/utils.js`):
+   - Reorganized the flat 21-item right-click menu (shared by Session & Library)
+     into 3 crisp sections (`View & Cull`, `Metadata & GPS`, `Tools & File`)
+     with 2 compact hover/click submenus (`AI & Analysis ▸` and
+     `File & Organize ▸`), keeping frequent culling/metadata actions 1-click
+     with zero feature loss and smart viewport `flip-left` / `flip-up` positioning.
+   - Completed 100% EN / DE / FR translations for every static and dynamic
+     context menu label (`Compare A/B`, `Assign GPS (N photos)…`,
+     `★ Mark as Winner`, `✕ Mark as Rejected`, `Select / Deselect`, XMP
+     template submenu states).
+
+2. Session Mode Compare A/B Fix (`web_ui/app.js`):
+   - Fixed right-click **`Compare A/B (Side-by-Side / Wipe)`** in Session Mode
+     to launch the fullscreen `reviewOverlay` Side-by-Side / Wipe comparison
+     (matching Library Mode 1:1) and sync Inspector A/B when both photos belong
+     to the same set.
+
+3. Block-2 Security, Bandit, Contract & Regression Gate + Illustrated Manual:
+   - Verified `tools/audit_contracts.py` (`APP_VERSION=9.25.2`), Bandit
+     security scan (`-ll`), and full regression test suite.
+   - Added 3 new illustrated manual screenshots (`42_archive_forensics_bitrot_repair.png`,
+     `43_multilang_grouped_context_menu.png`, `44_session_inspector_compare_ab.png`)
+     across `USER_MANUAL.md` and `USER_MANUAL.html` (44/44 total screenshots).
+
+================================================================================
+v9.25.1 — COMPLETE 3-LANGUAGE COVERAGE (SESSION, LIBRARY, HEADER & CONTEXT MENU)
+--------------------------------------------------------------------------------
+1. Full EN / DE / FR UI Coverage (`web_ui/utils.js`, `web_ui/index.html`):
+   - Expanded `I18N_DICTIONARIES` to 60+ keys with `data-i18n-placeholder`
+     support across Topbar (`Session`, `Library`, `Results`, `Dashboard`,
+     `Vault`, `Undo`, `Redo`, `Settings`), Session Mode (`Review Mode`,
+     `Survey`, `Check in Library`, `Trash`, `Quarantine`, `Vault`, `Hardlink`,
+     `All`, `Culling ▾`), Library Mode (all toolbar buttons, search input
+     placeholder, `AI & Culling ▾`, `Import & Export ▾`, `Catalog ▾` dropdown
+     items, and Stack Mode toggle), and Context Menu actions.
+   - Automated Node parity test verifying 100% EN / DE / FR coverage for every
+     `data-i18n` / `data-i18n-placeholder` key in `index.html`.
+
+================================================================================
+v9.25.0 — MULTI-LANGUAGE ZERO-BUILD I18N (EN / DE / FR) & SESSION POLISH
+--------------------------------------------------------------------------------
+1. Lightweight Zero-Build i18n Engine (`web_ui/utils.js`, `web_ui/index.html`,
+   `web_ui/app.js`):
+   - Added live **`Interface Language`** selector (`English (EN)`, `Deutsch (DE)`,
+     `Français (FR)`) in **Settings → General** with `localStorage` persistence,
+     instant DOM translation via `data-i18n`, and automatic English fallback.
+
+2. Session Mode Inspector & Compare Parity (`web_ui/styles.css`,
+   `web_ui/app.js`, `web_ui/index.html`):
+   - Fixed Session Inspector `.zoom-toolbar` / `.zoom-btn-group` wrapping so
+     right-edge controls (`OCR`, `XMP`, `\ Raw`, `Eye 1:1`) never clip on
+     narrow panes.
+   - Enabled right-click **`Compare A/B (Side-by-Side / Wipe)`** for 2+ selected
+     photos directly inside Session Mode and updated the catalog export tooltip
+     to include digiKam alongside Lightroom Classic and darktable.
+
+================================================================================
+v9.24.2 — EXPORTABLE ARCHIVE HEALTH & 3-2-1 COMPLIANCE REPORT (HTML / PDF)
+--------------------------------------------------------------------------------
+1. Self-Contained Offline Compliance Report (`backend/backup_auditor.py`,
+   `web_api/routers/integrity_backup.py`):
+   - Added `render_archive_health_report_html()` and
+     `POST /api/backup/health-report` exporting a 100% offline, XSS-escaped,
+     `@media print`-ready HTML/PDF Archive Health & 3-2-1 Compliance Report
+     into `EXPORTS_DIR` (combining Integrity Scrub stats, 3-2-1 redundancy,
+     optional Sidecar Drift summary, and Top-100 SPOF table).
+
+================================================================================
+v9.24.1 — GUIDED BIT-ROT REPAIR FROM VERIFIED HEALTHY BACKUP
+--------------------------------------------------------------------------------
+1. Double-Verified Safe Bit-Rot Restore (`backend/backup_auditor.py`,
+   `web_api/routers/integrity_backup.py`):
+   - Added `find_healthy_backup_for_corrupt()` and `repair_bitrot_from_backup()`
+     plus `POST /api/integrity/repair` (defaults to `dry_run=True`).
+   - Strictly verifies backup SHA-256 against `expected_sha256`, quarantines
+     the damaged file into `~/.GlassBoxPhoto/bitrot_quarantine/` before any
+     replacement, writes to a temp file, re-hashes to double-verify, and swaps
+     atomically via `os.replace()` while keeping the backup source 100% read-only.
+
+================================================================================
+v9.24.0 — ARCHIVE FORENSICS 2.0: PRIMARY VS. BACKUP SIDECAR DIFF ENGINE
+--------------------------------------------------------------------------------
+1. Read-Only Sidecar & Metadata Drift Auditor (`backend/backup_auditor.py`,
+   `web_api/routers/integrity_backup.py`):
+   - Added `audit_sidecar_drift(primary_dir, backup_dir)` and
+     `POST /api/backup/sidecar-diff` comparing `.xmp`, `.pp3`, `.arp`, `.dop`,
+     and `.cos` sidecars between primary and backup drives via SHA-256 & mtime.
+   - Classifies every sidecar into `in_sync`, `missing_in_backup`,
+     `missing_in_primary`, `primary_newer`, `backup_newer`, or
+     `content_mismatch` without touching any file.
+
+================================================================================
+v9.23.4 — LIBRARY TOOLBAR SURFACE CLEANUP (ZERO FEATURE LOSS)
+--------------------------------------------------------------------------------
+1. Calm Single-Row Library Toolbar (`web_ui/index.html`, `web_ui/styles.css`,
+   `web_ui/library.js`):
+   - Consolidated 24 scattered two-row Library toolbar buttons into a clean,
+     calm single-row layout keeping core actions directly visible (`Grid | Map`,
+     `+ Add Folder`, `Sync Library`, `Stack Similar`, `Edited View`, `RAW+JPG`,
+     `Inspector`) and grouping secondary tools into 3 crisp dropdown menus:
+     * **`AI & Culling ▾`** (Highlights, Rules…, Survey Page, Find Person,
+       Ask VLM, Scan OCR, Index Videos)
+     * **`Import & Export ▾`** (Import Card…, Auto-Sync, Copy to Folder…,
+       Batch Rename…, Photobook…, Gallery / Print…, Check in Session)
+     * **`Catalog ▾`** (Send to LR/DT/DK, darktable Import, XMP Conflicts)
+   - Preserves 100% of existing button IDs, keyboard shortcuts, and event
+     handlers with automatic outside-click & `Esc` dismissal.
+
+================================================================================
+v9.23.3 — VISUAL CULLING RULES 2.0 (KLARTEXT, DRY-RUN THUMBNAILS & CUSTOM EDITOR)
+--------------------------------------------------------------------------------
+1. Simplified & Upgraded Visual Culling Rules Modal (`web_ui/index.html`,
+   `web_ui/styles.css`, `web_ui/library.js`):
+   - Replaced code-like rule expression text with human-readable chips
+     (`When: Eyes Closed = Yes OR Sharpness < 25 → Then: Mark Rejected, Label: Red`).
+   - Upgraded Dry-Run Preview from filename pills to a live `72×72` visual
+     thumbnail grid (`/api/thumbnail?size=128`) so photographers can verify
+     matched shots at a glance before clicking **`Apply Rule (Undoable)`**.
+   - Added a collapsed-by-default **`Customize / Create Custom Rule`** drawer
+     allowing threshold edits, multi-condition/action rows, and 1-click
+     **`Save Rule`** / **`Delete`** without cluttering the default preset flow.
+
+================================================================================
 v9.23.2 — STARTER CULLING PRESETS & SECURITY / FUZZ AUDIT
 --------------------------------------------------------------------------------
 1. Additional Non-Destructive Starter Presets (`backend/culling_rules.py`):

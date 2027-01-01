@@ -1,6 +1,6 @@
-# GlassBox Photo v9.23.2 — Complete Illustrated User Manual
+# GlassBox Photo v9.25.2 — Complete Illustrated User Manual
 
-Welcome to **GlassBox Photo v9.23.2** — your **100% Local, Privacy-First Photo Archive, Glass-Box AI Culling & Integrity Suite** for Windows 10/11 (Standalone & Source) and Linux (AppImage, Source & Ubuntu CI).
+Welcome to **GlassBox Photo v9.25.2** — your **100% Local, Privacy-First Photo Archive, Glass-Box AI Culling & Integrity Suite** for Windows 10/11 (Standalone & Source) and Linux (AppImage, Source & Ubuntu CI).
 
 Whether you just returned from vacation with 2,000 burst shots on an SD card or you manage a 250,000-photo multi-drive family and client archive alongside **darktable** or **Adobe Lightroom Classic**, this guide walks you through every button, badge, and workflow step by step — in plain English, with zero intimidating jargon.
 
@@ -823,6 +823,26 @@ GlassBox Photo natively extends its read-only philosophy across the wider FOSS p
 - Choose one of the **5 built-in starter presets** (*Reject Closed Eyes or Very Blurry*, *Queue 5★ Green Keepers to darktable*, *Mark Smiling Eye-Contact Portraits as Winners*, *Flag Overexposed Unrated Shots*, *Tag Photos Missing GPS Coordinates*) or your own saved rules, configure **`Match ALL / ANY`**, and keep **`Protect Developed Edits`** and **`Protect ★ Winners`** enabled.
 - Click **`Dry-Run Preview`** first to inspect the exact matched count, protected skip count, and sample filenames before **`Apply Rule (Undoable)`** unlocks. Every applied rule is 100 % undoable via **`Ctrl+Z` / `Ctrl+Y`**.
 - **500k+ Archive Performance & Official Linux AppImage (`v9.21.x – v9.22.x`):** Composite SQLite covering indexes + zero-count keyset pagination keep page turns under `~4 ms` even on 500,000-photo libraries, paired with a low-priority post-ingest WebP thumbnail prewarmer, official Linux x86_64 AppImage builds (`build_appimage.py`), rootless `.desktop`/Dolphin/Nautilus/Thunar integration, and Wayland/X11 WebKitGTK hardening.
+- **Calm Single-Row Library Toolbar (`v9.23.4`):** Core actions (`Grid | Map`, `+ Add Folder`, `Sync Library`, `Stack Similar`, `Edited View`, `RAW+JPG`, `Inspector`) stay directly accessible while secondary tools live cleanly inside **`AI & Culling ▾`**, **`Import & Export ▾`**, and **`Catalog ▾`** dropdowns (zero feature loss).
+
+#### Archive Forensics 2.0: Sidecar Diff, Bit-Rot Repair & 3-2-1 Health Report *(New in v9.24.x)*
+
+![Archive Forensics 2.0 — Sidecar Drift Diff, Double-Verified Bit-Rot Repair & 3-2-1 Compliance Report](manual_images/42_archive_forensics_bitrot_repair.png)
+
+- **Primary vs. Backup Sidecar Drift Diff (`POST /api/backup/sidecar-diff`):** Compares `.xmp`, `.pp3`, `.arp`, `.dop`, and `.cos` sidecars between primary and backup drives strictly read-only via SHA-256 & mtime, spotting `missing_in_backup`, `primary_newer`, `backup_newer`, and `content_mismatch` drift.
+- **Guided Double-Verified Bit-Rot Repair (`POST /api/integrity/repair`):** When Integrity Scrub detects a damaged file and a SHA-256-verified healthy backup copy exists on another drive, GlassBox first quarantines the damaged file safely into `~/.GlassBoxPhoto/bitrot_quarantine/`, copies the healthy backup to a temp file, re-hashes to double-verify, and swaps atomically via `os.replace()` — keeping the backup source 100 % read-only.
+- **Exportable Archive Health & 3-2-1 Compliance Report (`POST /api/backup/health-report`):** Exports a self-contained, offline, `@media print`-ready HTML/PDF compliance report combining Integrity Scrub stats, 3-2-1 drive redundancy, Sidecar Drift summary, and Top-100 Single-Point-of-Failure files.
+
+#### Multi-Language UI (`EN / DE / FR`), Grouped Context Menu & Session Compare A/B *(New in v9.25.x)*
+
+![Multi-Language Interface (EN/DE/FR), Single-Row Toolbar & Grouped Right-Click Context Menu](manual_images/43_multilang_grouped_context_menu.png)
+
+- **Live Interface Language (`Settings → General`):** Switch instantly between **English (`EN`)**, **Deutsch (`DE`)**, and **Français (`FR`)** with zero rebuilds, automatic English fallback, and `localStorage` persistence across Topbar, Session Mode, Library Mode, and the Context Menu.
+- **Clean Grouped Right-Click Context Menu:** Reorganized from a long flat list into 3 clear sections (**View & Cull**, **Metadata & GPS**, **Tools & File**) with 2 compact submenus (**`AI & Analysis ▸`** and **`File & Organize ▸`**) featuring automatic viewport `flip-left` and `flip-up` positioning.
+
+![Session Inspector Wrapped Toolbar & Fullscreen A/B Wipe Compare Overlay](manual_images/44_session_inspector_compare_ab.png)
+
+- **Session Inspector & Direct A/B Compare:** The Session Inspector zoom & overlay toolbar wraps cleanly on narrower panes (zero right-edge clipping on `OCR`, `XMP`, `\ Raw`, `Eye 1:1`), and selecting 2+ photos in Session Mode lets you right-click → **`Compare A/B (Side-by-Side / Wipe)`** to open the fullscreen comparison overlay directly.
 
 ---
 

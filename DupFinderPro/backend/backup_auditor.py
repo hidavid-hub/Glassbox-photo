@@ -153,6 +153,8 @@ def _fallback_lookup_hash_cache(
     if getattr(hash_cache, "enabled", False) and getattr(hash_cache, "_conn", None) is not None:
         lock = getattr(hash_cache, "_lock", None)
         conn = getattr(hash_cache, "_conn", None)
+        if conn is None:
+            return found
         size_by_path = {cpath: sz for cpath, sz in missing_rows}
         unique_paths = list(size_by_path.keys())
         try:
@@ -334,7 +336,7 @@ def audit_backup_redundancy(
                     "total_bytes": 0,
                     "root_ids": [rid],
                 }
-        pid = rinfo["physical_id"]
+        pid = str(rinfo["physical_id"])
         dstat = drive_stats[pid]
         dstat["file_count"] += 1
         dstat["total_bytes"] += size
@@ -574,11 +576,433 @@ def register_backup_copies_in_library(
     )
 
 
+DEFAULT_SIDECAR_EXTS: tuple[str, ...] = (".xmp", ".pp3", ".arp", ".dop", ".cos")
+
+
+def _sha256_file_small(path: str, max_bytes: int = 16 * 1024 * 1024) -> Optional[str]:
+    import hashlib
+    from utils.helpers import win_long_path
+
+    lp = win_long_path(path)
+    try:
+        st = os.stat(lp)
+        if st.st_size > max_bytes:
+            return None
+        h = hashlib.sha256()
+        with open(lp, "rb") as fh:
+            for chunk in iter(lambda: fh.read(65536), b""):
+                h.update(chunk)
+        return h.hexdigest()
+    except OSError:
+        return None
+
+
+def _collect_sidecars_rel(
+    root_dir: str, ext_set: frozenset[str]
+) -> dict[str, dict[str, Any]]:
+    from utils.helpers import win_long_path
+
+    out: dict[str, dict[str, Any]] = {}
+    root_abs = os.path.normpath(os.path.abspath(root_dir))
+    for dp, _dns, fns in os.walk(win_long_path(root_abs)):
+        for fn in fns:
+            ext = os.path.splitext(fn)[1].lower()
+            if ext not in ext_set:
+                continue
+            full_p = os.path.join(dp, fn)
+            rel_raw = os.path.relpath(full_p, win_long_path(root_abs))
+            rel_key = rel_raw.replace("\\", "/").lower()
+            try:
+                st = os.stat(full_p)
+                out[rel_key] = {
+                    "rel_path": rel_raw.replace("\\", "/"),
+                    "full_path": os.path.normpath(os.path.join(root_abs, rel_raw)),
+                    "ext": ext,
+                    "size": int(st.st_size),
+                    "mtime": float(st.st_mtime),
+                }
+            except OSError:
+                continue
+    return out
+
+
+def audit_sidecar_drift(
+    primary_dir: str,
+    backup_dir: str,
+    *,
+    sidecar_exts: tuple[str, ...] = DEFAULT_SIDECAR_EXTS,
+    mtime_tolerance_s: float = 2.0,
+    limit: int = 500,
+) -> dict[str, Any]:
+    """Read-only Primary vs. Backup sidecar & metadata drift diff engine (v9.24.0).
+
+    Detects:
+    - `missing_in_backup`: sidecar exists in Primary, missing in Backup.
+    - `missing_in_primary`: sidecar exists only in Backup.
+    - `primary_newer`: Primary & Backup differ in content and Primary has newer mtime.
+    - `backup_newer`: Primary & Backup differ in content and Backup has newer mtime.
+    - `content_mismatch`: Primary & Backup differ in content with similar mtime.
+    - `in_sync`: identical SHA-256 content in both trees.
+    """
+    p_dir = os.path.normpath(os.path.abspath(str(primary_dir or "").strip()))
+    b_dir = os.path.normpath(os.path.abspath(str(backup_dir or "").strip()))
+    if not p_dir or not os.path.isdir(p_dir):
+        raise ValueError(f"Primary directory not found: {primary_dir}")
+    if not b_dir or not os.path.isdir(b_dir):
+        raise ValueError(f"Backup directory not found: {backup_dir}")
+    if os.path.normcase(p_dir) == os.path.normcase(b_dir):
+        raise ValueError("Primary and Backup directories must be different.")
+
+    ext_set = frozenset(e.lower() if e.startswith(".") else f".{e.lower()}" for e in sidecar_exts)
+    safe_limit = max(1, min(5000, int(limit or 500)))
+
+    prim_map = _collect_sidecars_rel(p_dir, ext_set)
+    back_map = _collect_sidecars_rel(b_dir, ext_set)
+    all_keys = sorted(set(prim_map.keys()) | set(back_map.keys()))
+
+    counts: dict[str, int] = {
+        "in_sync": 0,
+        "missing_in_backup": 0,
+        "missing_in_primary": 0,
+        "primary_newer": 0,
+        "backup_newer": 0,
+        "content_mismatch": 0,
+    }
+    drifted_items: list[dict[str, Any]] = []
+
+    for key in all_keys:
+        p_info = prim_map.get(key)
+        b_info = back_map.get(key)
+
+        if p_info is not None and b_info is None:
+            status = "missing_in_backup"
+        elif p_info is None and b_info is not None:
+            status = "missing_in_primary"
+        else:
+            assert p_info is not None and b_info is not None
+            h_p = _sha256_file_small(p_info["full_path"])
+            h_b = _sha256_file_small(b_info["full_path"])
+            if h_p is not None and h_p == h_b:
+                status = "in_sync"
+            else:
+                dt = float(p_info["mtime"]) - float(b_info["mtime"])
+                if dt > mtime_tolerance_s:
+                    status = "primary_newer"
+                elif dt < -mtime_tolerance_s:
+                    status = "backup_newer"
+                else:
+                    status = "content_mismatch"
+
+        counts[status] += 1
+        if status != "in_sync" and len(drifted_items) < safe_limit:
+            ref = p_info or b_info
+            assert ref is not None
+            drifted_items.append(
+                {
+                    "rel_path": ref["rel_path"],
+                    "ext": ref["ext"],
+                    "status": status,
+                    "primary_path": p_info["full_path"] if p_info else None,
+                    "backup_path": b_info["full_path"] if b_info else None,
+                    "primary_mtime": p_info["mtime"] if p_info else None,
+                    "backup_mtime": b_info["mtime"] if b_info else None,
+                    "primary_size": p_info["size"] if p_info else None,
+                    "backup_size": b_info["size"] if b_info else None,
+                }
+            )
+
+    drifted_total = len(all_keys) - counts["in_sync"]
+    return {
+        "ok": True,
+        "primary_dir": p_dir,
+        "backup_dir": b_dir,
+        "total_sidecars_checked": len(all_keys),
+        "in_sync_count": counts["in_sync"],
+        "missing_in_backup_count": counts["missing_in_backup"],
+        "missing_in_primary_count": counts["missing_in_primary"],
+        "primary_newer_count": counts["primary_newer"],
+        "backup_newer_count": counts["backup_newer"],
+        "content_mismatch_count": counts["content_mismatch"],
+        "drifted_total": drifted_total,
+        "items": drifted_items,
+        "truncated": drifted_total > safe_limit,
+    }
+
+
+def _sha256_file_streaming(path: str) -> str:
+    import hashlib
+    from utils.helpers import win_long_path
+
+    h = hashlib.sha256()
+    with open(win_long_path(path), "rb") as fh:
+        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def find_healthy_backup_for_corrupt(
+    corrupt_path: str,
+    expected_sha256: str,
+    candidate_paths: list[str],
+) -> Optional[dict[str, Any]]:
+    """Finds the first online backup copy whose live SHA-256 matches `expected_sha256`."""
+    from utils.helpers import win_long_path
+
+    want = str(expected_sha256 or "").strip().lower()
+    if len(want) != 64:
+        return None
+    corrupt_key = os.path.normcase(os.path.normpath(os.path.abspath(corrupt_path)))
+    for raw_c in candidate_paths or []:
+        if not isinstance(raw_c, str) or not raw_c.strip():
+            continue
+        c_norm = os.path.normpath(os.path.abspath(raw_c.strip()))
+        if os.path.normcase(c_norm) == corrupt_key:
+            continue
+        if not os.path.isfile(win_long_path(c_norm)):
+            continue
+        try:
+            got = _sha256_file_streaming(c_norm)
+            if got.lower() == want:
+                return {
+                    "path": c_norm,
+                    "sha256": got,
+                    "size": int(os.path.getsize(win_long_path(c_norm))),
+                }
+        except OSError:
+            continue
+    return None
+
+
+def repair_bitrot_from_backup(
+    corrupt_path: str,
+    healthy_backup_path: str,
+    *,
+    expected_sha256: Optional[str] = None,
+    quarantine_dir: Optional[str] = None,
+    dry_run: bool = False,
+) -> dict[str, Any]:
+    """Double-verified bit-rot restore from a healthy backup copy (v9.24.1).
+
+    Invariants:
+    - Healthy backup source is strictly read-only.
+    - If `expected_sha256` is provided, the backup copy MUST match it byte-for-byte.
+    - The damaged file is ALWAYS backed up into `quarantine_dir` before replacement.
+    - The restored copy is written to a temp file, re-hashed (double-verified), and
+      only then atomically swapped in via `os.replace()`.
+    """
+    import shutil
+    import time
+    import uuid
+    from config import APP_DIR
+    from utils.helpers import win_long_path
+
+    c_norm = os.path.normpath(os.path.abspath(str(corrupt_path or "").strip()))
+    b_norm = os.path.normpath(os.path.abspath(str(healthy_backup_path or "").strip()))
+    if not c_norm or not os.path.isfile(win_long_path(c_norm)):
+        raise ValueError(f"Corrupt target file not found: {corrupt_path}")
+    if not b_norm or not os.path.isfile(win_long_path(b_norm)):
+        raise ValueError(f"Healthy backup source not found: {healthy_backup_path}")
+    if os.path.normcase(c_norm) == os.path.normcase(b_norm):
+        raise ValueError("Corrupt target and healthy backup source must be different files.")
+
+    backup_sha = _sha256_file_streaming(b_norm)
+    want_sha = str(expected_sha256 or "").strip().lower()
+    if want_sha and backup_sha.lower() != want_sha:
+        raise ValueError(
+            f"Healthy backup SHA-256 mismatch: expected {want_sha[:12]}…, got {backup_sha[:12]}…."
+        )
+
+    corrupt_sha = _sha256_file_streaming(c_norm)
+    backup_size = int(os.path.getsize(win_long_path(b_norm)))
+    corrupt_size = int(os.path.getsize(win_long_path(c_norm)))
+
+    q_root = os.path.normpath(
+        os.path.abspath(quarantine_dir or os.path.join(APP_DIR, "bitrot_quarantine"))
+    )
+    ts_tag = time.strftime("%Y%m%d_%H%M%S", time.gmtime())
+    q_name = f"{os.path.basename(c_norm)}.corrupt.{ts_tag}.{uuid.uuid4().hex[:6]}"
+    q_path = os.path.join(q_root, q_name)
+
+    if corrupt_sha.lower() == backup_sha.lower():
+        return {
+            "ok": True,
+            "dry_run": bool(dry_run),
+            "already_healthy": True,
+            "repaired": False,
+            "corrupt_path": c_norm,
+            "healthy_backup_path": b_norm,
+            "verified_sha256": backup_sha,
+            "quarantine_path": None,
+        }
+
+    if dry_run:
+        return {
+            "ok": True,
+            "dry_run": True,
+            "already_healthy": False,
+            "repaired": False,
+            "corrupt_path": c_norm,
+            "healthy_backup_path": b_norm,
+            "corrupt_sha256": corrupt_sha,
+            "verified_sha256": backup_sha,
+            "corrupt_size": corrupt_size,
+            "backup_size": backup_size,
+            "planned_quarantine_path": q_path,
+        }
+
+    # 1. Preserve damaged file in quarantine first
+    os.makedirs(win_long_path(q_root), exist_ok=True)
+    shutil.copy2(win_long_path(c_norm), win_long_path(q_path))
+    if not os.path.isfile(win_long_path(q_path)):
+        raise OSError("Failed to verify quarantine copy before bit-rot repair.")
+
+    # 2. Write healthy backup to temp file next to target & double-verify SHA-256
+    target_dir = os.path.dirname(c_norm) or "."
+    tmp_restore = os.path.join(target_dir, f".glassbox_repair_{uuid.uuid4().hex[:10]}.tmp")
+    try:
+        shutil.copy2(win_long_path(b_norm), win_long_path(tmp_restore))
+        restored_sha = _sha256_file_streaming(tmp_restore)
+        if restored_sha.lower() != backup_sha.lower():
+            raise OSError("Post-copy SHA-256 verification failed during bit-rot repair.")
+        os.replace(win_long_path(tmp_restore), win_long_path(c_norm))
+    except Exception:
+        if os.path.isfile(win_long_path(tmp_restore)):
+            try:
+                os.remove(win_long_path(tmp_restore))
+            except OSError:
+                pass
+        raise
+
+    return {
+        "ok": True,
+        "dry_run": False,
+        "already_healthy": False,
+        "repaired": True,
+        "corrupt_path": c_norm,
+        "healthy_backup_path": b_norm,
+        "corrupt_sha256": corrupt_sha,
+        "verified_sha256": backup_sha,
+        "quarantine_path": q_path,
+        "size": backup_size,
+    }
+
+
+def render_archive_health_report_html(
+    *,
+    integrity_summary: Optional[dict[str, Any]] = None,
+    backup_audit: Optional[dict[str, Any]] = None,
+    sidecar_diff: Optional[dict[str, Any]] = None,
+    app_version: str = "",
+) -> str:
+    """Renders a self-contained, offline, print-ready Archive Health & 3-2-1 Compliance HTML report (v9.24.2)."""
+    from datetime import datetime, timezone
+    import html as _html
+
+    esc = _html.escape
+    integ = integrity_summary or {}
+    backup = backup_audit or {}
+    bsum = backup.get("summary") if isinstance(backup.get("summary"), dict) else {}
+    spof_items = backup.get("spof_items") if isinstance(backup.get("spof_items"), list) else []
+
+    total_files = int(integ.get("total", bsum.get("total_files", 0)) or 0)
+    scrubbed = int(integ.get("scrubbed", 0) or 0)
+    bitrot = int(integ.get("suspected_bitrot", 0) or 0) + int(integ.get("unreadable", 0) or 0)
+    redundant = int(bsum.get("redundant_count", 0) or 0)
+    spof_count = int(bsum.get("spof_count", len(spof_items)) or 0)
+    drive_count = int(bsum.get("drive_count", 0) or 0)
+
+    if bitrot > 0:
+        compliance_label = "CRITICAL — BIT-ROT / UNREADABLE FILES DETECTED"
+        badge_cls = "badge-crit"
+    elif spof_count > 0:
+        compliance_label = "ATTENTION — SINGLE-POINT-OF-FAILURE FILES PRESENT"
+        badge_cls = "badge-warn"
+    else:
+        compliance_label = "HEALTHY & 3-2-1 REDUNDANT"
+        badge_cls = "badge-ok"
+
+    gen_ts = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    ver_txt = f"v{esc(str(app_version))}" if app_version else ""
+
+    sidecar_html = ""
+    if isinstance(sidecar_diff, dict) and sidecar_diff.get("ok"):
+        sidecar_html = (
+            "<section class='card'>"
+            "<h2>Primary vs. Backup Sidecar Drift</h2>"
+            "<div class='kpi-grid'>"
+            f"<div class='kpi'><span>Checked</span><strong>{int(sidecar_diff.get('total_sidecars_checked', 0)):,}</strong></div>"
+            f"<div class='kpi'><span>In Sync</span><strong>{int(sidecar_diff.get('in_sync_count', 0)):,}</strong></div>"
+            f"<div class='kpi'><span>Missing in Backup</span><strong>{int(sidecar_diff.get('missing_in_backup_count', 0)):,}</strong></div>"
+            f"<div class='kpi'><span>Primary Newer</span><strong>{int(sidecar_diff.get('primary_newer_count', 0)):,}</strong></div>"
+            f"<div class='kpi'><span>Backup Newer</span><strong>{int(sidecar_diff.get('backup_newer_count', 0)):,}</strong></div>"
+            f"<div class='kpi'><span>Content Mismatch</span><strong>{int(sidecar_diff.get('content_mismatch_count', 0)):,}</strong></div>"
+            "</div></section>"
+        )
+
+    rows_html = []
+    for it in spof_items[:100]:
+        cpath = esc(str(it.get("canonical_path") or it.get("path") or ""))
+        dkey = esc(str(it.get("drive_key") or ""))
+        sz_mb = float(it.get("size") or 0) / (1024.0 * 1024.0)
+        rating = int(it.get("xmp_rating") or 0)
+        rows_html.append(
+            f"<tr><td>{dkey}</td><td>{sz_mb:.2f} MB</td><td>{rating}&#9733;</td><td class='mono'>{cpath}</td></tr>"
+        )
+    spof_table = (
+        "<table><thead><tr><th>Drive</th><th>Size</th><th>Rating</th><th>Path</th></tr></thead>"
+        f"<tbody>{''.join(rows_html)}</tbody></table>"
+        if rows_html
+        else "<p class='muted'>Zero Single-Point-of-Failure files found in the audited scope.</p>"
+    )
+
+    return (
+        "<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'/>"
+        "<meta name='viewport' content='width=device-width,initial-scale=1'/>"
+        f"<title>GlassBox Photo {ver_txt} — Archive Health &amp; 3-2-1 Compliance Report</title>"
+        "<style>"
+        "body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;margin:0;padding:24px;background:#f4f6fa;color:#0f172a;}"
+        ".wrap{max-width:980px;margin:0 auto;display:flex;flex-direction:column;gap:18px;}"
+        "header{display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:12px;border-bottom:2px solid #cbd5e1;padding-bottom:14px;}"
+        "h1{margin:0;font-size:22px;}h2{margin:0 0 12px;font-size:16px;}"
+        ".meta{font-size:12px;color:#475569;margin-top:4px;}"
+        ".badge{padding:6px 12px;border-radius:999px;font-size:12px;font-weight:700;}"
+        ".badge-ok{background:#dcfce7;color:#166534;}.badge-warn{background:#fef3c7;color:#92400e;}.badge-crit{background:#fee2e2;color:#991b1b;}"
+        ".card{background:#fff;border:1px solid #cbd5e1;border-radius:10px;padding:16px;}"
+        ".kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;}"
+        ".kpi{background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;display:flex;flex-direction:column;gap:4px;}"
+        ".kpi span{font-size:11px;color:#64748b;text-transform:uppercase;}.kpi strong{font-size:20px;}"
+        "table{width:100%;border-collapse:collapse;font-size:12px;}th,td{text-align:left;padding:6px 8px;border-bottom:1px solid #e2e8f0;}"
+        "th{background:#f8fafc;font-weight:600;}.mono{font-family:ui-monospace,Consolas,monospace;word-break:break-all;}"
+        ".muted{color:#64748b;font-size:13px;}"
+        "@media print{body{background:#fff;padding:0;}.card{break-inside:avoid;border-color:#94a3b8;}}"
+        "</style></head><body><div class='wrap'>"
+        f"<header><div><h1>GlassBox Photo {ver_txt} — Archive Health &amp; 3-2-1 Report</h1>"
+        f"<div class='meta'>Generated {esc(gen_ts)} · 100% Offline Local Audit · Use Browser Print → Save as PDF</div></div>"
+        f"<span class='badge {badge_cls}'>{esc(compliance_label)}</span></header>"
+        "<section class='card'><h2>Archive Integrity &amp; Redundancy Summary</h2><div class='kpi-grid'>"
+        f"<div class='kpi'><span>Total Files</span><strong>{total_files:,}</strong></div>"
+        f"<div class='kpi'><span>Scrubbed (SHA-256)</span><strong>{scrubbed:,}</strong></div>"
+        f"<div class='kpi'><span>Bit-Rot / Errors</span><strong>{bitrot:,}</strong></div>"
+        f"<div class='kpi'><span>Physical Drives</span><strong>{drive_count:,}</strong></div>"
+        f"<div class='kpi'><span>Redundant (&ge;2)</span><strong>{redundant:,}</strong></div>"
+        f"<div class='kpi'><span>At-Risk (SPOF)</span><strong>{spof_count:,}</strong></div>"
+        "</div></section>"
+        f"{sidecar_html}"
+        f"<section class='card'><h2>Single-Point-of-Failure Files (Top {min(100, len(spof_items))})</h2>{spof_table}</section>"
+        "</div></body></html>"
+    )
+
+
 __all__ = [
     "CORRUPT_INTEGRITY_STATUSES",
+    "DEFAULT_SIDECAR_EXTS",
     "audit_backup_redundancy",
+    "audit_sidecar_drift",
+    "find_healthy_backup_for_corrupt",
     "get_windows_volume_serial",
     "register_backup_copies_in_library",
+    "render_archive_health_report_html",
+    "repair_bitrot_from_backup",
     "resolve_drive_key",
     "resolve_physical_drive_id",
 ]

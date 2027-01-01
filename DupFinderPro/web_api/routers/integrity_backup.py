@@ -499,4 +499,112 @@ def build_integrity_backup_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
             "spof_count": len(spof_items),
         }
 
+    @router.post("/api/backup/sidecar-diff")
+    def backup_sidecar_diff(payload: dict[str, Any]) -> dict[str, Any]:
+        """Read-only Primary vs. Backup sidecar & metadata drift diff (v9.24.0)."""
+        from backend.backup_auditor import audit_sidecar_drift
+
+        p_dir = str(payload.get("primary_dir") or "").strip()
+        b_dir = str(payload.get("backup_dir") or "").strip()
+        if not p_dir or not b_dir or "\x00" in p_dir or "\x00" in b_dir:
+            raise HTTPException(
+                status_code=400, detail="Both 'primary_dir' and 'backup_dir' are required."
+            )
+        limit = max(1, min(5000, int(payload.get("limit") or 500)))
+        try:
+            return audit_sidecar_drift(p_dir, b_dir, limit=limit)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @router.post("/api/integrity/repair")
+    def repair_bitrot_file(payload: dict[str, Any]) -> dict[str, Any]:
+        """Guided, double-verified bit-rot repair from a healthy backup copy (v9.24.1)."""
+        from backend.backup_auditor import repair_bitrot_from_backup
+
+        corrupt_path = str(payload.get("corrupt_path") or "").strip()
+        healthy_backup_path = str(payload.get("healthy_backup_path") or "").strip()
+        expected_sha256 = str(payload.get("expected_sha256") or "").strip() or None
+        dry_run = bool(payload.get("dry_run", True))
+        if not corrupt_path or not healthy_backup_path or "\x00" in corrupt_path or "\x00" in healthy_backup_path:
+            raise HTTPException(
+                status_code=400,
+                detail="Both 'corrupt_path' and 'healthy_backup_path' are required.",
+            )
+        try:
+            res = repair_bitrot_from_backup(
+                corrupt_path,
+                healthy_backup_path,
+                expected_sha256=expected_sha256,
+                dry_run=dry_run,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except OSError as exc:
+            raise HTTPException(status_code=500, detail=f"Bit-rot repair failed: {exc}") from exc
+
+        if res.get("repaired"):
+            try:
+                store = ctx.get_library_store()
+                with store._connect() as conn:
+                    conn.execute(
+                        "UPDATE media_items SET integrity_status = 'ok' WHERE canonical_path = ? COLLATE NOCASE",
+                        (res["corrupt_path"],),
+                    )
+                    conn.commit()
+            except Exception as exc:
+                logger.debug("Library integrity status refresh after repair skipped: %s", exc)
+        return res
+
+    @router.post("/api/backup/health-report")
+    def export_archive_health_report(payload: Optional[dict[str, Any]] = None) -> dict[str, Any]:
+        """Generates a self-contained Archive Health & 3-2-1 Compliance HTML report (v9.24.2)."""
+        from backend.backup_auditor import (
+            audit_backup_redundancy,
+            audit_sidecar_drift,
+            render_archive_health_report_html,
+        )
+
+        body = payload if isinstance(payload, dict) else {}
+        scope = str(body.get("scope") or "important").strip().lower()
+        store = ctx.get_library_store()
+        integ = store.get_integrity_status() if hasattr(store, "get_integrity_status") else {}
+        catalog_important = _default_collect_catalog_important_paths(min_rating=4)
+        backup = audit_backup_redundancy(
+            store,
+            scope=scope,
+            catalog_important_paths=catalog_important,
+            limit=250,
+        )
+        sidecar_diff = None
+        p_dir = str(body.get("primary_dir") or "").strip()
+        b_dir = str(body.get("backup_dir") or "").strip()
+        if p_dir and b_dir and os.path.isdir(p_dir) and os.path.isdir(b_dir):
+            try:
+                sidecar_diff = audit_sidecar_drift(p_dir, b_dir, limit=250)
+            except ValueError:
+                sidecar_diff = None
+
+        html_doc = render_archive_health_report_html(
+            integrity_summary=integ,
+            backup_audit=backup,
+            sidecar_diff=sidecar_diff,
+            app_version=APP_VERSION,
+        )
+        exports_dir = get_exports_dir()
+        os.makedirs(win_long_path(exports_dir), exist_ok=True)
+        ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+        fname = f"GlassBox_Archive_Health_Report_{ts}.html"
+        out_path = os.path.join(exports_dir, fname)
+        with open(win_long_path(out_path), "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(html_doc)
+
+        bsum = backup.get("summary") or {}
+        return {
+            "ok": True,
+            "path": out_path,
+            "filename": fname,
+            "spof_count": int(bsum.get("spof_count", 0) or 0),
+            "bitrot_count": int(integ.get("suspected_bitrot", 0) or 0),
+        }
+
     return router

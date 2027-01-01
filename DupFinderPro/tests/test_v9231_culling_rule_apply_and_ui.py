@@ -87,6 +87,10 @@ def test_culling_rules_modal_and_toolbar_button_present() -> None:
     assert 'id="culling-rules-modal"' in index_html
     assert 'id="btn-culling-rules-dryrun"' in index_html
     assert 'id="btn-culling-rules-apply"' in index_html
+    assert 'id="culling-rules-editor-details"' in index_html
+    assert 'id="btn-culling-rules-save"' in index_html
     assert "openCullingRulesModal()" in library_js
+    assert "_renderCullingRuleHumanSummary()" in library_js
+    assert "culling-dryrun-thumb" in library_js
     assert "/api/library/culling-rules/dry-run" in library_js
     assert "/api/library/culling-rules/apply" in library_js

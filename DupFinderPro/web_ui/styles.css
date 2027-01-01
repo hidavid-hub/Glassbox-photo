@@ -1084,10 +1084,11 @@
 
 .zoom-toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  padding: 4px 6px;
+  gap: 4px 6px;
+  padding: 5px 6px;
   border-radius: var(--radius-sm);
   background: var(--bg-input);
   border: 1px solid var(--border-subtle);
@@ -1097,12 +1098,19 @@
   font-size: 11px;
   color: var(--text-muted);
   font-weight: 600;
+  white-space: nowrap;
 }
 
 .zoom-btn-group {
-  display: inline-flex;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 2px;
+  min-width: 0;
+}
+
+.zoom-btn-group .btn {
+  white-space: nowrap;
 }
 
 .zoom-readout {
@@ -1733,21 +1741,27 @@
   position: absolute;
   top: -4px;
   left: calc(100% - 2px);
-  min-width: 210px;
-  max-width: 280px;
-  max-height: 280px;
+  min-width: 224px;
+  max-width: 300px;
+  max-height: 320px;
   overflow-y: auto;
-  background: var(--bg-surface);
+  background: var(--bg-elevated);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-lg);
-  padding: 4px;
+  padding: 6px;
+  gap: 1px;
   z-index: 1002;
 }
 
 .ctx-submenu.flip-left {
   left: auto;
   right: calc(100% - 2px);
+}
+
+.ctx-submenu.flip-up {
+  top: auto;
+  bottom: -4px;
 }
 
 .ctx-submenu-wrap:hover > .ctx-submenu:not(.is-disabled),
@@ -1761,6 +1775,236 @@
   padding: 6px 10px;
   font-size: 11px;
   color: var(--text-muted);
+}
+
+/* Visual Culling Rules Modal 2.0 (v9.23.3) */
+.culling-rules-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.culling-rules-top-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.culling-rules-guards {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+
+.culling-guard-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.culling-rules-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-app);
+  border: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--text-primary);
+}
+
+.culling-rule-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  font-weight: 500;
+}
+
+.culling-rule-chip.is-action {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--text-primary);
+}
+
+.culling-rule-join {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-muted);
+  text-transform: uppercase;
+}
+
+.culling-editor-details {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-app);
+}
+
+.culling-editor-summary {
+  padding: 8px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  color: var(--text-secondary);
+  user-select: none;
+}
+
+.culling-editor-panel {
+  padding: 10px 12px 12px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.culling-editor-name-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.culling-editor-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.culling-editor-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.culling-editor-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.culling-editor-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.culling-dryrun-box {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-app);
+  border: 1px solid var(--border);
+}
+
+.culling-dryrun-stats {
+  font-weight: 600;
+  margin-bottom: 8px;
+  font-size: 12.5px;
+}
+
+.culling-dryrun-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  gap: 8px;
+  max-height: 210px;
+  overflow-y: auto;
+}
+
+.culling-dryrun-thumb {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+}
+
+.culling-dryrun-thumb img {
+  width: 72px;
+  height: 72px;
+  object-fit: cover;
+  border-radius: 4px;
+  background: var(--bg-app);
+}
+
+.culling-dryrun-thumb span {
+  width: 100%;
+  font-size: 10px;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-secondary);
+}
+
+/* Grouped Library Toolbar Dropdowns (v9.23.4 Surface Cleanup) */
+.lib-toolbar-dropdown {
+  position: relative;
+  display: inline-flex;
+}
+
+.lib-dropdown-menu {
+  display: none;
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  min-width: 195px;
+  padding: 4px;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-lg);
+  z-index: 950;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.lib-toolbar-dropdown.is-open > .lib-dropdown-menu {
+  display: flex;
+}
+
+.lib-dropdown-item {
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-sm);
+  padding: 6px 10px;
+  font-size: 12.5px;
+  color: var(--text-primary);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.lib-dropdown-item:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+.lib-dropdown-item:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.lib-dropdown-item.hidden {
+  display: none;
+}
+
+.lib-dropdown-sep {
+  height: 1px;
+  background: var(--border);
+  margin: 4px 6px;
 }
 
 /* Virtualized Results List */
