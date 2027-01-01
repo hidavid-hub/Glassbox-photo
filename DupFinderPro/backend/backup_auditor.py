@@ -283,7 +283,9 @@ def audit_backup_redundancy(
             }
         return rinfo
 
-    hash_to_valid_drives: dict[str, set[str]] = {}
+    # Map xxhash -> first physical_id (str), upgraded to "__MULTI__" on 2nd distinct physical drive
+    hash_to_drive_state: dict[str, str] = {}
+    _MULTI_DRIVE = "__MULTI__"
     cache_hashes: dict[str, str] = {}
     corrupt_set = frozenset(CORRUPT_INTEGRITY_STATUSES)
 
@@ -356,11 +358,11 @@ def audit_backup_redundancy(
                 rid = int(rid_raw)
                 rinfo = root_map.get(rid)
                 pid = str(rinfo["physical_id"]) if rinfo is not None else f"root:{rid}"
-                valid_set = hash_to_valid_drives.get(xxh)
-                if valid_set is None:
-                    hash_to_valid_drives[xxh] = {pid}
-                else:
-                    valid_set.add(pid)
+                prev_pid = hash_to_drive_state.get(xxh)
+                if prev_pid is None:
+                    hash_to_drive_state[xxh] = pid
+                elif prev_pid != pid and prev_pid != _MULTI_DRIVE:
+                    hash_to_drive_state[xxh] = _MULTI_DRIVE
 
         # Optional HashCache fallback ONLY for rows with empty xxhash
         if hash_cache is not None:
@@ -393,11 +395,11 @@ def audit_backup_redundancy(
                         continue
                     rinfo = _resolve_root_info(int(rid_raw), cpath, bool(is_off_raw))
                     pid = str(rinfo["physical_id"])
-                    valid_set = hash_to_valid_drives.get(xxh)
-                    if valid_set is None:
-                        hash_to_valid_drives[xxh] = {pid}
-                    else:
-                        valid_set.add(pid)
+                    prev_pid = hash_to_drive_state.get(xxh)
+                    if prev_pid is None:
+                        hash_to_drive_state[xxh] = pid
+                    elif prev_pid != pid and prev_pid != _MULTI_DRIVE:
+                        hash_to_drive_state[xxh] = _MULTI_DRIVE
 
         # 4. Pass 2: SQL-filtered streaming classification for target scope
         total_checked = 0
@@ -408,125 +410,168 @@ def audit_backup_redundancy(
         unhashed_count = 0
         all_spof: list[dict[str, Any]] = []
 
-        where_clauses: list[str] = []
-        params: list[Any] = []
+        base_where: list[str] = []
+        base_params: list[Any] = []
         if target_root_id is not None:
-            where_clauses.append("m.root_id = ?")
-            params.append(target_root_id)
+            base_where.append("m.root_id = ?")
+            base_params.append(target_root_id)
         if not include_offline:
-            where_clauses.append("m.is_offline = 0")
+            base_where.append("m.is_offline = 0")
 
-        skip_pass2 = False
-        if clean_scope == "rated":
-            where_clauses.append("m.xmp_rating >= ?")
-            params.append(eff_min_rating)
-        elif clean_scope == "winners":
-            if not winner_norm_set:
-                skip_pass2 = True
-            else:
-                where_clauses.append(
-                    "EXISTS (SELECT 1 FROM survey_marks sm "
-                    "WHERE sm.mark = 'winner' AND sm.canonical_path = m.canonical_path COLLATE NOCASE)"
-                )
-        elif clean_scope == "important" and not catalog_norm_set:
-            where_clauses.append(
-                "(m.xmp_rating >= ? "
-                "OR EXISTS (SELECT 1 FROM survey_marks sm "
-                "WHERE sm.mark = 'winner' AND sm.canonical_path = m.canonical_path COLLATE NOCASE) "
-                "OR EXISTS (SELECT 1 FROM collection_items ci "
-                "JOIN collections c ON c.id = ci.collection_id "
-                "WHERE c.kind = 'manual' AND ci.canonical_path = m.canonical_path COLLATE NOCASE))"
-            )
-            params.append(eff_min_rating)
+        seen_mids: set[int] = set()
 
-        if not skip_pass2:
-            where_sql = f" WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
-            pass2_sql = (
+        def _iter_pass2_rows():
+            select_cols = (
                 "SELECT m.id, m.canonical_path, m.filename, m.root_id, m.size, m.exif_ts, "
-                "m.xmp_rating, m.is_offline, m.integrity_status, m.xxhash "
-                f"FROM media_items m{where_sql}"  # nosec B608 - strictly parameterized WHERE clauses
+                "m.xmp_rating, m.is_offline, m.integrity_status, m.xxhash FROM media_items m"
             )
-            cur_p2 = conn.execute(pass2_sql, params)
-            while True:
-                batch = cur_p2.fetchmany(4096)
-                if not batch:
-                    break
-                for r in batch:
-                    mid = int(r[0])
-                    cpath = str(r[1] or "")
-                    fname = str(r[2] or os.path.basename(cpath))
-                    rid = int(r[3])
-                    size = int(r[4] or 0)
-                    exif_ts = float(r[5]) if r[5] is not None else None
-                    rating = int(r[6]) if r[6] is not None else None
-                    is_off = bool(r[7])
-                    status = str(r[8] or "").strip().lower()
-                    xxh = str(r[9] or "").strip() or cache_hashes.get(cpath, "")
+            if clean_scope == "all":
+                w_sql = f" WHERE {' AND '.join(base_where)}" if base_where else ""
+                cur = conn.execute(f"{select_cols}{w_sql}", base_params)  # nosec B608 - strictly parameterized
+                while True:
+                    b = cur.fetchmany(4096)
+                    if not b:
+                        break
+                    yield from b
+                return
 
-                    norm_p = os.path.normcase(os.path.normpath(cpath))
-                    is_winner = norm_p in winner_norm_set
-                    in_manual_album = norm_p in album_norm_set
-                    is_catalog_pick = norm_p in catalog_norm_set
-                    has_high_rating = rating is not None and rating >= eff_min_rating
+            if clean_scope == "rated":
+                w_clauses = [*base_where, "m.xmp_rating >= ?"]
+                cur = conn.execute(
+                    f"{select_cols} WHERE {' AND '.join(w_clauses)}",  # nosec B608 - strictly parameterized
+                    [*base_params, eff_min_rating],
+                )
+                while True:
+                    b = cur.fetchmany(4096)
+                    if not b:
+                        break
+                    yield from b
+                return
 
-                    if clean_scope == "important":
-                        if not (has_high_rating or is_winner or in_manual_album or is_catalog_pick):
-                            continue
-                    elif clean_scope == "winners":
-                        if not is_winner:
-                            continue
-                    elif clean_scope == "rated":
-                        if not has_high_rating:
-                            continue
-
-                    total_checked += 1
-                    if not xxh:
-                        unhashed_count += 1
+            def _iter_by_paths(raw_paths: list[str]):
+                chunk_size = 400
+                for idx in range(0, len(raw_paths), chunk_size):
+                    chunk = raw_paths[idx : idx + chunk_size]
+                    if not chunk:
                         continue
+                    placeholders = ",".join("?" for _ in chunk)
+                    w_clauses = [*base_where, f"m.canonical_path COLLATE NOCASE IN ({placeholders})"]
+                    cur_c = conn.execute(
+                        f"{select_cols} WHERE {' AND '.join(w_clauses)}",  # nosec B608 - strictly parameterized
+                        [*base_params, *chunk],
+                    )
+                    yield from cur_c.fetchall()
 
-                    valid_drives = hash_to_valid_drives.get(xxh, set())
-                    if len(valid_drives) >= 2:
-                        redundant_count += 1
-                        redundant_bytes += size
-                    else:
-                        spof_count += 1
-                        spof_bytes += size
-                        reason_badges: list[str] = []
-                        if is_winner:
-                            reason_badges.append("★ Winner")
-                        if has_high_rating:
-                            reason_badges.append(f"{rating}★")
-                        if in_manual_album:
-                            reason_badges.append("Album")
-                        if is_catalog_pick:
-                            reason_badges.append("Catalog Pick")
-                        if status in corrupt_set:
-                            reason_badges.append("Corrupt Copy")
+            if clean_scope == "winners":
+                win_paths = [str(r[0]) for r in winner_rows if r and r[0]]
+                if win_paths:
+                    yield from _iter_by_paths(win_paths)
+                return
 
-                        rinfo = _resolve_root_info(rid, cpath, is_off)
-                        all_spof.append(
-                            {
-                                "id": mid,
-                                "canonical_path": cpath,
-                                "path": cpath,
-                                "filename": fname,
-                                "root_id": rid,
-                                "size": size,
-                                "exif_ts": exif_ts,
-                                "xmp_rating": rating,
-                                "is_offline": is_off,
-                                "integrity_status": status,
-                                "xxhash": xxh,
-                                "drive_key": rinfo["drive_key"],
-                                "physical_id": str(rinfo["physical_id"]),
-                                "drive_label": rinfo["label"] or rinfo["drive_key"],
-                                "valid_drive_count": len(valid_drives),
-                                "is_winner": is_winner,
-                                "in_manual_album": in_manual_album,
-                                "is_catalog_pick": is_catalog_pick,
-                                "reason_badges": reason_badges,
-                            }
-                        )
+            # clean_scope == "important": fast indexed scan for rated + indexed chunk lookups for winners/albums/catalog
+            w_rated = [*base_where, "m.xmp_rating >= ?"]
+            cur_r = conn.execute(
+                f"{select_cols} WHERE {' AND '.join(w_rated)}",  # nosec B608 - strictly parameterized
+                [*base_params, eff_min_rating],
+            )
+            while True:
+                b = cur_r.fetchmany(4096)
+                if not b:
+                    break
+                yield from b
+
+            extra_raw: list[str] = []
+            seen_extra: set[str] = set()
+            for p_src in (
+                *(str(r[0]) for r in winner_rows if r and r[0]),
+                *(str(r[0]) for r in album_rows if r and r[0]),
+                *(str(p) for p in (catalog_important_paths or ()) if isinstance(p, str) and p.strip()),
+            ):
+                np_k = os.path.normcase(os.path.normpath(p_src))
+                if np_k not in seen_extra:
+                    seen_extra.add(np_k)
+                    extra_raw.append(p_src)
+            if extra_raw:
+                yield from _iter_by_paths(extra_raw)
+
+        for r in _iter_pass2_rows():
+            mid = int(r[0])
+            if mid in seen_mids:
+                continue
+            seen_mids.add(mid)
+            cpath = str(r[1] or "")
+            fname = str(r[2] or os.path.basename(cpath))
+            rid = int(r[3])
+            size = int(r[4] or 0)
+            exif_ts = float(r[5]) if r[5] is not None else None
+            rating = int(r[6]) if r[6] is not None else None
+            is_off = bool(r[7])
+            status = str(r[8] or "").strip().lower()
+            xxh = str(r[9] or "").strip() or cache_hashes.get(cpath, "")
+
+            norm_p = os.path.normcase(os.path.normpath(cpath))
+            is_winner = norm_p in winner_norm_set
+            in_manual_album = norm_p in album_norm_set
+            is_catalog_pick = norm_p in catalog_norm_set
+            has_high_rating = rating is not None and rating >= eff_min_rating
+
+            if clean_scope == "important":
+                if not (has_high_rating or is_winner or in_manual_album or is_catalog_pick):
+                    continue
+            elif clean_scope == "winners":
+                if not is_winner:
+                    continue
+            elif clean_scope == "rated":
+                if not has_high_rating:
+                    continue
+
+            total_checked += 1
+            if not xxh:
+                unhashed_count += 1
+                continue
+
+            if hash_to_drive_state.get(xxh) == _MULTI_DRIVE:
+                redundant_count += 1
+                redundant_bytes += size
+            else:
+                spof_count += 1
+                spof_bytes += size
+                reason_badges: list[str] = []
+                if is_winner:
+                    reason_badges.append("★ Winner")
+                if has_high_rating:
+                    reason_badges.append(f"{rating}★")
+                if in_manual_album:
+                    reason_badges.append("Album")
+                if is_catalog_pick:
+                    reason_badges.append("Catalog Pick")
+                if status in corrupt_set:
+                    reason_badges.append("Corrupt Copy")
+
+                rinfo = _resolve_root_info(rid, cpath, is_off)
+                all_spof.append(
+                    {
+                        "id": mid,
+                        "canonical_path": cpath,
+                        "path": cpath,
+                        "filename": fname,
+                        "root_id": rid,
+                        "size": size,
+                        "exif_ts": exif_ts,
+                        "xmp_rating": rating,
+                        "is_offline": is_off,
+                        "integrity_status": status,
+                        "xxhash": xxh,
+                        "drive_key": rinfo["drive_key"],
+                        "physical_id": str(rinfo["physical_id"]),
+                        "drive_label": rinfo["label"] or rinfo["drive_key"],
+                        "valid_drive_count": 1 if hash_to_drive_state.get(xxh) is not None else 0,
+                        "is_winner": is_winner,
+                        "in_manual_album": in_manual_album,
+                        "is_catalog_pick": is_catalog_pick,
+                        "reason_badges": reason_badges,
+                    }
+                )
 
     # Sort SPOF items: is_winner desc, xmp_rating desc, size desc, canonical_path asc
     all_spof.sort(
