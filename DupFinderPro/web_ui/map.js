@@ -92,6 +92,34 @@ function buildMercatorGraticuleHtml() {
   return lines.join("");
 }
 
+function buildOsmAttributionBadge() {
+  const badge = document.createElement("div");
+  badge.className = "map-osm-attribution";
+  badge.style.position = "absolute";
+  badge.style.right = "8px";
+  badge.style.bottom = "6px";
+  badge.style.zIndex = "15";
+  badge.style.padding = "2px 6px";
+  badge.style.borderRadius = "4px";
+  badge.style.background = "rgba(15, 23, 42, 0.72)";
+  badge.style.color = "rgba(241, 245, 249, 0.88)";
+  badge.style.fontSize = "10.5px";
+  badge.style.lineHeight = "1.3";
+  badge.style.pointerEvents = "auto";
+  badge.style.userSelect = "none";
+  badge.style.backdropFilter = "blur(4px)";
+
+  const link = document.createElement("a");
+  link.href = "https://www.openstreetmap.org/copyright";
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  link.textContent = "© OpenStreetMap contributors";
+  link.style.color = "inherit";
+  link.style.textDecoration = "none";
+  badge.appendChild(link);
+  return badge;
+}
+
 export class WorldMapView {
   constructor(containerEl, options = {}) {
     this.containerEl = containerEl;
@@ -1034,6 +1062,9 @@ export class WorldMapView {
 
     this._stageEl = this.containerEl.querySelector(".lib-map-stage");
     this.tooltipEl = this.containerEl.querySelector("#lib-map-tooltip");
+    if (this._stageEl && this.onlineTiles === true) {
+      this._stageEl.appendChild(buildOsmAttributionBadge());
+    }
     this._bindMapEvents();
     this._updateViewport();
   }
@@ -1279,7 +1310,7 @@ export class WorldMapView {
     );
 
     this._stageEl.addEventListener("mousedown", (e) => {
-      if (e.button !== 0 || e.target.closest(".map-pin-btn, .map-trips-drawer, .trip-story-modal-backdrop")) return;
+      if (e.button !== 0 || e.target.closest(".map-pin-btn, .map-trips-drawer, .trip-story-modal-backdrop, .map-osm-attribution")) return;
       this.dragging = true;
       this.dragMoved = false;
       this.dragStartClientX = e.clientX;

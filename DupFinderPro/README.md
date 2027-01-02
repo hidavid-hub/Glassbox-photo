@@ -1,4 +1,4 @@
-# GlassBox Photo v9.31.6
+# GlassBox Photo v9.31.7
 
 [![Latest Release](https://img.shields.io/github/v/release/hidavid-hub/Glassbox-photo?style=flat-square)](https://github.com/hidavid-hub/Glassbox-photo/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/hidavid-hub/Glassbox-photo/total?style=flat-square&color=brightgreen)](https://github.com/hidavid-hub/Glassbox-photo/releases)
@@ -25,7 +25,7 @@
 ---
 
 ## Table of Contents
-1. [What's New in v9.31.6](#whats-new-in-v9316)
+1. [What's New in v9.31.7](#whats-new-in-v9317)
 2. [Two Clean Workspaces: Session vs. Library](#two-clean-workspaces-session-vs-library)
 3. [Session Mode — 9 Scan & Search Engines](#session-mode--9-scan--search-engines)
 4. [Persistent Library Mode, World Map & Time Travel](#persistent-library-mode-world-map--time-travel)
@@ -42,10 +42,11 @@
 
 ---
 
-## What's New in v9.31.6
+## What's New in v9.31.7
 
 | Feature | Highlights |
 | :--- | :--- |
+| **Full Compliance, Privacy, OWASP & OSS Binary-License Hardening (`v9.31.7`)** | Added canonical `licenses/` texts + root `LICENSE` into Windows ZIP & Linux AppImage bundles with accurate GPLv3/LGPL/CDDL native media-codec notices & 3-year Corresponding Source offer; fixed partial Privacy Export (`print_full_srgb`, `strip_all_exif=False`) to strip Exif Sub-IFD (`0x8769`) serials/MakerNote/UserComment & IFD1 embedded thumbnails; upgraded diagnostics redaction for arbitrary paths, UNC paths, POSIX mounts, live proofing tokens, and `client_errors`; fixed `review.js` filename attribute escaping; added Windows `os.path.normcase` in `is_path_protected()` + destination guards on `consolidate` & `ingest`; added `_NoRedirectHandler` & VLM license metadata; added `/mobile` pairing rate limiting, SHA-256-hashed proofing snapshots, conditional LAN auto-stop, visible `© OpenStreetMap contributors` ODbL attribution, WCAG `aria-label` / `:focus-visible`, and complete CSS tokens. |
 | **500,000+ Photo Archive Scale Hardening, Dashboard Overview Studio Hub & Full Feature Synergies (`v9.31.6`)** | Verified on a **500,000-photo SQLite WAL archive**: added 9 covering/partial composite SQLite indexes + `64 MB` page cache + `256 MB` mmap, streaming `Optical Lab 2.0` & `3-2-1 Backup Auditor` (eliminating 500k dict RAM spikes), early-stop + revision-cached `Trip Chapters`, and closed all 23 remaining `faces.db`/`people.py` SQLite handle leaks. Redesigned **Dashboard → Overview** into a priority-ordered 4-tab **Archive Safety & Audits Hub** (`3-2-1 Backup` → `Integrity & Bit-Rot` → `Catalog vs. Disk` → `Corrupt/0-Byte`) with horizontal SPOF rows, 1-click **`Repair from Backup…`**, **`Health Report (.html)`**, and meaningful clean-CSV summary rows. Surfaced **`Export Offline HTML`**, **`Import Client JSON…`**, and **`Export ♥ Favorites`** in Client Proofing 2.0, clickable **`Esc`** in Command Palette + 4 new `Ctrl+K` commands, and enforced protected-folder guards on Proofing XMP sync. |
 | **Final UX Polish: Full `Esc` Modal Coverage, Complete `EN / DE / FR` i18n, Unified Venv & 57 Manual Screenshots (`v9.31.5`)** | Wired `Esc` key closing for Phone/Tablet Pairing (stopping 3s polling), Culling Rules, and Travel Story Preview modals; added full **EN / DE / FR** translations (`web_ui/utils.js`) for all `v9.31.x` Trip ↔ Grid, Client Proofing vote review, and Gear & Storage headings; added a clear LAN Proofing lifecycle hint; unified `.vscode/settings.json` on `DupFinderPro/.venv`; and added manual screenshots `56` (**Gear & Storage Studio Redesign**) & `57` (**Client Proofing 2.0 Vote Review**) to `USER_MANUAL.md` & `USER_MANUAL.html`. |
 | **4-Worker Deep Audit Hardening & Gear & Storage Studio Redesign (`v9.31.4`)** | Complete studio redesign of **Dashboard → Gear & Storage** (fixed top-right Refresh clipping, centered `1480px` container, 4 accent KPI cards, 2-col Storage charts, side-by-side Top People & Camera Bodies cards, sortable Lens Performance card with inline visual bars & health pills). Full security, concurrency & sync hardening: path guards on bit-rot repair/sidecar-diff/health-report/export truncation/culling-rule export, localhost `Host` DNS-rebinding protection, 53 SQLite handle leaks closed via `LibraryStore._connection()`, Proofing PIN rate-limiting & revoked QR `410`, Pop-Out Inspector snap-back & `#toast-container` fixes, Map Region Pin / Trips cache fixes, Mobile infinite-scroll dedup, and chapter-by-chapter Goal & Quick-Guide callouts across `USER_MANUAL.md` & `USER_MANUAL.html`. |
@@ -257,9 +258,9 @@ python build_exe.py --models both --zip   # Builds both Lite & Full .zip + unifi
 | Natural Earth 110m Vector Map (`world_countries_110m.geojson`) | Public Domain |
 | OpenStreetMap Map Tiles (opt-in Street Map layers only) | ODbL 1.0 |
 | GeoNames (`cities15000`, offline city index) | CC-BY-4.0 |
-| FFmpeg (via PyAV) | LGPL-2.1+ |
-| LibRaw (via rawpy) | LGPL-2.1 / CDDL |
-| libheif (via pillow-heif) | LGPL-3.0 |
+| FFmpeg + libx264 + libx265 (via PyAV binary wheels) | GPL-2.0+ (combined binary distribution: GPLv3; GlassBox Photo source remains MIT) |
+| LibRaw (via rawpy) | LGPL-2.1 / CDDL-1.0 |
+| libheif + libde265 + libx265 (via pillow-heif binary wheels) | LGPL-3.0 / GPL-2.0+ |
 | ONNX Runtime / DirectML | MIT |
 | FastAPI, Uvicorn, Pydantic, PyWebView, NumPy, SciPy, Pillow, imagehash, xxhash, send2trash | MIT / BSD-2-Clause / BSD-3-Clause / HPND |
 

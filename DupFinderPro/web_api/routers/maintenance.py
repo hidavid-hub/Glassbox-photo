@@ -71,6 +71,7 @@ def build_maintenance_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
     sanitize_profile_name = deps["sanitize_profile_name"]
     load_vault_metadata = deps["load_vault_metadata"]
     read_recent_logs = deps["read_recent_logs"]
+    redact_diagnostics_text = deps.get("redact_diagnostics_text") or (lambda s: str(s or ""))
     get_hash_cache = deps["get_hash_cache"]
     get_people_store = deps["get_people_store"]
     get_ocr_backend_info = deps["get_ocr_backend_info"]
@@ -205,8 +206,23 @@ def build_maintenance_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
             summary_lines.append("Recent Logs: (none)")
 
         with ctx.lock:
-            recent_client_errors = list(getattr(ctx, "client_errors", []))
-            recent_api_issues = list(getattr(ctx, "api_diagnostics", []))
+            raw_client_errors = list(getattr(ctx, "client_errors", []))
+            raw_api_issues = list(getattr(ctx, "api_diagnostics", []))
+        recent_api_issues = [
+            {
+                **ai,
+                "path": redact_diagnostics_text(str(ai.get("path") or "")),
+            }
+            for ai in raw_api_issues
+        ]
+        recent_client_errors = [
+            {
+                **ce,
+                "message": redact_diagnostics_text(str(ce.get("message") or "")),
+                "source": redact_diagnostics_text(str(ce.get("source") or "")),
+            }
+            for ce in raw_client_errors
+        ]
         verbose_logging = logging.getLogger().getEffectiveLevel() <= logging.DEBUG
         if recent_api_issues:
             summary_lines.append(f"Recent API Errors / Slow Requests ({len(recent_api_issues)}):")
@@ -230,11 +246,110 @@ def build_maintenance_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
             "engines": engines,
             "storage": storage,
             "licenses": licenses,
-            "recent_logs": recent_logs,
+            "recent_logs": [redact_diagnostics_text(ln) for ln in recent_logs],
             "recent_api_issues": recent_api_issues,
             "recent_client_errors": recent_client_errors,
-            "text": "\n".join(summary_lines),
+            "text": redact_diagnostics_text("\n".join(summary_lines)),
         }
+
+    @router.get("/api/about/license-text")
+    def get_about_license_text(doc: str = "notices") -> dict[str, Any]:
+        """Returns the full text of a strictly allowlisted local license/notice document (100% offline)."""
+        import sys as _sys
+        from pathlib import Path as _Path
+
+        allowed_docs: dict[str, tuple[str, str, list[str]]] = {
+            "notices": (
+                "Third-Party Licenses & Compliance Notices",
+                "THIRD_PARTY_LICENSES.txt",
+                ["THIRD_PARTY_LICENSES.txt"],
+            ),
+            "mit": (
+                "GlassBox Photo — MIT License",
+                "LICENSE",
+                ["LICENSE", "../LICENSE"],
+            ),
+            "gpl3": (
+                "GNU General Public License v3.0",
+                "GPL-3.0.txt",
+                ["licenses/GPL-3.0.txt"],
+            ),
+            "gpl2": (
+                "GNU General Public License v2.0",
+                "GPL-2.0.txt",
+                ["licenses/GPL-2.0.txt"],
+            ),
+            "lgpl3": (
+                "GNU Lesser General Public License v3.0",
+                "LGPL-3.0.txt",
+                ["licenses/LGPL-3.0.txt"],
+            ),
+            "lgpl21": (
+                "GNU Lesser General Public License v2.1",
+                "LGPL-2.1.txt",
+                ["licenses/LGPL-2.1.txt"],
+            ),
+            "apache2": (
+                "Apache License 2.0",
+                "Apache-2.0.txt",
+                ["licenses/Apache-2.0.txt"],
+            ),
+        }
+        key = str(doc or "notices").strip().lower()
+        spec = allowed_docs.get(key)
+        if spec is None:
+            raise HTTPException(status_code=400, detail="Unknown license document.")
+
+        title, display_name, rel_candidates = spec
+        search_roots: list[_Path] = []
+        if getattr(_sys, "frozen", False):
+            exe_dir = _Path(_sys.executable).resolve().parent
+            search_roots.append(exe_dir)
+            meipass = getattr(_sys, "_MEIPASS", None)
+            if meipass:
+                search_roots.append(_Path(meipass))
+        app_root = _Path(__file__).resolve().parents[2]
+        search_roots.append(app_root)
+        search_roots.append(app_root.parent)
+
+        content: Optional[str] = None
+        for root in search_roots:
+            for rel in rel_candidates:
+                candidate = (root / rel).resolve()
+                try:
+                    if candidate.is_file():
+                        content = candidate.read_text(encoding="utf-8", errors="replace")
+                        break
+                except OSError:
+                    continue
+            if content is not None:
+                break
+
+        if content is None:
+            raise HTTPException(status_code=404, detail=f"License file '{display_name}' not found in this installation.")
+
+        return {
+            "ok": True,
+            "doc": key,
+            "title": title,
+            "filename": display_name,
+            "content": content,
+        }
+
+    @router.post("/api/system/open-bug-report")
+    def post_system_open_bug_report() -> dict[str, Any]:
+        """Opens the public GlassBox Photo GitHub Bug Report template in the system browser.
+
+        Strictly hardcoded URL: sends zero user data, zero logs, and exposes zero personal email addresses.
+        """
+        import webbrowser as _webbrowser
+
+        bug_url = "https://github.com/hidavid-hub/Glassbox-photo/issues/new?template=bug_report.yml"
+        try:
+            _webbrowser.open(bug_url, new=2)
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=f"Could not open browser: {e}") from e
+        return {"ok": True, "url": bug_url}
 
     @router.post("/api/diagnostics/log-level")
     def set_diagnostics_log_level(payload: dict[str, Any]) -> dict[str, Any]:
@@ -274,9 +389,9 @@ def build_maintenance_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
             f"Verbose Logging: {'ON (DEBUG)' if diag.get('verbose_logging') else 'OFF (INFO)'}",
             "",
             f"Full Redacted Log Tail (last {len(deep_logs)} lines):",
-            *[f"  {ln}" for ln in deep_logs],
+            *[f"  {redact_diagnostics_text(ln)}" for ln in deep_logs],
         ]
-        return "\n".join(lines) + "\n"
+        return redact_diagnostics_text("\n".join(lines)) + "\n"
 
     @router.get("/api/diagnostics/export")
     def export_diagnostics_bundle() -> Response:
@@ -314,12 +429,15 @@ def build_maintenance_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
     def report_client_error(payload: dict[str, Any]) -> dict[str, Any]:
         """Records bounded, sanitized frontend JS runtime errors into server logs & diagnostics."""
         kind = str(payload.get("kind") or "error")[:32]
-        message = str(payload.get("message") or "").strip()[:400]
-        source = str(payload.get("source") or "").strip()[:160]
+        raw_message = str(payload.get("message") or "").strip()[:1000]
+        raw_source = str(payload.get("source") or "").strip()[:500]
         line = payload.get("line")
         col = payload.get("col")
-        if not message:
+        if not raw_message:
             return {"ok": True, "recorded": False}
+
+        message = redact_diagnostics_text(raw_message)[:400]
+        source = redact_diagnostics_text(raw_source)[:160]
 
         loc = source
         if isinstance(line, int) and line > 0:

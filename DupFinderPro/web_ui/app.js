@@ -630,8 +630,18 @@ const el = {
   btnAboutCloseX: document.getElementById("btn-about-close-x"),
   btnAboutCheckUpdates: document.getElementById("btn-about-check-updates"),
   btnAboutOpenRelease: document.getElementById("btn-about-open-release"),
+  btnAboutOpenLicenses: document.getElementById("btn-about-open-licenses"),
   btnAboutCopyDiagnostics: document.getElementById("btn-about-copy-diagnostics"),
+  btnAboutReportBug: document.getElementById("btn-about-report-bug"),
   btnAboutClose: document.getElementById("btn-about-close"),
+
+  licensesModal: document.getElementById("licenses-modal"),
+  licensesDocBadge: document.getElementById("licenses-doc-badge"),
+  licensesTabsBar: document.getElementById("licenses-tabs-bar"),
+  licensesDocContent: document.getElementById("licenses-doc-content"),
+  btnLicensesCloseX: document.getElementById("btn-licenses-close-x"),
+  btnLicensesCopy: document.getElementById("btn-licenses-copy"),
+  btnLicensesClose: document.getElementById("btn-licenses-close"),
 
   modelsModal: document.getElementById("models-modal"),
   modelsSummaryPill: document.getElementById("models-summary-pill"),
@@ -1949,6 +1959,7 @@ const autoTagController = createAutoTagController({
     closeSettingsPopover();
     closeCommandPalette();
     closeShortcutsModal();
+    closeLicensesModal();
     closeAboutModal();
     closeModelsModal();
     closeCatalogExportModal();
@@ -6957,6 +6968,11 @@ const {
   renderAboutDiagnostics,
   openAboutModal,
   closeAboutModal,
+  openLicensesModal,
+  closeLicensesModal,
+  loadLicenseDoc,
+  copyActiveLicenseText,
+  openGitHubBugReport,
   syncUpdateCheckUI,
   checkForAppUpdates,
   openGitHubReleasePage,
@@ -7089,6 +7105,7 @@ const catalogBridgeController = createCatalogBridgeController({
     closeSettingsPopover();
     closeCommandPalette();
     closeShortcutsModal();
+    closeLicensesModal();
     closeAboutModal();
     closeModelsModal();
     closeAutoTagModal();
@@ -7237,6 +7254,7 @@ const commandPaletteController = createCommandPaletteController({
     hideContextMenu();
     closeSettingsPopover();
     closeShortcutsModal();
+    closeLicensesModal();
     closeAboutModal();
     closeModelsModal();
     closeAutoTagModal();
@@ -7280,6 +7298,7 @@ const modelManagerController = createModelManagerController({
     closeSettingsPopover();
     closeCommandPalette();
     closeShortcutsModal();
+    closeLicensesModal();
     closeAboutModal();
   },
   closeSettingsPopover,
@@ -8157,6 +8176,10 @@ function handleKeyboard(e) {
     batchRenameController.close();
     galleryExportController.close();
     cardIngestController.close();
+    if (el.licensesModal && !el.licensesModal.classList.contains("hidden")) {
+      closeLicensesModal();
+      return;
+    }
     closeShortcutsModal();
     closeAboutModal();
     closeModelsModal();
@@ -8650,9 +8673,26 @@ function wireEvents() {
   el.btnAboutOpenRelease?.addEventListener("click", () => {
     openGitHubReleasePage(state.latestReleaseUrl);
   });
+  el.btnAboutOpenLicenses?.addEventListener("click", () => {
+    openLicensesModal("notices");
+  });
   el.btnAboutCopyDiagnostics?.addEventListener("click", copyDiagnostics);
+  el.btnAboutReportBug?.addEventListener("click", openGitHubBugReport);
   el.aboutModal?.addEventListener("click", (e) => {
     if (e.target === el.aboutModal) closeAboutModal();
+  });
+
+  // Full Licenses Viewer Modal
+  el.btnLicensesCloseX?.addEventListener("click", closeLicensesModal);
+  el.btnLicensesClose?.addEventListener("click", closeLicensesModal);
+  el.btnLicensesCopy?.addEventListener("click", copyActiveLicenseText);
+  el.licensesTabsBar?.addEventListener("click", (e) => {
+    const tabBtn = e.target.closest("[data-license-doc]");
+    if (!tabBtn) return;
+    loadLicenseDoc(tabBtn.dataset.licenseDoc);
+  });
+  el.licensesModal?.addEventListener("click", (e) => {
+    if (e.target === el.licensesModal) closeLicensesModal();
   });
 
   // Profiles

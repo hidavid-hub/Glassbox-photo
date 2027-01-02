@@ -665,23 +665,56 @@ def _normalize_sidecar_extensions(
     return out
 
 
+_WIN_DRIVE_PATH_RE = re.compile(r"""(?<![A-Za-z0-9_])[A-Za-z]:[\\/][^\s"'<>|]+""")
+_UNC_PATH_RE = re.compile(r"""\\\\[^\s"'<>|]+""")
+_POSIX_USER_PATH_RE = re.compile(
+    r"""/(?:Users|home|Volumes|mnt|media|run/media)/[^\s"'<>|]+"""
+)
+_PROOFING_URL_TOKEN_RE = re.compile(r"""(?<!/api)(/proofing/)[^/\s"'<>?#&]+""")
+_PROOFING_API_TOKEN_RE = re.compile(r"""(/api/proofing/sessions/)[^/\s"'<>?#&]+""")
+_QUERY_TOKEN_RE = re.compile(r"""(\btoken=)[^\s&"'<>#]+""", re.IGNORECASE)
+_QUERY_PIN_RE = re.compile(r"""(\bpin=)[^\s&"'<>#]+""", re.IGNORECASE)
+_BEARER_TOKEN_RE = re.compile(r"""(\bBearer\s+)[^\s"'<>]+""", re.IGNORECASE)
+
+
+def _redact_path_match(match: re.Match[str]) -> str:
+    raw = match.group(0)
+    trailing = ""
+    while raw and raw[-1] in "),.;:]":
+        trailing = raw[-1] + trailing
+        raw = raw[:-1]
+    trimmed = raw.rstrip("\\/")
+    parts = [p for p in re.split(r"[\\/]+", trimmed) if p]
+    if len(parts) >= 2:
+        return f"<redacted-path>/{parts[-1]}{trailing}"
+    return f"<redacted-path>{trailing}"
+
+
 def _redact_home_path(text: str) -> str:
-    """Replaces the current user's home directory path with '~' for safe diagnostic sharing."""
+    """Redacts home/filesystem paths and live proofing/mobile tokens or PINs for safe diagnostics."""
     if not text:
         return text
+    out = str(text)
     home = os.path.expanduser("~")
-    if not home or home == "~":
-        return text
-    variants = {
-        home,
-        home.replace("\\", "/"),
-        home.replace("/", "\\"),
-    }
-    flags = re.IGNORECASE if os.name == "nt" else 0
-    out = text
-    for variant in sorted(variants, key=len, reverse=True):
-        if variant:
-            out = re.sub(re.escape(variant), "~", out, flags=flags)
+    if home and home != "~":
+        variants = {
+            home,
+            home.replace("\\", "/"),
+            home.replace("/", "\\"),
+        }
+        flags = re.IGNORECASE if os.name == "nt" else 0
+        for variant in sorted(variants, key=len, reverse=True):
+            if variant:
+                out = re.sub(re.escape(variant), "~", out, flags=flags)
+
+    out = _UNC_PATH_RE.sub(_redact_path_match, out)
+    out = _WIN_DRIVE_PATH_RE.sub(_redact_path_match, out)
+    out = _POSIX_USER_PATH_RE.sub(_redact_path_match, out)
+    out = _PROOFING_API_TOKEN_RE.sub(r"\1<redacted-token>", out)
+    out = _PROOFING_URL_TOKEN_RE.sub(r"\1<redacted-token>", out)
+    out = _QUERY_TOKEN_RE.sub(r"\1<redacted-token>", out)
+    out = _QUERY_PIN_RE.sub(r"\1<redacted-token>", out)
+    out = _BEARER_TOKEN_RE.sub(r"\1<redacted-token>", out)
     return out
 
 
@@ -2300,12 +2333,13 @@ class AppContext:
         if not protected_roots:
             return False
 
+        real_target_norm = os.path.normcase(real_target)
         for root in protected_roots:
             if not root:
                 continue
             try:
-                real_root = os.path.realpath(root)
-                if os.path.commonpath([real_target, real_root]) == real_root:
+                real_root = os.path.normcase(os.path.realpath(root))
+                if os.path.commonpath([real_target_norm, real_root]) == real_root:
                     return True
             except (ValueError, OSError):
                 continue
@@ -2989,7 +3023,8 @@ def create_app(
             response = await call_next(request)
         except Exception:
             req_path = request.url.path
-            logger.exception("Unhandled error in %s %s", request.method, req_path)
+            safe_req_path = _redact_home_path(req_path)
+            logger.exception("Unhandled error in %s %s", request.method, safe_req_path)
             if req_path.startswith("/api/"):
                 response = JSONResponse(
                     status_code=500,
@@ -3001,10 +3036,11 @@ def create_app(
         req_path = request.url.path
         if req_path.startswith("/api/") and req_path != "/api/scan/events":
             if response.status_code >= 400 or elapsed_ms >= 1500.0:
+                safe_req_path = _redact_home_path(req_path)
                 entry = {
                     "ts": time.strftime("%Y-%m-%d %H:%M:%S"),
                     "method": request.method,
-                    "path": req_path,
+                    "path": safe_req_path,
                     "status": int(response.status_code),
                     "elapsed_ms": elapsed_ms,
                 }
@@ -3021,7 +3057,7 @@ def create_app(
                         "[API %s] %s %s -> %d (%.1f ms)",
                         "SLOW" if response.status_code < 400 else "ERR",
                         request.method,
-                        req_path,
+                        safe_req_path,
                         response.status_code,
                         elapsed_ms,
                     )
@@ -5577,6 +5613,11 @@ def create_app(
                 detail="target_dir must be a valid absolute path without '..' components",
             )
         norm_target = os.path.normpath(raw_target)
+        if ctx.is_path_protected(norm_target):
+            raise HTTPException(
+                status_code=403,
+                detail="Target folder is protected (read-only).",
+            )
 
         active_sets, _, _, _ = ctx.build_active_sets()
         plan: list[dict[str, Any]] = []
@@ -5733,6 +5774,11 @@ def create_app(
             )
 
         norm_target = os.path.normpath(raw_target)
+        if ctx.is_path_protected(norm_target):
+            raise HTTPException(
+                status_code=403,
+                detail="Target folder is protected (read-only).",
+            )
         with ctx.lock:
             pair_raw_jpeg = bool(ctx.settings.get("pair_raw_jpeg", False))
             sync_xmp = (
@@ -6019,6 +6065,7 @@ def create_app(
         "get_profile_name_re": lambda: _PROFILE_NAME_RE,
         "sanitize_profile_name": _sanitize_profile_name,
         "read_recent_logs": _read_recent_logs,
+        "redact_diagnostics_text": _redact_home_path,
         "is_siglip2_ready": lambda *a, **kw: is_siglip2_ready(*a, **kw),
         "open_path_in_os": lambda *a, **kw: open_path_in_os(*a, **kw),
         "reveal_path_in_file_manager": lambda *a, **kw: reveal_path_in_file_manager(*a, **kw),

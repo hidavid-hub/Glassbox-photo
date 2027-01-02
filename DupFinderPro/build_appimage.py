@@ -168,6 +168,26 @@ def stage_appdir(
             shutil.copy2(src, os.path.join(docs_dest, doc_name))
             copied_docs.append(doc_name)
 
+    # Copy root MIT LICENSE (from docs_dir or parent repo root) into usr/share/doc/glassbox-photo
+    for lic_candidate in (
+        os.path.join(docs_dir, "LICENSE"),
+        os.path.join(os.path.dirname(docs_dir), "LICENSE"),
+    ):
+        if os.path.isfile(lic_candidate):
+            shutil.copy2(lic_candidate, os.path.join(docs_dest, "LICENSE"))
+            copied_docs.append("LICENSE")
+            break
+
+    # Copy full third-party license texts directory into usr/share/doc/glassbox-photo/licenses
+    for lic_dir_candidate in (
+        os.path.join(docs_dir, "licenses"),
+        os.path.join(HERE, "licenses"),
+    ):
+        if os.path.isdir(lic_dir_candidate):
+            shutil.copytree(lic_dir_candidate, os.path.join(docs_dest, "licenses"), dirs_exist_ok=True)
+            copied_docs.append("licenses/")
+            break
+
     # Write AppRun (executable)
     apprun_path = os.path.join(appdir_path, "AppRun")
     with open(apprun_path, "w", encoding="utf-8", newline="\n") as fh:

@@ -1972,13 +1972,13 @@ export class ReviewOverlay {
     const revStarsHtml = [1, 2, 3, 4, 5]
       .map(
         (s) =>
-          `<button type="button" class="rev-q-star ${revRating >= s ? "is-on" : ""}" data-rev-star="${s}" title="Set ${s}★ on ${hasTwoTargets ? `Image ${activeTarget} (${xmpTargetName})` : xmpTargetName}">&#9733;</button>`
+          `<button type="button" class="rev-q-star ${revRating >= s ? "is-on" : ""}" data-rev-star="${s}" title="Set ${s}★ on ${hasTwoTargets ? `Image ${activeTarget} (${escapeHtml(xmpTargetName)})` : escapeHtml(xmpTargetName)}">&#9733;</button>`
       )
       .join("");
     const revDotsHtml = ["Red", "Yellow", "Green", "Blue", "Purple"]
       .map(
         (lbl) =>
-          `<button type="button" class="lib-q-dot lib-q-dot-${lbl.toLowerCase()} ${revLabel === lbl.toLowerCase() ? "is-on" : ""}" data-rev-label="${lbl}" title="Color Label ${lbl} on ${hasTwoTargets ? `Image ${activeTarget} (${xmpTargetName})` : xmpTargetName}" aria-label="${lbl} label"></button>`
+          `<button type="button" class="lib-q-dot lib-q-dot-${lbl.toLowerCase()} ${revLabel === lbl.toLowerCase() ? "is-on" : ""}" data-rev-label="${lbl}" title="Color Label ${lbl} on ${hasTwoTargets ? `Image ${activeTarget} (${escapeHtml(xmpTargetName)})` : escapeHtml(xmpTargetName)}" aria-label="${lbl} label"></button>`
       )
       .join("");
     const xmpTargetSwitchHtml = hasTwoTargets

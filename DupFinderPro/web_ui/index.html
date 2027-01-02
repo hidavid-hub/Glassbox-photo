@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>GlassBox Photo v9.31.6</title>
+  <title>GlassBox Photo v9.31.7</title>
   <link rel="icon" type="image/png" href="/static/glassbox_icon.png" />
   <link rel="stylesheet" href="/static/styles_tokens.css" />
   <link rel="stylesheet" href="/static/styles.css" />
@@ -24,7 +24,7 @@
             <img src="/static/glassbox_icon.png" alt="" width="24" height="24" />
           </span>
           <span class="brand-name" id="app-name">GlassBox Photo</span>
-          <span class="version-badge" id="app-version">v9.31.6</span>
+          <span class="version-badge" id="app-version">v9.31.7</span>
         </div>
         <div id="workspace-switcher" class="workspace-switcher" role="tablist" aria-label="Workspace Mode">
           <button type="button" id="btn-ws-session" class="ws-tab active" data-i18n="ws.session" role="tab" aria-selected="true" data-help-title="Session Mode" data-help-body="Quickly scan one or more folders to find duplicates, sort photo bursts, or pick your best shots — without adding them to your main Library.">Session</button>
@@ -369,7 +369,7 @@
               <div class="settings-section">
                 <div class="settings-about-brand">
                   <span class="settings-section-title">GlassBox Photo</span>
-                  <span class="version-badge" id="settings-about-version">v9.31.6</span>
+                  <span class="version-badge" id="settings-about-version">v9.31.7</span>
                 </div>
                 <div class="settings-hint">Local AI-powered duplicate photo, video &amp; audio finder with Recovery Vault and Lightroom / darktable sync.</div>
                 <div class="settings-btn-row update-check-actions">
@@ -442,7 +442,7 @@
               </summary>
               <div class="filters-body">
                 <div class="profile-bar">
-                  <select class="input-select select-compact profile-select" id="select-profile" title="Load Scan Profile">
+                  <select class="input-select select-compact profile-select" id="select-profile" aria-label="Load scan profile" title="Load Scan Profile">
                     <option value="">Load profile...</option>
                   </select>
                   <button class="btn btn-secondary btn-xs" id="btn-load-profile" disabled title="Load selected profile">Load</button>
@@ -451,7 +451,7 @@
                   </button>
                 </div>
                 <div class="profile-bar">
-                  <input type="text" class="input-text input-compact" id="input-profile-name" placeholder="Profile name..." autocomplete="off" />
+                  <input type="text" class="input-text input-compact" id="input-profile-name" placeholder="Profile name..." aria-label="Scan profile name" autocomplete="off" />
                   <button class="btn btn-secondary btn-xs" id="btn-save-profile" title="Save current settings as profile">Save</button>
                 </div>
               </div>
@@ -842,8 +842,8 @@
             <div class="toolbar-row toolbar-search-row">
               <div class="search-box">
                 <svg class="search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-                <input type="text" class="search-input" id="input-search" placeholder="Filter by file name, folder, or #tag..." autocomplete="off" />
-                <button class="search-clear hidden" id="btn-clear-search" title="Clear filter">&times;</button>
+                <input type="text" class="search-input" id="input-search" placeholder="Filter by file name, folder, or #tag..." aria-label="Filter results by file name, folder, or tag" autocomplete="off" />
+                <button class="search-clear hidden" id="btn-clear-search" title="Clear filter" aria-label="Clear filter">&times;</button>
               </div>
 
               <div class="toolbar-group">
@@ -934,8 +934,8 @@
             </div>
             <div class="search-box vault-search-box">
               <svg class="search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-              <input type="text" class="search-input" id="vault-search-input" placeholder="Filter vaulted files..." autocomplete="off" />
-              <button class="search-clear hidden" id="btn-clear-vault-search" type="button" title="Clear filter">&times;</button>
+              <input type="text" class="search-input" id="vault-search-input" placeholder="Filter vaulted files..." aria-label="Filter vaulted files" autocomplete="off" />
+              <button class="search-clear hidden" id="btn-clear-vault-search" type="button" title="Clear filter" aria-label="Clear vault filter">&times;</button>
             </div>
             <div class="toolbar-group">
               <button class="btn btn-primary btn-sm" id="btn-vault-restore" disabled>Restore Selected</button>
@@ -987,9 +987,9 @@
           <div class="zoom-toolbar" id="inspector-zoom-controls">
             <span class="zoom-hint">Zoom &amp; Pan</span>
             <div class="zoom-btn-group">
-              <button class="btn btn-ghost btn-xs" id="btn-zoom-out" title="Zoom Out">&minus;</button>
+              <button class="btn btn-ghost btn-xs" id="btn-zoom-out" title="Zoom Out" aria-label="Zoom out">&minus;</button>
               <span class="zoom-readout" id="zoom-level-text">100%</span>
-              <button class="btn btn-ghost btn-xs" id="btn-zoom-in" title="Zoom In">+</button>
+              <button class="btn btn-ghost btn-xs" id="btn-zoom-in" title="Zoom In" aria-label="Zoom in">+</button>
               <button class="btn btn-ghost btn-xs" id="btn-zoom-reset" title="Reset Zoom &amp; Pan">Reset</button>
               <button class="btn btn-ghost btn-xs" id="btn-zoom-1to1" type="button" aria-pressed="false" title="Toggle 1:1 (100%) pixel loupe (Z)">1:1</button>
               <button class="btn btn-ghost btn-xs" id="btn-eye-jump" type="button" disabled title="Jump to 1:1 Eye Focus (E) — click again to cycle faces">Eye 1:1</button>
@@ -1034,13 +1034,13 @@
       </aside>
     </div>
 
-    <!-- Persistent Library Workspace (v9.31.6) -->
+    <!-- Persistent Library Workspace (v9.31.7) -->
     <section id="library-workspace" class="library-workspace hidden" aria-label="Persistent Library Workspace">
       <div class="library-topbar">
         <div class="library-topbar-search">
           <div class="search-box lib-search-box">
             <svg class="search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-            <input type="text" class="search-input" id="lib-search-input" data-i18n-placeholder="lib.search_placeholder" placeholder="Search keywords, EXIF, faces, people, OCR (e.g. kid, eyecontact, &lt;50mm, 2024, text:marathon)..." autocomplete="off" spellcheck="false" />
+            <input type="text" class="search-input" id="lib-search-input" data-i18n-placeholder="lib.search_placeholder" placeholder="Search keywords, EXIF, faces, people, OCR (e.g. kid, eyecontact, &lt;50mm, 2024, text:marathon)..." aria-label="Search library photos" autocomplete="off" spellcheck="false" />
           </div>
           <label class="lib-semantic-wrap" for="lib-semantic-toggle" title="Toggle offline AI Semantic Search by image content" data-help-title="AI Search (Search by Photo Content)" data-help-body="Find photos by what is shown in them — even without tags (e.g. 'sunset', 'dog on beach', or 'boy, -flower' to exclude flowers). Also supports camera, year, and text inside images (text:word).">
             <input type="checkbox" id="lib-semantic-toggle" class="file-checkbox" title="Enable offline AI Semantic Search by image content" />
@@ -1073,7 +1073,7 @@
 
           <span class="toolbar-divider" aria-hidden="true"></span>
 
-          <!-- Grouped Toolbar Menus (v9.31.6 Surface Cleanup — zero feature loss) -->
+          <!-- Grouped Toolbar Menus (v9.31.7 Surface Cleanup — zero feature loss) -->
           <div class="lib-toolbar-dropdown" id="lib-menu-ai">
             <button type="button" class="btn btn-secondary btn-sm lib-dropdown-trigger" data-lib-dropdown="lib-menu-ai" data-i18n="lib.menu.ai" aria-haspopup="menu" aria-expanded="false" title="Smart Highlights, Culling Rules, Survey Page, Find Person, Ask VLM, OCR &amp; Video Index">AI &amp; Culling &#9662;</button>
             <div class="lib-dropdown-menu" role="menu">
@@ -1166,7 +1166,7 @@
               <button type="button" class="btn btn-ghost btn-xs hidden" id="btn-lib-reset-unstacked" title="Restore all manually unstacked photos back into similar stacks">Reset Unstacked</button>
               <button type="button" class="btn btn-ghost btn-xs" id="btn-lib-stack-expand-all" title="Expand all stacks">Expand All</button>
               <button type="button" class="btn btn-ghost btn-xs" id="btn-lib-stack-collapse-all" title="Collapse all stacks">Collapse All</button>
-              <button type="button" class="btn btn-ghost btn-xs" id="btn-lib-stack-exit" title="Exit Stack Similar view">&times;</button>
+              <button type="button" class="btn btn-ghost btn-xs" id="btn-lib-stack-exit" title="Exit Stack Similar view" aria-label="Exit Stack Similar view">&times;</button>
             </div>
           </div>
           <div class="lib-culling-progress-bar" id="lib-culling-progress-bar" role="region" aria-label="Culling Progress">
@@ -1212,7 +1212,7 @@
     </section>
   </div>
 
-  <!-- Custom Right-Click Context Menu (Grouped & Compact, v9.31.6) -->
+  <!-- Custom Right-Click Context Menu (Grouped & Compact, v9.31.7) -->
   <div class="context-menu hidden" id="context-menu" role="menu">
     <div class="ctx-section-label" data-i18n="ctx.sec.view_cull">View &amp; Cull</div>
     <button type="button" class="ctx-item" data-ctx="open-file" data-i18n="ctx.open_file" role="menuitem">Open File</button>
@@ -1284,11 +1284,11 @@
     </div>
   </div>
 
-  <!-- Fullscreen Knockout Survey View Overlay (v9.31.6) -->
+  <!-- Fullscreen Knockout Survey View Overlay (v9.31.7) -->
   <div class="survey-overlay hidden" id="survey-overlay" role="dialog" aria-modal="true" aria-label="Knockout Survey View"></div>
 
   <!-- In-App Confirmation Modal (PyWebView-safe replacement for window.confirm) -->
-  <div class="modal-backdrop hidden" id="confirm-modal" role="dialog" aria-modal="true">
+  <div class="modal-backdrop hidden" id="confirm-modal" role="dialog" aria-modal="true" aria-labelledby="confirm-modal-title">
     <div class="modal-card">
       <h3 class="modal-title" id="confirm-modal-title">Confirm Action</h3>
       <p class="modal-message" id="confirm-modal-message"></p>
@@ -1320,7 +1320,7 @@
     <div class="cmd-palette-card">
       <div class="cmd-palette-header">
         <svg class="cmd-palette-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-        <input type="text" class="cmd-palette-input" id="cmd-palette-input" placeholder="Type a command, switch AI model, or load a profile..." autocomplete="off" spellcheck="false" />
+        <input type="text" class="cmd-palette-input" id="cmd-palette-input" placeholder="Type a command, switch AI model, or load a profile..." aria-label="Command palette search" autocomplete="off" spellcheck="false" />
         <button type="button" class="cmd-esc-kbd" id="btn-cmd-palette-close" title="Close Command Palette (Esc)" aria-label="Close Command Palette">Esc</button>
       </div>
       <div class="cmd-palette-list" id="cmd-palette-list" role="listbox"></div>
@@ -1505,7 +1505,7 @@
       <div class="modal-header-row">
         <div class="about-title-group">
           <h3 class="modal-title" id="about-modal-title">GlassBox Photo</h3>
-          <span class="version-badge" id="about-version-badge">v9.31.6</span>
+          <span class="version-badge" id="about-version-badge">v9.31.7</span>
         </div>
         <button type="button" class="icon-btn icon-btn-sm" id="btn-about-close-x" title="Close (Esc)" aria-label="Close">&times;</button>
       </div>
@@ -1523,7 +1523,10 @@
       </div>
 
       <div class="about-section">
-        <div class="about-section-title">Third-Party Licenses</div>
+        <div class="about-section-header-row">
+          <div class="about-section-title">Third-Party Licenses</div>
+          <button type="button" class="btn btn-ghost btn-xs" id="btn-about-open-licenses" title="Read the full MIT, GPL, LGPL, Apache-2.0 and Third-Party Compliance Notices offline">Full Licenses&hellip;</button>
+        </div>
         <div class="about-licenses-wrap">
           <table class="about-licenses-table">
             <thead>
@@ -1547,7 +1550,43 @@
           data-help-body="Checks GitHub Releases only when clicked — GlassBox Photo never connects to the internet in the background. Your Library, Faces, Settings &amp; Recovery Vault live safely in ~/.GlassBoxPhoto/ and automatic pre-upgrade snapshots are saved in ~/.GlassBoxPhoto/upgrade_backups/ before every version update."
         >Check for Updates</button>
         <button type="button" class="btn btn-secondary btn-sm" id="btn-about-copy-diagnostics">Copy Diagnostics</button>
+        <button
+          type="button"
+          class="btn btn-secondary btn-sm"
+          id="btn-about-report-bug"
+          title="Opens the public GitHub bug report form in your browser. Zero data is sent automatically — optionally click 'Copy Diagnostics' first to paste redacted info."
+        >Report Bug &#8599;</button>
         <button type="button" class="btn btn-primary btn-sm" id="btn-about-close">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Full Licenses & Compliance Notices Viewer Modal -->
+  <div class="modal-backdrop hidden" id="licenses-modal" role="dialog" aria-modal="true" aria-labelledby="licenses-modal-title">
+    <div class="modal-card modal-card-licenses">
+      <div class="modal-header-row">
+        <div class="about-title-group">
+          <h3 class="modal-title" id="licenses-modal-title">Licenses &amp; Compliance Notices</h3>
+          <span class="version-badge" id="licenses-doc-badge">THIRD_PARTY_LICENSES.txt</span>
+        </div>
+        <button type="button" class="icon-btn icon-btn-sm" id="btn-licenses-close-x" title="Close (Esc)" aria-label="Close">&times;</button>
+      </div>
+
+      <div class="licenses-tabs-bar" id="licenses-tabs-bar" role="tablist" aria-label="License Documents">
+        <button type="button" class="btn btn-xs btn-secondary is-active" role="tab" aria-selected="true" data-license-doc="notices">Third-Party Notices</button>
+        <button type="button" class="btn btn-xs btn-ghost" role="tab" aria-selected="false" data-license-doc="mit">MIT (GlassBox)</button>
+        <button type="button" class="btn btn-xs btn-ghost" role="tab" aria-selected="false" data-license-doc="gpl3">GPL-3.0</button>
+        <button type="button" class="btn btn-xs btn-ghost" role="tab" aria-selected="false" data-license-doc="gpl2">GPL-2.0</button>
+        <button type="button" class="btn btn-xs btn-ghost" role="tab" aria-selected="false" data-license-doc="lgpl3">LGPL-3.0</button>
+        <button type="button" class="btn btn-xs btn-ghost" role="tab" aria-selected="false" data-license-doc="lgpl21">LGPL-2.1</button>
+        <button type="button" class="btn btn-xs btn-ghost" role="tab" aria-selected="false" data-license-doc="apache2">Apache-2.0</button>
+      </div>
+
+      <pre class="licenses-viewer-pre" id="licenses-doc-content" tabindex="0">Loading license text&hellip;</pre>
+
+      <div class="modal-actions">
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-licenses-copy">Copy Text</button>
+        <button type="button" class="btn btn-primary btn-sm" id="btn-licenses-close">Close</button>
       </div>
     </div>
   </div>
@@ -1725,7 +1764,7 @@
         <div class="search-box people-search-box">
           <svg class="search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
           <input type="text" class="search-input" id="input-people-search" placeholder="Filter people by name..." autocomplete="off" spellcheck="false" />
-          <button type="button" class="search-clear hidden" id="btn-clear-people-search" title="Clear search">&times;</button>
+          <button type="button" class="search-clear hidden" id="btn-clear-people-search" title="Clear search" aria-label="Clear people search">&times;</button>
         </div>
         <label class="people-unnamed-toggle" for="chk-people-unnamed-only" title="Show only unnamed Person clusters">
           <input type="checkbox" id="chk-people-unnamed-only" class="file-checkbox" />
@@ -1808,7 +1847,7 @@
     </div>
   </div>
 
-  <!-- Document Deduplication (OCR) Modal (v9.31.6) -->
+  <!-- Document Deduplication (OCR) Modal (v9.31.7) -->
   <div class="modal-backdrop hidden" id="ocr-doc-modal" role="dialog" aria-modal="true" aria-labelledby="ocr-doc-modal-title">
     <div class="modal-card modal-card-wide">
       <div class="modal-header-row">
@@ -1827,7 +1866,7 @@
     </div>
   </div>
 
-  <!-- Library Video Player & Frame Grab Modal (v9.31.6) -->
+  <!-- Library Video Player & Frame Grab Modal (v9.31.7) -->
   <div class="modal-backdrop hidden" id="lib-video-modal" role="dialog" aria-modal="true" aria-labelledby="lib-video-modal-title">
     <div class="modal-card modal-card-wide">
       <div class="modal-header-row">
@@ -2493,7 +2532,7 @@
     </div>
   </div>
 
-  <!-- XMP Sidecar Conflict Diff Modal (v9.31.6) -->
+  <!-- XMP Sidecar Conflict Diff Modal (v9.31.7) -->
   <div class="modal-backdrop hidden" id="xmp-conflict-modal" role="dialog" aria-modal="true" aria-labelledby="xmp-conflict-modal-title">
     <div class="modal-card modal-card-wide xmp-conflict-modal-card">
       <div class="modal-header-row">
@@ -2512,7 +2551,7 @@
     </div>
   </div>
 
-  <!-- Assign GPS Location on Map Modal (v9.31.6: Pin + GPX Track Log) -->
+  <!-- Assign GPS Location on Map Modal (v9.31.7: Pin + GPX Track Log) -->
   <div id="geo-assign-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="geo-assign-modal-title">
     <div class="modal-card modal-card-wide modal-card-geo-assign">
       <div class="modal-header-row">
@@ -2627,7 +2666,7 @@
     </div>
   </div>
 
-  <!-- Visual Culling Rule Builder Modal (v9.31.6) -->
+  <!-- Visual Culling Rule Builder Modal (v9.31.7) -->
   <div class="modal-backdrop hidden" id="culling-rules-modal" role="dialog" aria-modal="true" aria-labelledby="culling-rules-title">
     <div class="modal-card modal-card-wide">
       <div class="modal-header-row">

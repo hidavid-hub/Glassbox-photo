@@ -557,6 +557,11 @@ def create_mobile_subapp(
     def mobile_root() -> RedirectResponse:
         return RedirectResponse(url="/mobile", status_code=302)
 
+    _pair_fail_lock = threading.Lock()
+    _pair_failures: dict[str, list[float]] = {}
+    _pair_rate_window_sec = 300.0
+    _pair_rate_max_fails = 10
+
     @subapp.get("/mobile", response_model=None)
     def mobile_index(
         request: Request,
@@ -564,9 +569,25 @@ def create_mobile_subapp(
     ) -> Response:
         if token:
             remote_ip = request.client.host if request.client else "unknown"
+            now = time.monotonic()
+            with _pair_fail_lock:
+                recent = [t for t in _pair_failures.get(remote_ip, []) if (now - t) < _pair_rate_window_sec]
+                if len(recent) >= _pair_rate_max_fails:
+                    _pair_failures[remote_ip] = recent
+                    raise HTTPException(
+                        status_code=429,
+                        detail="Too many failed pairing attempts. Try again in a few minutes.",
+                    )
+                if recent:
+                    _pair_failures[remote_ip] = recent
+                else:
+                    _pair_failures.pop(remote_ip, None)
+
             ua = request.headers.get("user-agent", "")
             session_token = manager.consume_pairing_token(token, remote_ip=remote_ip, user_agent=ua)
             if session_token is not None:
+                with _pair_fail_lock:
+                    _pair_failures.pop(remote_ip, None)
                 resp = RedirectResponse(url="/mobile", status_code=302)
                 resp.set_cookie(
                     key=MOBILE_COOKIE_NAME,
@@ -577,6 +598,9 @@ def create_mobile_subapp(
                     path="/",
                 )
                 return resp
+
+            with _pair_fail_lock:
+                _pair_failures.setdefault(remote_ip, []).append(time.monotonic())
 
         html_path = os.path.join(ui_root, "mobile.html")
         if not os.path.isfile(html_path):

@@ -14,6 +14,7 @@
 
   --border: #252e3f;
   --border-subtle: #1e2635;
+  --border-strong: #374359;
   --border-focus: #3b82f6;
   --focus-ring: #60a5fa;
 
@@ -32,6 +33,9 @@
   --red: #ef4444;
   --red-hover: #dc2626;
   --red-soft: rgba(239, 68, 68, 0.16);
+  --danger: #ef4444;
+
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
 
   --radius-sm: 6px;
   --radius-md: 10px;
@@ -55,6 +59,7 @@
 
   --border: #6d737c;
   --border-subtle: #5c6169;
+  --border-strong: #858c96;
   --border-focus: #60a5fa;
   --focus-ring: #60a5fa;
 
@@ -73,6 +78,9 @@
   --red: #f87171;
   --red-hover: #ef4444;
   --red-soft: rgba(239, 68, 68, 0.22);
+  --danger: #f87171;
+
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
 
   --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.28);
   --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.42);
@@ -89,6 +97,7 @@
 
   --border: #aeb8c7;
   --border-subtle: #bec7d5;
+  --border-strong: #8c99ad;
   --border-focus: #2563eb;
   --focus-ring: #2563eb;
 
@@ -107,6 +116,9 @@
   --red: #dc2626;
   --red-hover: #b91c1c;
   --red-soft: rgba(220, 38, 38, 0.15);
+  --danger: #dc2626;
+
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
 
   --shadow-sm: 0 1px 4px rgba(15, 23, 42, 0.14);
   --shadow-lg: 0 10px 28px rgba(15, 23, 42, 0.22);

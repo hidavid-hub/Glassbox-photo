@@ -884,7 +884,7 @@ def build_creative_media_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
 
         tile_url = f"https://tile.openstreetmap.org/{z}/{x}/{y}.png"
         tile_path = shared_osm_path
-        user_agent = f"{APP_SLUG}/{_get_app_version()} (Local Desktop Photo Organizer)"
+        user_agent = f"{APP_SLUG}/{_get_app_version()} (+https://github.com/hidavid-hub/Glassbox-photo)"
 
         try:
             png_bytes = b""

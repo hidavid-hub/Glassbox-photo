@@ -102,6 +102,34 @@ function buildMercatorGraticuleHtml() {
   return lines.join("");
 }
 
+function buildOsmAttributionBadge() {
+  const badge = document.createElement("div");
+  badge.className = "map-osm-attribution";
+  badge.style.position = "absolute";
+  badge.style.right = "8px";
+  badge.style.bottom = "6px";
+  badge.style.zIndex = "15";
+  badge.style.padding = "2px 6px";
+  badge.style.borderRadius = "4px";
+  badge.style.background = "rgba(15, 23, 42, 0.72)";
+  badge.style.color = "rgba(241, 245, 249, 0.88)";
+  badge.style.fontSize = "10.5px";
+  badge.style.lineHeight = "1.3";
+  badge.style.pointerEvents = "auto";
+  badge.style.userSelect = "none";
+  badge.style.backdropFilter = "blur(4px)";
+
+  const link = document.createElement("a");
+  link.href = "https://www.openstreetmap.org/copyright";
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  link.textContent = "© OpenStreetMap contributors";
+  link.style.color = "inherit";
+  link.style.textDecoration = "none";
+  badge.appendChild(link);
+  return badge;
+}
+
 const DEFAULT_ZOOM = 1.8;
 const DEFAULT_CENTER_X = 0.5;
 const DEFAULT_CENTER_Y = 0.42;
@@ -421,6 +449,9 @@ export function createGeoAssignModalController({ apiFetch, showToast, onGpsSaved
     gpxMarkersLayerEl = viewportEl.querySelector("#geo-gpx-markers-layer");
     pinEl = viewportEl.querySelector("#geo-assign-pin");
     mapHintEl = viewportEl.querySelector(".geo-assign-map-hint");
+    if (onlineTiles === true) {
+      viewportEl.appendChild(buildOsmAttributionBadge());
+    }
     updateMapHint();
     renderGpxOverlay();
     updateViewport();
@@ -1210,7 +1241,7 @@ export function createGeoAssignModalController({ apiFetch, showToast, onGpsSaved
     );
 
     viewportEl?.addEventListener("mousedown", (e) => {
-      if (e.button !== 0) return;
+      if (e.button !== 0 || e.target.closest(".map-osm-attribution")) return;
       dragging = true;
       dragMoved = false;
       dragStartClientX = e.clientX;

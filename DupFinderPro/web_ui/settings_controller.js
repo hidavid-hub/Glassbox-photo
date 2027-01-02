@@ -301,6 +301,76 @@ export function createSettingsController({
     el.aboutModal.classList.add("hidden");
   }
 
+  const licenseDocCache = new Map();
+  let activeLicenseDoc = "notices";
+
+  async function loadLicenseDoc(docKey = "notices") {
+    const key = String(docKey || "notices").trim().toLowerCase();
+    activeLicenseDoc = key;
+    if (el.licensesTabsBar) {
+      el.licensesTabsBar.querySelectorAll("[data-license-doc]").forEach((btn) => {
+        const isAct = btn.dataset.licenseDoc === key;
+        btn.classList.toggle("is-active", isAct);
+        btn.classList.toggle("btn-secondary", isAct);
+        btn.classList.toggle("btn-ghost", !isAct);
+        btn.setAttribute("aria-selected", isAct ? "true" : "false");
+      });
+    }
+    if (licenseDocCache.has(key)) {
+      const cached = licenseDocCache.get(key);
+      if (el.licensesDocBadge) el.licensesDocBadge.textContent = cached.filename || key;
+      if (el.licensesDocContent) {
+        el.licensesDocContent.textContent = cached.content || "";
+        el.licensesDocContent.scrollTop = 0;
+      }
+      return;
+    }
+    if (el.licensesDocContent) el.licensesDocContent.textContent = "Loading license text\u2026";
+    try {
+      const res = await apiFetch(`/api/about/license-text?doc=${encodeURIComponent(key)}`);
+      if (activeLicenseDoc !== key) return;
+      licenseDocCache.set(key, res);
+      if (el.licensesDocBadge) el.licensesDocBadge.textContent = res?.filename || key;
+      if (el.licensesDocContent) {
+        el.licensesDocContent.textContent = res?.content || "";
+        el.licensesDocContent.scrollTop = 0;
+      }
+    } catch (err) {
+      if (activeLicenseDoc !== key) return;
+      if (el.licensesDocContent) {
+        el.licensesDocContent.textContent = `Could not load license document (${err?.message || "Unknown error"}).`;
+      }
+    }
+  }
+
+  function openLicensesModal(docKey = "notices") {
+    if (!el.licensesModal) return;
+    el.licensesModal.classList.remove("hidden");
+    loadLicenseDoc(docKey);
+    el.btnLicensesClose?.focus();
+  }
+
+  function closeLicensesModal() {
+    if (!el.licensesModal) return;
+    el.licensesModal.classList.add("hidden");
+  }
+
+  async function copyActiveLicenseText() {
+    const text = el.licensesDocContent?.textContent || "";
+    if (!text.trim()) return;
+    await copyToClipboard(text);
+    showToast("License text copied to clipboard.", "success");
+  }
+
+  async function openGitHubBugReport() {
+    try {
+      await apiFetch("/api/system/open-bug-report", { method: "POST" });
+      showToast("Opened GitHub Bug Report form in your browser (tip: paste 'Copy Diagnostics' if helpful).", "info");
+    } catch (err) {
+      showToast(`Could not open GitHub Bug Report form: ${err?.message || "Unknown error"}`, "warning");
+    }
+  }
+
   function syncUpdateCheckUI({
     checking = false,
     tone = "",
@@ -539,6 +609,11 @@ export function createSettingsController({
     renderAboutDiagnostics,
     openAboutModal,
     closeAboutModal,
+    openLicensesModal,
+    closeLicensesModal,
+    loadLicenseDoc,
+    copyActiveLicenseText,
+    openGitHubBugReport,
     syncUpdateCheckUI,
     checkForAppUpdates,
     openGitHubReleasePage,

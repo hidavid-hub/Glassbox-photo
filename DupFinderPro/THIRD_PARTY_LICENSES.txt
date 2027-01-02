@@ -1,13 +1,44 @@
 ================================================================================
-GLASSBOX PHOTO — THIRD-PARTY LICENSES
+GLASSBOX PHOTO — THIRD-PARTY LICENSES & COMPLIANCE NOTICES
 ================================================================================
 
-GlassBox Photo (licensed under the MIT License — see root `LICENSE`) bundles or
-optionally downloads the following open-source models, libraries, and media
-engines. All models run 100% locally via ONNX Runtime.
+SOURCE VS. BINARY DISTRIBUTION LICENSING
+----------------------------------------
+GlassBox Photo's own source code is licensed under the MIT License (see root
+`LICENSE`). Standalone binary bundles (Windows ZIP / Linux AppImage) include
+native GPL/LGPL media libraries (`FFmpeg`/`libx264`/`libx265`,
+`libheif`/`libde265`, `LibRaw`), making the combined binary distribution
+subject to GPLv3 while GlassBox Photo source remains MIT.
 
-AI MODELS
----------
+Full license texts for third-party copyleft and Apache-licensed components are
+provided in the accompanying `licenses/` directory:
+  - `licenses/Apache-2.0.txt`  (Apache License 2.0)
+  - `licenses/GPL-2.0.txt`     (GNU General Public License v2.0)
+  - `licenses/GPL-3.0.txt`     (GNU General Public License v3.0)
+  - `licenses/LGPL-2.1.txt`    (GNU Lesser General Public License v2.1)
+  - `licenses/LGPL-3.0.txt`    (GNU Lesser General Public License v3.0)
+
+WRITTEN OFFER FOR CORRESPONDING SOURCE (GPL / LGPL)
+---------------------------------------------------
+In accordance with GPLv2 Section 3(b), GPLv3 Section 6(b), LGPLv2.1 Section 6,
+and LGPLv3 Section 4, for any standalone GlassBox Photo binary distribution
+containing GPL/LGPL native libraries (`FFmpeg`, `libx264`, `libx265`,
+`libheif`, `libde265`, `LibRaw`, `MinGW-w64` runtime), we offer to provide any
+third party, for a period of at least three (3) years from the date of
+distribution, a complete machine-readable copy of the Corresponding Source code
+and build scripts used to produce those bundled native libraries, for a charge
+no more than the reasonable cost of physically performing source distribution
+(or at no charge via electronic download).
+
+To request Corresponding Source, open an issue or contact the maintainers via
+the official GlassBox Photo repository:
+  https://github.com/hidavid-hub/Glassbox-photo
+
+Version-pinned upstream source repositories for the bundled native libraries
+are listed in the "MEDIA & NATIVE RUNTIME ENGINES" section below.
+
+AI MODELS (100% LOCAL VIA ONNX RUNTIME)
+---------------------------------------
 1. YuNet Face Detection (`face_detection_yunet_2023mar.onnx`)
    - Source:   OpenCV Zoo (https://huggingface.co/opencv/face_detection_yunet)
    - License:  MIT License
@@ -15,7 +46,7 @@ AI MODELS
 2. MediaPipe Face Landmarker ONNX (`face_landmark_256.onnx`)
    - Source:   Google MediaPipe / senty-au ONNX export
                (https://huggingface.co/senty-au/face_landmarks_detector-ONNX)
-   - License:  Apache License 2.0
+   - License:  Apache License 2.0 (see `licenses/Apache-2.0.txt`)
 
 3. OpenAI CLIP ViT-B/32 Vision & Text (`clip-vit-b32-vision-int8.onnx`,
    `clip-vit-b32-text-int8.onnx`, vocab/merges)
@@ -24,53 +55,87 @@ AI MODELS
 
 4. Meta DINOv2 ViT-S/14 (`dinov2-small-int8.onnx`)
    - Source:   Meta AI / Xenova ONNX export
-   - License:  Apache License 2.0
+   - License:  Apache License 2.0 (see `licenses/Apache-2.0.txt`)
 
 5. MobileNetV2 (`mobilenetv2-12.onnx`)
    - Source:   ONNX Model Zoo
-   - License:  Apache License 2.0
+   - License:  Apache License 2.0 (see `licenses/Apache-2.0.txt`)
 
 6. OpenCV SFace Face Recognition (`face_recognition_sface_2021dec.onnx`)
    - Source:   OpenCV Zoo (https://huggingface.co/opencv/face_recognition_sface)
-   - License:  Apache License 2.0
+   - License:  Apache License 2.0 (see `licenses/Apache-2.0.txt`)
 
-MEDIA & RUNTIME ENGINES
------------------------
-7. ONNX Runtime / DirectML
+MEDIA & NATIVE RUNTIME ENGINES
+------------------------------
+7. ONNX Runtime / DirectML (`onnxruntime>=1.18.0`)
+   - Source:   https://github.com/microsoft/onnxruntime
    - License:  MIT License
 
-8. FFmpeg (via PyAV)
-   - License:  LGPL-2.1+
+8. PyAV (`av` v19.0.2; requirement `av>=12.0.0`) & bundled FFmpeg / libx264 / libx265
+   - PyAV Binding:     BSD-3-Clause (https://github.com/PyAV-Org/PyAV/tree/v19.0.2)
+   - PyAV-ffmpeg:      https://github.com/PyAV-Org/pyav-ffmpeg (pinned wheel build recipes)
+   - FFmpeg:           GPL-2.0+ / LGPL-2.1+ depending on build flags; PyAV binary wheels
+                       enable GPL encoders (`libx264`, `libx265`), making the bundled
+                       FFmpeg build GPL-2.0+ (see `licenses/GPL-2.0.txt`, `licenses/GPL-3.0.txt`)
+                       Upstream: https://git.ffmpeg.org/ffmpeg.git
+   - libx264:          GPL-2.0+ (https://code.videolan.org/videolan/x264)
+   - libx265:          GPL-2.0+ (https://bitbucket.org/multicoreware/x265_git)
 
-9. LibRaw (via rawpy)
-   - License:  LGPL-2.1 / CDDL
+9. pillow-heif (`pillow-heif>=0.18.0`) & bundled libheif / libde265 / libx265 / MinGW-w64
+   - pillow-heif:      BSD-3-Clause (https://github.com/bigcat88/pillow_heif)
+   - libheif:          LGPL-3.0 (see `licenses/LGPL-3.0.txt`)
+                       Upstream: https://github.com/strukturag/libheif
+   - libde265:         LGPL-3.0 (see `licenses/LGPL-3.0.txt`)
+                       Upstream: https://github.com/strukturag/libde265
+   - libx265:          GPL-2.0+ (see `licenses/GPL-2.0.txt`)
+                       Upstream: https://bitbucket.org/multicoreware/x265_git
+   - MinGW-w64 runtime (Windows wheel DLLs):
+                       GPL-3.0-with-GCC-exception / ZPL-2.1
+                       Upstream: https://github.com/mingw-w64/mingw-w64
 
-10. libheif (via pillow-heif)
-    - License:  LGPL-3.0
+10. rawpy (`rawpy` v0.28.0; requirement `rawpy>=0.21.0`) & bundled LibRaw
+    - rawpy Binding:   MIT License (https://github.com/letmaik/rawpy/tree/v0.28.0)
+    - LibRaw:          LGPL-2.1 / CDDL-1.0 dual-licensed (see `licenses/LGPL-2.1.txt`)
+                       Upstream: https://github.com/LibRaw/LibRaw
 
 CORE PYTHON STACK
 -----------------
-11. FastAPI, Uvicorn, Pydantic, PyWebView, NumPy, SciPy, Pillow, imagehash, xxhash, send2trash
-    - License:  MIT / BSD-2-Clause / BSD-3-Clause / HPND
+11. FastAPI (`fastapi`), Uvicorn (`uvicorn`), Starlette (`starlette` v1.10.0),
+    Pydantic (`pydantic`), PyWebView (`pywebview`), pythonnet (`pythonnet` v3.2.1),
+    clr-loader (`clr-loader` v0.3.1), NumPy (`numpy`), SciPy (`scipy`),
+    Pillow (`Pillow`), PyWavelets (`PyWavelets` v1.10.0), imagehash, xxhash, send2trash
+    - Licenses:
+      * FastAPI, Pydantic, pythonnet, clr-loader, PyWavelets:  MIT License
+      * Starlette, Uvicorn, PyWebView, NumPy, SciPy, send2trash: BSD-3-Clause
+      * imagehash, xxhash:                                     BSD-2-Clause
+      * Pillow:                                                MIT-CMU / HPND
 
 OFFLINE DATA ASSETS & OPTIONAL INTEGRATIONS
 -------------------------------------------
 12. GeoNames (`cities15000`, bundled as `data/cities_offline.json.gz`)
     - Source:   GeoNames (https://www.geonames.org/)
     - License:  Creative Commons Attribution 4.0 International (CC-BY-4.0)
+                Full license text: https://creativecommons.org/licenses/by/4.0/
+    - Note:     `data/cities_offline.json.gz` is a compressed, filtered derivative
+                of the GeoNames `cities15000` dataset (retaining city name,
+                country code, population, and WGS84 coordinates for offline
+                reverse geocoding).
 
 13. RapidOCR ONNX Runtime (`rapidocr-onnxruntime`, optional OCR plugin)
     - Source:   https://github.com/RapidAI/RapidOCR
-    - License:  Apache License 2.0 (not bundled by default; auto-detected when user-installed)
-    - Note:     On Windows 10/11, GlassBox Photo uses the OS built-in `Windows.Media.Ocr` API offline (not redistributed).
+    - License:  Apache License 2.0 (see `licenses/Apache-2.0.txt`; not bundled
+                by default; auto-detected when user-installed)
+    - Note:     On Windows 10/11, GlassBox Photo uses the OS built-in
+                `Windows.Media.Ocr` API offline (not redistributed).
 
 14. Natural Earth 110m Vector Map (`world_countries_110m.geojson`, optional offline map pack)
     - Source:   Natural Earth (https://github.com/nvkelso/natural-earth-vector)
     - License:  Public Domain (Natural Earth)
 
 15. Google SigLIP 2 (`onnx-community/siglip2-base-patch16-224-ONNX`, optional multilingual pack)
-    - Source:   Google / HuggingFace ONNX Community (https://huggingface.co/onnx-community/siglip2-base-patch16-224-ONNX)
-    - License:  Apache License 2.0
+    - Source:   Google / HuggingFace ONNX Community
+                (https://huggingface.co/onnx-community/siglip2-base-patch16-224-ONNX)
+    - License:  Apache License 2.0 (see `licenses/Apache-2.0.txt`)
 
 16. OpenStreetMap Map Tiles (opt-in Street Map layers only; never fetched in default Offline Vector mode)
     - Source:   https://www.openstreetmap.org/copyright (© OpenStreetMap contributors)
@@ -78,6 +143,16 @@ OFFLINE DATA ASSETS & OPTIONAL INTEGRATIONS
 
 17. Local Vision-LLMs via Ollama / llama.cpp (optional user opt-in, strictly 127.0.0.1, NOT bundled)
     - Runtime:  Ollama (MIT License, https://ollama.com/) / llama.cpp (MIT License)
-    - Models:   Qwen 3.5 / Qwen 3 VL / Qwen 2.5 VL (Apache-2.0), Liquid LFM3-VL (LFM Open License),
-                Moondream (Apache-2.0), IBM Granite 3.2 Vision (Apache-2.0), Google Gemma 3 (Gemma Terms),
-                MiniCPM-V (Apache-2.0), LLaVA (Apache-2.0) — pulled locally by user on demand only.
+    - Note:     No Vision-LLM weights or runtimes are bundled with GlassBox Photo.
+                Models are pulled locally by the user on demand only and remain
+                governed by their respective upstream licenses:
+                * Qwen 3.5 / Qwen 3 VL / Qwen 2.5 VL: Apache-2.0
+                * Moondream 1.8B:                     Apache-2.0
+                * IBM Granite 3.2 Vision:             Apache-2.0
+                * MiniCPM-V 2.6:                      Apache-2.0
+                * Google Gemma 3 (`gemma3:4b`):       Gemma Terms of Use (non-OSI;
+                  subject to Google's Gemma Prohibited Use Policy)
+                * Liquid LFM3-VL (`lfm3-vl:2b`):      LFM Open License (non-OSI)
+                * LLaVA (`llava:7b`):                 Apache-2.0 code; weights are
+                  derived from Meta Llama-2 and subject to the upstream Llama-2
+                  Community License Agreement

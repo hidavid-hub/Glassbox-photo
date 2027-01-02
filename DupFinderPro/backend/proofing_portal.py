@@ -57,6 +57,10 @@ def _hash_pin(pin: str, salt_hex: str) -> str:
     return dk.hex()
 
 
+def _hash_session_token(token: str) -> str:
+    return f"sha256:{hashlib.sha256(token.encode('utf-8')).hexdigest()}"
+
+
 def _normalize_canonical_path(raw: str) -> Optional[str]:
     text = str(raw or "").strip()
     if not text:
@@ -264,6 +268,17 @@ class ProofingPortalManager:
             sess.active = False
             self._persist_feedback_snapshot()
             return True
+
+    def shutdown_all_sessions(self) -> int:
+        """Mark all active proofing sessions inactive and persist the snapshot cleanly."""
+        with self._lock:
+            closed = 0
+            for sess in self._sessions.values():
+                if sess.active:
+                    sess.active = False
+                    closed += 1
+            self._persist_feedback_snapshot()
+            return closed
 
     def get_photo_path(self, token: str, photo_id: str) -> Optional[str]:
         pid = str(photo_id or "").strip()
@@ -492,11 +507,16 @@ class ProofingPortalManager:
             )
 
         safe_title = _html.escape(title)
-        # Escape '</' inside JSON script payload to prevent </script> breakout XSS
-        safe_json = json.dumps(
-            {"session_token_hint": token[:8], "title": title, "items": embedded_items},
-            ensure_ascii=False,
-        ).replace("</", "<\\/")
+        # Escape HTML-significant characters inside JSON script payload to prevent </script> breakout XSS
+        safe_json = (
+            json.dumps(
+                {"session_token_hint": token[:8], "title": title, "items": embedded_items},
+                ensure_ascii=False,
+            )
+            .replace("<", "\\u003c")
+            .replace(">", "\\u003e")
+            .replace("&", "\\u0026")
+        )
 
         html_doc = f"""<!DOCTYPE html>
 <html lang="en">
@@ -684,21 +704,47 @@ class ProofingPortalManager:
             return
         try:
             self._state_file.parent.mkdir(parents=True, exist_ok=True)
-            payload = {
-                tok: {
+            payload: dict[str, Any] = {}
+            for tok, s in self._sessions.items():
+                digest = hashlib.sha256(tok.encode("utf-8")).hexdigest()
+                payload[f"sha256:{digest}"] = {
+                    "token_sha256": digest,
                     "title": s.title,
                     "active": s.active,
                     "created_at": s.created_at,
                     "expires_at": s.expires_at,
                     "votes": {pid: v.to_dict() for pid, v in s.votes.items()},
                 }
-                for tok, s in self._sessions.items()
-            }
             tmp = self._state_file.with_suffix(f".{os.getpid()}.{threading.get_ident()}.tmp")
             tmp.write_text(json.dumps(payload, indent=2), encoding="utf-8")
             os.replace(tmp, self._state_file)
         except OSError as exc:
             logger.debug("Could not persist proofing snapshot: %s", exc)
+
+    def load_feedback_snapshot(self) -> dict[str, Any]:
+        """Read persisted snapshot, normalizing both hashed (sha256:<hex>) and legacy plaintext keys."""
+        if self._state_file is None or not self._state_file.is_file():
+            return {}
+        try:
+            raw = json.loads(self._state_file.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            logger.debug("Could not load proofing snapshot: %s", exc)
+            return {}
+        if not isinstance(raw, dict):
+            return {}
+        normalized: dict[str, Any] = {}
+        for key, entry in raw.items():
+            if not isinstance(entry, dict):
+                continue
+            k_str = str(key)
+            if k_str.startswith("sha256:"):
+                norm_key = k_str
+            elif isinstance(entry.get("token_sha256"), str) and entry["token_sha256"].strip():
+                norm_key = f"sha256:{entry['token_sha256'].strip()}"
+            else:
+                norm_key = _hash_session_token(k_str)
+            normalized[norm_key] = entry
+        return normalized
 
 
 def render_proofing_client_js() -> str:

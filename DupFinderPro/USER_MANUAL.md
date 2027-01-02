@@ -1,6 +1,6 @@
-# GlassBox Photo v9.31.6 — Complete Illustrated User Manual
+# GlassBox Photo v9.31.7 — Complete Illustrated User Manual
 
-Welcome to **GlassBox Photo v9.31.6** — your **100% Local, Privacy-First Photo Archive, Glass-Box AI Culling & Integrity Suite** for Windows 10/11 (Standalone & Source) and Linux (AppImage, Source & Ubuntu CI).
+Welcome to **GlassBox Photo v9.31.7** — your **100% Local, Privacy-First Photo Archive, Glass-Box AI Culling & Integrity Suite** for Windows 10/11 (Standalone & Source) and Linux (AppImage, Source & Ubuntu CI).
 
 Whether you just returned from vacation with 2,000 burst shots on an SD card or you manage a 250,000-photo multi-drive family and client archive alongside **darktable** or **Adobe Lightroom Classic**, this guide walks you through every button, badge, and workflow step by step — in plain English, with zero intimidating jargon.
 
@@ -10,7 +10,7 @@ Whether you just returned from vacation with 2,000 burst shots on an SD card or 
 
 ## 🧭 What Do You Want to Do Today? (Quick-Action Roadmap)
 
-| Your Goal Today | Fastest Path in GlassBox Photo v9.31.6 | Where to Read |
+| Your Goal Today | Fastest Path in GlassBox Photo v9.31.7 | Where to Read |
 | :--- | :--- | :--- |
 | **1. Safely check & clean a new SD card / folder** | **Session → Import Check** (master archive auto-locked `🔒 Protected`) → scan *Exact* or *Similar* → **Smart Select** → **Vault** (`Ctrl+Z` undoable) | [Ch. 1](#1-welcome-safety-guarantees--5-minute-quick-start), [Ch. 2A](#part-a-session-mode--active-scans-import-check--safe-cleanup) |
 | **2. Cull 1,000+ RAW bursts at max speed** | **Library → Sync Library** → **Stack Similar: On** → **Knockout Survey** (`X` knock out, `Z` `1:1` Eye-Jump) or **Compare A/B** (`A`/`X`) → **Fast-Cull Loupe** (`P`/`X`/`1–5`) | [Ch. 2B](#part-b-persistent-library-mode--your-instant-250000-photo-archive), [Ch. 4](#4-the-3-culling-modes-knockout-survey-compare-ab--fast-cull-loupe) |
@@ -482,7 +482,7 @@ Below the high-resolution preview, tool buttons (`Pop Out ↗`, `Enlarge`, `Edit
 Have two monitors? Click **`Pop Out ↗`** at the top of the Library Inspector!
 - **Monitor 1:** Keep your full Library Grid, Visual Timeline, Facets, or World Map maximized — popping out or collapsing the Inspector automatically expands the World Map to 100% width.
 - **Monitor 2:** Drag the standalone **Pop-Out Inspector Pro** window onto your second display (automatically matches your Dark / Studio Gray / Light theme).
-- **Bidirectional Live Sync (`v9.31.6`):** Every photo you click on Monitor 1 updates Monitor 2 live — and stepping **`← Prev` / `Next →`** (or Auto-Advance) in the Pop-Out window moves the **orange focus ring** and smoothly scrolls the main Library Grid on Monitor 1 (including collapsed stacks), while star ratings & color labels sync live back to the main window!
+- **Bidirectional Live Sync (`v9.31.7`):** Every photo you click on Monitor 1 updates Monitor 2 live — and stepping **`← Prev` / `Next →`** (or Auto-Advance) in the Pop-Out window moves the **orange focus ring** and smoothly scrolls the main Library Grid on Monitor 1 (including collapsed stacks), while star ratings & color labels sync live back to the main window!
 - Supports **full Fast-Cull single-key shortcuts** (`P` Pick, `X` Reject, `U` Unflag, `1–5` Stars, `6–9` Color Labels, `M` Mark, `A` Auto-Advance, `T` inline XMP/Tag editing, `←` / `→` photo stepping), live **HiDPI RGB Histogram**, and **Sobel Focus Peaking**!
 
 ---
@@ -891,7 +891,7 @@ GlassBox Photo natively extends its read-only philosophy across the wider FOSS p
 ![Client Proofing (LAN) 2.0 — Desktop Vote Review Panel with Clickable Thumbnails, Accept/Reject & Selective XMP Sync](manual_images/57_client_proofing_vote_review_xmp.png)
 
 - **Strictly Isolated Read-Only Sessions (`/api/proofing/sessions` → `/proofing/<token>`):** Share a curated album or photo selection locally over Wi-Fi/LAN with family or clients via a 128-bit tokenized link + offline QR SVG — with optional **PBKDF2-protected PIN** (`HttpOnly; SameSite=Strict`), automatic expiration (`0.25h–72h`), and 1-click session revocation (`410 Gone`).
-- **Interactive Mobile-Grade Client Gallery & Selective Vote Review (`v9.26.1` → `v9.31.6`):** Open **`Client Proofing (LAN)`** from **`Import & Export ▾`**, the **`Export`** modal, or a World Map **Trip Chapter** (all trip photos, auto-started LAN Wi-Fi QR code). Reviewers browse in a responsive 3-column grid + full-screen Touch Loupe with **`♥` Favorites**, **`1–5★` Star Votes**, reviewer name, and notes. On Desktop, click **`Refresh Votes`** to review every vote with **clickable `52×52` thumbnails** (`512px` inline zoom) and per-photo **`✓ Accept` / `✕ Reject`** (+ **`Accept All` / `Reject All`**), then click **`Sync Accepted → .xmp`** to write only approved votes (`Green` color label + `GlassBox|Proofing|Favorite` tag + `xmp:Rating` + `dc:description`) with instant live Library refresh!
+- **Interactive Mobile-Grade Client Gallery & Selective Vote Review (`v9.26.1` → `v9.31.7`):** Open **`Client Proofing (LAN)`** from **`Import & Export ▾`**, the **`Export`** modal, or a World Map **Trip Chapter** (all trip photos, auto-started LAN Wi-Fi QR code). Reviewers browse in a responsive 3-column grid + full-screen Touch Loupe with **`♥` Favorites**, **`1–5★` Star Votes**, reviewer name, and notes. On Desktop, click **`Refresh Votes`** to review every vote with **clickable `52×52` thumbnails** (`512px` inline zoom) and per-photo **`✓ Accept` / `✕ Reject`** (+ **`Accept All` / `Reject All`**), then click **`Sync Accepted → .xmp`** to write only approved votes (`Green` color label + `GlassBox|Proofing|Favorite` tag + `xmp:Rating` + `dc:description`) with instant live Library refresh!
 - **100% Offline Proofing HTML Package & JSON Feedback Import (`v9.26.2`):** Export a single self-contained offline HTML file (`POST /api/proofing/sessions/{token}/export-offline`) with embedded previews and zero host paths so remote family/clients can send back a `proofing_feedback_*.json` file for allowlist-validated import (`POST /api/proofing/sessions/{token}/import-feedback`).
 
 #### Optical Lab 2.0: Lens Sharpness Curve, 3×3 AF Hit-Rate Heatmap & Focal Advisor *(New in v9.27.x)*
@@ -926,7 +926,7 @@ GlassBox Photo natively extends its read-only philosophy across the wider FOSS p
 ![World Map with Automatic Trip Chapters, Dashed Amber Route Polyline & Numbered Day Markers](manual_images/51_trip_chapters_map_route.png)
 
 - **Spatio-Temporal Trip & Day-Chapter Detection (`GET /api/library/trips`):** Automatically groups timestamped & geotagged shoots into logical multi-day **Trips** and chronological **Day Chapters** with ordered stop labels (e.g., `Day 1 · Zürich → Lucerne · 31 photos`), recognized people summary, great-circle distance (`km`), and ranked daily highlight strips (`★ Winner` > `xmp_rating` > `aesthetic_score` > `quality_score`).
-- **Seamless Trip ↔ Grid Navigation (`v9.31.6`):** Click **`Show in Grid`** (entire trip) or **`Grid ↗`** (single day) inside the Trips drawer — or simply toggle to **`Grid`** while a trip is selected — to filter the Library Grid (including Stack Mode) to that exact trip, flip anytime with **`Show Trip Only ↔ Show All`**, and click **`← Back to Map`** to return straight to that Trip on the map.
+- **Seamless Trip ↔ Grid Navigation (`v9.31.7`):** Click **`Show in Grid`** (entire trip) or **`Grid ↗`** (single day) inside the Trips drawer — or simply toggle to **`Grid`** while a trip is selected — to filter the Library Grid (including Stack Mode) to that exact trip, flip anytime with **`Show Trip Only ↔ Show All`**, and click **`← Back to Map`** to return straight to that Trip on the map.
 - **Interactive World Map Route Polyline & Faster Tile Caching:** Click **`Trips`** in the World Map toolbar to draw a dashed amber **Route Polyline** and numbered Day Markers (`D1`, `D2`, …) directly on the Web-Mercator map (works across Offline Vector and Street Map layers). Street Map tiles now use a **256-tile RAM LRU**, persistent **HTTP/HTTPS keep-alive connection pooling**, concurrent in-flight deduplication, asynchronous cache pruning, and smooth non-blanking zoom transitions.
 
 ![Self-Contained 100% Offline HTML Travel Story with Embedded Vector Route Map & Day Chapters](manual_images/52_offline_travel_story_html.png)
@@ -935,7 +935,7 @@ GlassBox Photo natively extends its read-only philosophy across the wider FOSS p
 
 ![Travel Story Preview Modal — Editable Title, Live Offline SVG Country-Border Map & Day-by-Day Highlights](manual_images/54_travel_story_preview_modal.png)
 
-#### Headless Automation CLI (`glassbox_cli.py`), Local Hooks & Stable `/api/v1` API *(New in v9.30.0 – v9.31.6)*
+#### Headless Automation CLI (`glassbox_cli.py`), Local Hooks & Stable `/api/v1` API *(New in v9.30.0 – v9.31.7)*
 
 ![Headless Automation CLI (glassbox_cli.py) — NAS / Linux Cron Status, Integrity Scrub, 3-2-1 Backup Audit & Local Hooks](manual_images/53_headless_cli_automation.png)
 
@@ -947,11 +947,11 @@ GlassBox Photo natively extends its read-only philosophy across the wider FOSS p
   - `python glassbox_cli.py xmp-conflicts` · `gpx-tag --gpx track.gpx --folder ... [--apply]` · `export --output ... --preset web_2048_no_gps <files...>` · `trips --export-story <trip_id>`
 - **Opt-In Local Hooks & Stable `/api/v1` Contract (`GET /api/v1/schema/meta`, `/api/v1/hooks`):** Trigger strictly local loopback webhooks (`127.0.0.1`/`localhost`, remote SSRF & proxy leakage blocked) or verified local scripts (`shell=False`) on lifecycle events (`library.sync.completed`, `export.completed`, `proofing.synced`, `scrub.completed`, `trip.exported`).
 
-#### Connected Synergies & Automatic Pre-Upgrade Safety *(New in v9.30.3 – v9.31.6)*
+#### Connected Synergies & Automatic Pre-Upgrade Safety *(New in v9.30.3 – v9.31.7)*
 
 ![Connected Trip Chapters Drawer — 1-Click Photobook, Proofing Portal with Offline SVG QR Code, + GPS/GPX & Video Clips](manual_images/55_synergy_suite_trips_qr_ingest.png)
 
-- **Trip Chapters → 1-Click `Photobook`, `Proofing` (+ Offline SVG `QR` Code) & `+ GPS / GPX` (`v9.30.3`, `v9.30.4`, `v9.30.12`, `v9.31.6`):** Directly inside the World Map `Trips` drawer, send any trip's highlights to the **Photobook Builder**, create a read-only **LAN Proofing Portal** with an instant scannable **Offline SVG QR Code** (`GET /api/proofing/sessions/{token}/qr.svg`), or click **`+ GPS / GPX`** to geotag an entire shoot on the map or from a `.gpx` track. Trips now also include timestamped **video clips** (`video_count`) and blend your trained **Personal Taste (`taste_score`)** into daily highlight ranking (`v9.30.9`).
+- **Trip Chapters → 1-Click `Photobook`, `Proofing` (+ Offline SVG `QR` Code) & `+ GPS / GPX` (`v9.30.3`, `v9.30.4`, `v9.30.12`, `v9.31.7`):** Directly inside the World Map `Trips` drawer, send any trip's highlights to the **Photobook Builder**, create a read-only **LAN Proofing Portal** with an instant scannable **Offline SVG QR Code** (`GET /api/proofing/sessions/{token}/qr.svg`), or click **`+ GPS / GPX`** to geotag an entire shoot on the map or from a `.gpx` track. Trips now also include timestamped **video clips** (`video_count`) and blend your trained **Personal Taste (`taste_score`)** into daily highlight ranking (`v9.30.9`).
 - **Nightly Headless Pipeline (`v9.30.5`):** Run `python glassbox_cli.py nightly` to execute **Sync → Integrity Scrub → 3-2-1 Backup Audit** in one unattended pass, dispatching `library.sync.completed` & `scrub.completed` local hooks automatically (`exit 0` clean, `exit 2` findings).
 - **Culling Rules × Privacy Export, Offline OCR & SD-Card Ingest (`v9.30.6`, `v9.30.10`, `v9.30.11`):**
   - New `export_preset` rule action + starter preset **`Auto-Export 5★ Winners (Web 2048px No-GPS)`** (with `is_winner` condition).

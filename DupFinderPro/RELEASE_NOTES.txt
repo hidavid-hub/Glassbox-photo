@@ -1,9 +1,70 @@
 ================================================================================
 GLASSBOX PHOTO — RELEASE NOTES
-Version: 9.31.6
-Date:    2027-01-01
+Version: 9.31.7
+Date:    2027-01-02
 ================================================================================
 
+v9.31.7 — FULL COMPLIANCE, PRIVACY, OWASP & OSS BINARY-LICENSE HARDENING
+--------------------------------------------------------------------------------
+1. Open-Source License & Binary-Distribution Compliance (`THIRD_PARTY_LICENSES.txt`,
+   `licenses/`, `build_exe.py`, `build_appimage.py`, `DupFinderPro/README.md`):
+   - Clearly separated GlassBox Photo's MIT source license from the effective
+     GPLv3 standalone binary bundle license resulting from bundled GPLv2+/LGPLv3
+     native media codecs (`FFmpeg` + `libx264` + `libx265` via PyAV; `libheif` +
+     `libde265` + `libx265` + `MinGW-w64` via `pillow-heif`; `LibRaw` via `rawpy`),
+     with version-pinned upstream source links and a 3-year written source offer.
+   - Added canonical full license texts under `DupFinderPro/licenses/`
+     (`Apache-2.0.txt`, `GPL-2.0.txt`, `GPL-3.0.txt`, `LGPL-2.1.txt`, `LGPL-3.0.txt`)
+     and updated `build_exe.py` & `build_appimage.py` to bundle both root `LICENSE`
+     and `licenses/` into Windows ZIP and Linux AppImage artifacts.
+   - Added CC-BY-4.0 URL + derivative note for GeoNames, accurate non-OSI model
+     license metadata in `CURATED_VLM_MODELS` (`backend/vlm_copilot.py`), and the
+     GitHub repo URL in the OSM tile proxy `User-Agent` (`creative_media.py`).
+
+2. Privacy Export & Diagnostics Redaction (`backend/export_pipeline.py`,
+   `web_api/server.py`, `web_api/routers/maintenance.py`):
+   - Fixed partial Privacy Export (`strip_all_exif=False`, e.g. `print_full_srgb`)
+     to strip `MakerNote`, `BodySerialNumber`, `LensSerialNumber`, `UserComment`,
+     and `Artist` from **both** IFD0 and the Exif Sub-IFD (`0x8769`), clear GPS
+     IFD (`0x8825`), and remove IFD1 embedded thumbnails.
+   - Upgraded `_redact_home_path()` to mask arbitrary Windows drive paths, UNC
+     paths, POSIX mount paths, and live `/proofing/<token>`, `token=`, `pin=`,
+     and `Bearer ` secrets across `api_diagnostics`, `client_errors`, and
+     diagnostics exports.
+
+3. Security, OWASP, Read-Only Originals & LAN Hardening (`web_api/server.py`,
+   `web_api/routers/workflow_tools.py`, `backend/vlm_copilot.py`,
+   `backend/proofing_portal.py`, `web_api/routers/proofing.py`,
+   `backend/mobile_companion.py`):
+   - Normalized Windows drive/path casing with `os.path.normcase(...)` in
+     `is_path_protected()` and enforced `is_path_protected()` on write
+     destinations for `POST /api/actions/consolidate` and `POST /api/ingest/run`.
+   - Added `_NoRedirectHandler` to `_LOOPBACK_OPENER` in `vlm_copilot.py` to
+     prevent loopback-to-external 3xx SSRF redirects.
+   - Hardened offline HTML proofing JSON escaping (`\u003c`, `\u003e`, `\u0026`),
+     stored SHA-256-hashed session keys in `proofing_sessions.json` with
+     `shutdown_all_sessions()`, auto-stopped proofing-started LAN servers when
+     the last proofing session is revoked (with no paired mobile devices), and
+     added a 10-attempt/5-min per-IP rate limit on `/mobile?token=...`.
+
+4. Frontend XSS, OSM ODbL Attribution, WCAG & CSS Tokens (`web_ui/review.js`,
+   `web_ui/map.js`, `web_ui/geo_assign_modal.js`, `web_ui/index.html`,
+   `web_ui/mobile.css`, `web_ui/styles_tokens.css`):
+   - Escaped `xmpTargetName` via `escapeHtml(...)` in `review.js` `title`
+     attributes.
+   - Added a visible, CSP-safe `© OpenStreetMap contributors` ODbL attribution
+     badge in `map.js` and `geo_assign_modal.js` whenever online tiles are active.
+   - Added `aria-label` / `aria-labelledby` to symbol-only buttons, `#confirm-modal`,
+     and search/profile inputs; added `:focus-visible` outlines in `mobile.css`;
+     and defined `--border-strong`, `--danger`, and `--font-mono` across all
+     themes in `styles_tokens.css`.
+   - Added an offline in-app **Full Licenses…** viewer modal (`#licenses-modal`,
+     `GET /api/about/license-text`) and a privacy-safe **Report Bug ↗** button
+     (`POST /api/system/open-bug-report`, opening the public GitHub bug report
+     form with zero auto-uploaded data and zero personal email exposure) inside
+     the **About** dialog.
+
+================================================================================
 v9.31.6 — 500K+ PHOTO SCALE HARDENING, DASHBOARD OVERVIEW HUB & FULL FEATURE SYNERGIES
 --------------------------------------------------------------------------------
 1. 500,000+ Photo Archive Scale & SQLite WAL Hardening (`backend/library_store.py`,

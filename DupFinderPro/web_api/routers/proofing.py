@@ -106,6 +106,26 @@ def _require_unlocked(sess: ProofingSession, request: Request) -> None:
         raise HTTPException(status_code=401, detail="PIN unlock required for this proofing session.")
 
 
+def _has_paired_mobile_devices(mc: Any) -> bool:
+    paired_attr = getattr(mc, "paired_devices", None)
+    if paired_attr is not None:
+        return len(paired_attr) > 0
+    if hasattr(mc, "get_status"):
+        try:
+            st = mc.get_status()
+            if isinstance(st, dict):
+                if "device_count" in st:
+                    return int(st["device_count"] or 0) > 0
+                if "devices" in st:
+                    return len(st["devices"] or []) > 0
+        except Exception:
+            pass
+    sessions_attr = getattr(mc, "_sessions", None)
+    if sessions_attr is not None:
+        return len(sessions_attr) > 0
+    return False
+
+
 def _ensure_lan_base_url(ctx: Any, request: Request, *, auto_start: bool = True) -> tuple[str, bool]:
     """Return a LAN-reachable `http://<lan_ip>:<port>` base URL for phone/tablet QR scanning."""
     get_mc = getattr(ctx, "get_mobile_companion", None)
@@ -118,6 +138,10 @@ def _ensure_lan_base_url(ctx: Any, request: Request, *, auto_start: bool = True)
             if auto_start and not os.environ.get("PYTEST_CURRENT_TEST") and hasattr(mc, "start"):
                 started = mc.start()
                 if started.get("running") and started.get("bind_ip") and started.get("port"):
+                    try:
+                        setattr(ctx, "_lan_started_by_proofing", True)
+                    except Exception:
+                        pass
                     return f"http://{started['bind_ip']}:{int(started['port'])}", True
         except Exception:
             pass
@@ -475,7 +499,26 @@ def build_proofing_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
         mgr = ctx.get_proofing_portal()
         if not mgr.revoke_session(token):
             raise HTTPException(status_code=404, detail="Proofing session not found.")
-        return {"status": "revoked", "token": token}
+        lan_stopped = False
+        has_active = any(
+            bool(s.get("active")) and not bool(s.get("expired"))
+            for s in mgr.list_sessions()
+        )
+        if not has_active and bool(getattr(ctx, "_lan_started_by_proofing", False)):
+            get_mc = getattr(ctx, "get_mobile_companion", None)
+            mc = get_mc() if callable(get_mc) else getattr(ctx, "mobile_companion", None)
+            if mc is not None and hasattr(mc, "stop"):
+                try:
+                    if not _has_paired_mobile_devices(mc):
+                        mc.stop()
+                        lan_stopped = True
+                        try:
+                            setattr(ctx, "_lan_started_by_proofing", False)
+                        except Exception:
+                            pass
+                except Exception:
+                    pass
+        return {"status": "revoked", "token": token, "lan_stopped": lan_stopped}
 
     router.include_router(build_public_proofing_router(ctx))
     return router

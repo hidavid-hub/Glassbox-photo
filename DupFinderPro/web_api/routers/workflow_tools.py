@@ -352,6 +352,12 @@ def build_workflow_tools_router(ctx: Any, deps: dict[str, Any]) -> APIRouter:
 
     @router.post("/api/ingest/run")
     def ingest_run(req: CardIngestRunRequest) -> dict[str, Any]:
+        is_protected = getattr(ctx, "is_path_protected", None)
+        if callable(is_protected) and is_protected(req.dest_root):
+            raise HTTPException(
+                status_code=403,
+                detail="Cannot ingest into a protected reference folder",
+            )
         get_busy = getattr(ctx, "get_active_write_jobs", None)
         if callable(get_busy):
             busy = [j for j in get_busy(exclude="card_ingest") if j in ("Library Sync", "3-2-1 Backup Sync")]

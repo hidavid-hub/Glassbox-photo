@@ -32,12 +32,15 @@ SUPPORTED_EXPORT_FORMATS: tuple[str, ...] = ("jpeg", "webp", "avif")
 MAX_BATCH_EXPORT_FILES = 1000
 
 # EXIF tag IDs that carry private GPS or hardware serial/owner identifiers
+_EXIF_SUB_IFD_TAG = 0x8769
 _EXIF_GPS_IFD_TAG = 0x8825
 _EXIF_MAKERNOTE_TAG = 0x927C
+_EXIF_USER_COMMENT_TAG = 0x9286
 _SENSITIVE_EXIF_TAGS: frozenset[int] = frozenset(
     {
         _EXIF_GPS_IFD_TAG,
         _EXIF_MAKERNOTE_TAG,
+        _EXIF_USER_COMMENT_TAG,
         0xA430,  # CameraOwnerName
         0xA431,  # BodySerialNumber
         0xA435,  # LensSerialNumber
@@ -253,13 +256,47 @@ def _build_sanitized_exif_bytes(
     except Exception:
         exif = Image.Exif()
 
+    # Always strip IFD1 embedded thumbnail so un-watermarked/un-cropped thumbnails never leak
+    try:
+        ifd1 = exif.get_ifd(1)
+        if isinstance(ifd1, dict):
+            ifd1.clear()
+    except Exception:
+        pass
+
+    exif_ifd: Any = None
+    if _EXIF_SUB_IFD_TAG in exif:
+        try:
+            exif_ifd = exif.get_ifd(_EXIF_SUB_IFD_TAG)
+        except Exception:
+            exif_ifd = None
+
     if strip_gps:
+        try:
+            gps_ifd = exif.get_ifd(_EXIF_GPS_IFD_TAG)
+            if isinstance(gps_ifd, dict):
+                gps_ifd.clear()
+        except Exception:
+            pass
         exif.pop(_EXIF_GPS_IFD_TAG, None)
+        if isinstance(exif_ifd, dict):
+            exif_ifd.pop(_EXIF_GPS_IFD_TAG, None)
+
+    tags_to_strip = set(_SENSITIVE_EXIF_TAGS) | {_EXIF_USER_COMMENT_TAG}
     if strip_serials:
-        for tag_id in _SENSITIVE_EXIF_TAGS:
-            if tag_id == _EXIF_GPS_IFD_TAG and not strip_gps:
-                continue
-            exif.pop(tag_id, None)
+        tags_to_strip.add(_ARTIST_EXIF_TAG)
+    for tag_id in tags_to_strip:
+        if tag_id == _EXIF_GPS_IFD_TAG and not strip_gps:
+            continue
+        if not strip_serials and tag_id != _EXIF_USER_COMMENT_TAG:
+            continue
+        exif.pop(tag_id, None)
+        if isinstance(exif_ifd, dict):
+            exif_ifd.pop(tag_id, None)
+
+    if _EXIF_SUB_IFD_TAG in exif and isinstance(exif_ifd, dict) and not exif_ifd:
+        exif.pop(_EXIF_SUB_IFD_TAG, None)
+
     if notice:
         exif[_COPYRIGHT_EXIF_TAG] = notice
 

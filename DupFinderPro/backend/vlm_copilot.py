@@ -46,6 +46,7 @@ CURATED_VLM_MODELS: tuple[dict[str, Any], ...] = (
         "size_gb": 1.0,
         "min_ram_gb": 4,
         "tags": ["Mini", "CPU-Fast", "DE/EN"],
+        "license": "Apache-2.0",
         "desc": "Ultra-compact 0.8B native Vision-LLM (~1 GB) — fastest laptop option for quick captions, filters & German/English tests.",
     },
     {
@@ -54,6 +55,7 @@ CURATED_VLM_MODELS: tuple[dict[str, Any], ...] = (
         "size_gb": 1.5,
         "min_ram_gb": 4,
         "tags": ["Mini", "CPU-Fast", "Edge"],
+        "license": "LFM Open License (non-OSI)",
         "desc": "Liquid AI hybrid edge Vision-LLM (~1.5 GB) — very low latency on CPU laptops for fast scene & detail checks.",
     },
     {
@@ -62,6 +64,7 @@ CURATED_VLM_MODELS: tuple[dict[str, Any], ...] = (
         "size_gb": 1.9,
         "min_ram_gb": 4,
         "tags": ["CPU-Fast", "Recommended", "DE/EN"],
+        "license": "Apache-2.0",
         "desc": "Best lightweight Vision-LLM for CPU & laptops — fast photo filtering, captions & OCR in German/English.",
     },
     {
@@ -70,6 +73,7 @@ CURATED_VLM_MODELS: tuple[dict[str, Any], ...] = (
         "size_gb": 1.7,
         "min_ram_gb": 4,
         "tags": ["CPU-Fast", "Lightest"],
+        "license": "Apache-2.0",
         "desc": "Tiny edge vision model for short English scene descriptions on low-RAM PCs.",
     },
     {
@@ -78,6 +82,7 @@ CURATED_VLM_MODELS: tuple[dict[str, Any], ...] = (
         "size_gb": 2.4,
         "min_ram_gb": 6,
         "tags": ["CPU-Fast", "Docs & Captions"],
+        "license": "Apache-2.0",
         "desc": "Compact IBM 2B vision model tuned for structured captions, signs, charts & documents.",
     },
     {
@@ -86,6 +91,7 @@ CURATED_VLM_MODELS: tuple[dict[str, Any], ...] = (
         "size_gb": 3.2,
         "min_ram_gb": 8,
         "tags": ["Mid", "Fast", "DE/EN"],
+        "license": "Apache-2.0",
         "desc": "Strong all-round photo comparison, captions & logical search on 8–16 GB RAM.",
     },
     {
@@ -94,6 +100,7 @@ CURATED_VLM_MODELS: tuple[dict[str, Any], ...] = (
         "size_gb": 3.3,
         "min_ram_gb": 8,
         "tags": ["Mid", "Multilingual", "Fast"],
+        "license": "Gemma Terms of Use (non-OSI)",
         "desc": "Strong German & English captions and scene reasoning.",
     },
     {
@@ -102,6 +109,7 @@ CURATED_VLM_MODELS: tuple[dict[str, Any], ...] = (
         "size_gb": 6.0,
         "min_ram_gb": 16,
         "tags": ["Heavy", "Best Quality", "OCR & Detail"],
+        "license": "Apache-2.0",
         "desc": "Highest visual detail for subtle facial expressions & complex filters (16+ GB RAM).",
     },
     {
@@ -110,6 +118,7 @@ CURATED_VLM_MODELS: tuple[dict[str, Any], ...] = (
         "size_gb": 5.5,
         "min_ram_gb": 16,
         "tags": ["Heavy", "High Detail"],
+        "license": "Apache-2.0",
         "desc": "Strong multi-image comparison and fine-grained scene inspection.",
     },
     {
@@ -118,6 +127,7 @@ CURATED_VLM_MODELS: tuple[dict[str, Any], ...] = (
         "size_gb": 4.7,
         "min_ram_gb": 12,
         "tags": ["Heavy", "Classic"],
+        "license": "Apache-2.0 code / Llama-2 Community weights",
         "desc": "Widely tested classic vision-language model.",
     },
 )
@@ -177,7 +187,34 @@ def find_ollama_executable() -> Optional[str]:
     return None
 
 
-_LOOPBACK_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Blocks all 3xx HTTP redirects so loopback requests can never be bounced off-host."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise urllib.error.HTTPError(
+            req.full_url,
+            code,
+            f"HTTP redirects are blocked for loopback VLM requests (HTTP {code})",
+            headers,
+            fp,
+        )
+
+    def http_error_302(self, req, fp, code, msg, headers):
+        raise urllib.error.HTTPError(
+            req.full_url,
+            code,
+            f"HTTP redirects are blocked for loopback VLM requests (HTTP {code})",
+            headers,
+            fp,
+        )
+
+    http_error_301 = http_error_303 = http_error_307 = http_error_308 = http_error_302
+
+
+_LOOPBACK_OPENER = urllib.request.build_opener(
+    urllib.request.ProxyHandler({}),
+    _NoRedirectHandler(),
+)
 
 _VLM_PROBE_CACHE_LOCK = threading.Lock()
 _VLM_PROBE_CACHE: dict[tuple[str, str], tuple[float, float, dict[str, Any]]] = {}

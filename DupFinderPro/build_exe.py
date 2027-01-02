@@ -436,6 +436,22 @@ def build(
             else:
                 print(f"WARNING: Documentation file not found for bundle: {doc_name}")
 
+        for license_candidate in (
+            os.path.join(HERE, "LICENSE"),
+            os.path.join(os.path.dirname(HERE), "LICENSE"),
+        ):
+            if os.path.isfile(license_candidate):
+                shutil.copy2(license_candidate, os.path.join(dist_app_dir, "LICENSE"))
+                break
+        else:
+            print("WARNING: Root LICENSE file not found for bundle")
+
+        licenses_src = os.path.join(HERE, "licenses")
+        if os.path.isdir(licenses_src):
+            shutil.copytree(licenses_src, os.path.join(dist_app_dir, "licenses"), dirs_exist_ok=True)
+        else:
+            print(f"WARNING: Licenses directory not found for bundle: {licenses_src}")
+
         manual_imgs_src = os.path.join(HERE, "manual_images")
         if os.path.isdir(manual_imgs_src):
             manual_imgs_dst = os.path.join(dist_app_dir, "manual_images")
@@ -488,6 +504,17 @@ def verify_bundle(dist_app_dir: str, models_mode: str = "all") -> list[str]:
     for doc_name in DIST_DOC_FILES:
         if not os.path.isfile(os.path.join(dist_app_dir, doc_name)):
             missing.append(doc_name)
+
+    if not os.path.isfile(os.path.join(dist_app_dir, "LICENSE")):
+        missing.append("LICENSE")
+
+    bundled_licenses_dir = os.path.join(dist_app_dir, "licenses")
+    if os.path.isdir(os.path.join(HERE, "licenses")):
+        has_lic = os.path.isdir(bundled_licenses_dir) and any(
+            f.lower().endswith(".txt") for f in os.listdir(bundled_licenses_dir)
+        )
+        if not has_lic:
+            missing.append("licenses/*.txt")
 
     if os.path.isfile(os.path.join(dist_app_dir, "USER_MANUAL.html")) and os.path.isdir(
         os.path.join(HERE, "manual_images")
