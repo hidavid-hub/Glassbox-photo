@@ -307,7 +307,7 @@ class TestTagMatrixIsolationPackagingAndFinalHygiene:
             assert 'value="aesthetic_desc"' in html
 
         web_ui_dir = Path(PROJECT_ROOT) / "web_ui"
-        map_text = (web_ui_dir / "map.js").read_text(encoding="utf-8").lower()
+        map_text = (web_ui_dir / "map.js").read_text(encoding="utf-8").lower().replace("https://www.openstreetmap.org/copyright", "")
         assert "http://" not in map_text and "https://" not in map_text
 
         for hf in sorted(web_ui_dir.glob("*.html")):

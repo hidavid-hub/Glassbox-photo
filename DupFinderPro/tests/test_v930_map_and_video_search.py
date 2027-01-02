@@ -373,11 +373,11 @@ class TestLazyStartupUiAndZeroCdnHygiene:
 
         web_ui_dir = Path(PROJECT_ROOT) / "web_ui"
 
-        # Zero external CDN URLs in web_ui/map.js (100% offline!)
+        # Zero external CDN URLs in web_ui/map.js (only allowlisted ODbL copyright link permitted)
         map_js = web_ui_dir / "map.js"
         assert map_js.is_file(), "web_ui/map.js missing"
-        map_text = map_js.read_text(encoding="utf-8")
-        assert "https://" not in map_text.lower() and "http://" not in map_text.lower(), (
+        map_text = map_js.read_text(encoding="utf-8").lower().replace("https://www.openstreetmap.org/copyright", "")
+        assert "https://" not in map_text and "http://" not in map_text, (
             "External URL found in web_ui/map.js (must be 100% offline)"
         )
 

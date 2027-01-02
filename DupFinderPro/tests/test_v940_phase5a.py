@@ -215,8 +215,8 @@ class TestPhase5aMapCatalogCompactAndUi:
 
         web_ui_dir = Path(PROJECT_ROOT) / "web_ui"
 
-        # 100% same-origin map.js (zero external URLs)
-        map_text = (web_ui_dir / "map.js").read_text(encoding="utf-8").lower()
+        # 100% same-origin map.js (only allowlisted ODbL copyright link permitted)
+        map_text = (web_ui_dir / "map.js").read_text(encoding="utf-8").lower().replace("https://www.openstreetmap.org/copyright", "")
         assert "http://" not in map_text and "https://" not in map_text, (
             "External URL found in web_ui/map.js (must be 100% same-origin)"
         )
